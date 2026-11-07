@@ -13,6 +13,7 @@ TOP=Path(__file__).resolve().parents[1]
 _, WORK, LAYOUT=runpy.run_path(str(TOP/'tools/build-settings.py'))['settings']()
 ROOT=WORK/'package-work/u30pro-release/root'
 MODEL=runpy.run_path(str(TOP/'tools/ums9632-profile.py'))['selected']()
+PAYLOAD=runpy.run_path(str(TOP/'tools/product-payload.py'))
 
 
 def run(command, platform_fixture=None):
@@ -210,9 +211,16 @@ def main():
     if MODEL['id']!='f50pro':
         inputs.pop('etc/modules.d/61-f50pro-leds',None)
         assert not (ROOT/'etc/modules.d/61-f50pro-leds').exists()
+    absent=set(PAYLOAD['excluded'](MODEL))
+    for relative in absent:
+        inputs.pop(relative,None)
+        assert not (ROOT/relative).exists() and not (ROOT/relative).is_symlink(), 'Unwanted product payload: '+relative
     assert (ROOT/'etc/mu300/model').read_text().strip()==MODEL['id']
     for target,source in inputs.items():
         expected=(TOP/source).read_bytes()
+        if target==PAYLOAD['MENU']:
+            assert json.loads((ROOT/target).read_text())==PAYLOAD['menu_for_product'](json.loads(expected),MODEL)
+            continue
         if expected.startswith(b'#!'):expected=expected.replace(b'\r\n',b'\n')
         assert (ROOT/target).read_bytes()==expected,'Prepared root missed current source: '+source
     print('Current hotfix sources/native adapters/catalogs match prepared root: '+str(len(inputs)))
@@ -224,6 +232,7 @@ def main():
         '/usr/share/u30pro/wallpaper.uc',
         '/usr/libexec/unisoc-modem/cpu-voltage.uc']
     for script in scripts:
+        if script.lstrip('/') in absent:continue
         first=(ROOT/script.lstrip('/')).read_bytes().split(b'\n',1)[0]
         if first.startswith(b'#!'):assert b'\r' not in first,script+' has a Windows shebang'
         module = {'/usr/share/ucode/mu300/dash.uc': 'mu300.dash',
@@ -243,9 +252,11 @@ def main():
             assert actual==expected,(f50,actual)
     finally:key_fixture.unlink(missing_ok=True)
     print('PASS actual key dispatch: MU3356 KEY_HOME only; other models retain original power/Wi-Fi keys')
-    run('set +e; output=$(chroot /target /opt/u30pro/bin/u30pro-panel 2>&1); rc=$?; '
-        'set -e; [ "$rc" = 2 ]; case "$output" in *"Usage: u30pro-panel"*) ;; *) printf "%s\\n" "$output"; exit 1;; esac')
+    if MODEL['screen']:
+        run('set +e; output=$(chroot /target /opt/u30pro/bin/u30pro-panel 2>&1); rc=$?; '
+            'set -e; [ "$rc" = 2 ]; case "$output" in *"Usage: u30pro-panel"*) ;; *) printf "%s\\n" "$output"; exit 1;; esac')
     for service in ('mu300-vendor','mu300-hw','mu300-atd','mu300-charge','u30pro-panel','u30pro-watchdog','u30pro-factory','mu300-cpu-driver','u30pro-nfc'):
+        if 'etc/init.d/'+service in absent:continue
         run('chroot /target /bin/sh -n /etc/init.d/'+service)
     assert 'iproute2' in run('chroot /target /sbin/ip -V')
     for script in ('/usr/sbin/u30pro-usb-role', '/usr/libexec/unisoc-modem/device-usb', '/opt/mu300/bin/mu300-usb',
@@ -273,7 +284,10 @@ def main():
     import hashlib
     runtime=json.loads((WORK/'artifacts/u30pro-runtime/runtime.json').read_text())
     panel=ROOT/'opt/u30pro/bin/u30pro-panel'
-    assert hashlib.sha256(panel.read_bytes()).hexdigest()==runtime['files']['u30pro-panel']['sha256']
+    if MODEL['screen']:
+        assert hashlib.sha256(panel.read_bytes()).hexdigest()==runtime['files']['u30pro-panel']['sha256']
+    else:
+        assert not panel.exists()
     nfc=ROOT/'usr/sbin/u30pro-nfc'
     assert hashlib.sha256(nfc.read_bytes()).hexdigest()==runtime['files']['u30pro-nfc']['sha256']
     keys=ROOT/'usr/sbin/mu300-keys'

@@ -25,6 +25,7 @@ import tarfile
 TOP = Path(__file__).resolve().parents[1]
 NATIVE = TOP / 'devices/u30pro/native'
 MODEL = runpy.run_path(str(TOP/'tools/ums9632-profile.py'))['selected']()
+PAYLOAD = runpy.run_path(str(TOP/'tools/product-payload.py'))
 _, WORK, LAYOUT = runpy.run_path(str(TOP/'tools/build-settings.py'))['settings']()
 STAGE = WORK / 'package-work/u30pro-release'
 ROOT = STAGE / 'root'
@@ -318,6 +319,7 @@ def sources(refresh=False):
     # Firmware follows MU300's protected per-device vendor namespace. Keep the
     # hardware driver's original firmware path through a relative link only.
     link=ROOT/'odm/firmware/aic8800'
+    link.parent.mkdir(parents=True, exist_ok=True)
     if link.is_dir() and not link.is_symlink():
         if any(p.name not in {Path(n).name for n in board['files'] if n.startswith('odm/firmware/aic8800/')} for p in link.iterdir()):
             raise ValueError('Unowned files in old firmware staging')
@@ -332,6 +334,7 @@ def sources(refresh=False):
     mapfile.write_text(''.join(name + ' /dev/block/by-name/' + name + '\n' for name in logical))
     config = ROOT / 'etc/config/u30pro_native_control'
     config.write_text("config control 'settings'\n\toption home_short_action 'page-next'\n\toption home_long_action 'none'\n\toption wifi_admin '1'\n")
+    PAYLOAD['prune'](ROOT, MODEL)
     (STAGE / 'state.json').write_text(json.dumps({'base': BASE_SHA, 'step': 'sources-installed'}))
     print('Shared UMS9632 sources installed for '+MODEL['label']+': ' + str(ROOT))
 
@@ -481,6 +484,7 @@ def finish():
     # This native board does not use the SC2355 firmware-SAE bridge.
     bad = [p for p in ROOT.rglob('*') if p.is_file() and p.name in ('xray','sing-box','singbox','openvpn')]
     if bad: raise ValueError('Unexpected bundled VPN engine')
+    PAYLOAD['prune'](ROOT, MODEL)
     (STAGE/'state.json').write_text(json.dumps({'base':BASE_SHA,'step':'root-ready'}))
     print(MODEL['label']+' root ready; shared modem/USB, screen='+str(MODEL['screen'])+', battery='+str(MODEL['battery']))
 
