@@ -68,6 +68,9 @@ def build(transaction, output, package=None):
         'usr/sbin/u30pro-usb': 'devices/u30pro/native/ui/native-control/overlay/usr/sbin/u30pro-usb',
     }.items():
         entries[name] = (stat.S_IFREG | 0o755, (TOP/source).read_bytes().replace(b'\r\n', b'\n'))
+    if state['device'].get('profile')=='f50pro':
+        entries['etc/f50pro-root.sh']=(stat.S_IFREG|0o644,(TOP/'devices/f50pro/system/root.sh').read_bytes())
+        entries['etc/f50pro-kernel-sha256']=(stat.S_IFREG|0o644,(digest(kernel)+'\n').encode())
     dirs = {n for n, (mode, _) in entries.items() if stat.S_ISDIR(mode)}
     files = {n: (data, mode) for n, (mode, data) in entries.items()
              if not stat.S_ISDIR(mode) and n != 'dev/console'}
@@ -88,6 +91,8 @@ def build(transaction, output, package=None):
                         'devices/u30pro/init', 'devices/u30pro/boot-wait.sh',
                         'devices/u30pro/native/ui/native-control/overlay/usr/sbin/u30pro-usb')})
     output.mkdir(parents=True, exist_ok=False)
+    if state['device'].get('profile')=='f50pro':
+        manifest['source']['devices/f50pro/system/root.sh']=digest((TOP/'devices/f50pro/system/root.sh').read_bytes())
     for name, data in images.items():
         if len(data) != len(current[name]):
             raise ValueError('Partition size changed: '+name)

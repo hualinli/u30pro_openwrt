@@ -1,6 +1,9 @@
 #!/bin/sh
 # Desktop updates use the same lock, config migration and swap as mu300-update.
 set -eu
+[ ! -e /run/f50pro-system/active ] || {
+    echo 'Immutable F50 Pro: use f50pro-system releases; directory-swap updates are disabled' >&2; exit 1;
+}
 payload=${1:?upload directory}
 case "$payload" in /mnt/mu300-disk/.mu300-desktop-*) ;; *) exit 1 ;; esac
 [ "$(dirname "$payload")" = /mnt/mu300-disk ]

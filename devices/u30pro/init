@@ -63,10 +63,15 @@ case $(cat /etc/mu300-desktop-root-mode) in prepare|install-part) setup_usb_gadg
 desktop_storage_start || rescue 'offline installation failed'
 log 'stage=mount-root'
 desktop_mount_root || rescue 'root filesystem unavailable'
-[ -x /disk/openwrt/sbin/init ] || rescue 'OpenWrt init missing'
-root_model=$(cat /disk/openwrt/etc/mu300/model 2>/dev/null)
+if [ "$model" = f50pro ]; then
+    . /etc/f50pro-root.sh
+    f50_root_start || rescue 'F50 Pro root verification/mount failed'
+else
+    mount --bind /disk/openwrt /newroot || exec sh
+fi
+[ -x /newroot/sbin/init ] || rescue 'OpenWrt init missing'
+root_model=$(cat /newroot/etc/mu300/model 2>/dev/null)
 case $model:$root_model in u30pro:|u30pro:u30pro|f50pro:f50pro) ;; *) rescue 'boot/root product mismatch';; esac
-mount --bind /disk/openwrt /newroot || exec sh
 mkdir -p /newroot/mnt/mu300-disk
 mount --move /disk /newroot/mnt/mu300-disk
 mkdir -p /run/mu300

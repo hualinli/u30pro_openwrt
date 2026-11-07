@@ -212,6 +212,12 @@ def main():
         inputs.pop('etc/modules.d/61-f50pro-leds',None)
         assert not (ROOT/'etc/modules.d/61-f50pro-leds').exists()
     absent=set(PAYLOAD['excluded'](MODEL))
+    if MODEL['id']=='f50pro':
+        runtime=runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))
+        for source,destination in runtime['RUNTIME'].items():
+            assert (ROOT/destination).read_bytes()==(runtime['SOURCE']/source).read_bytes(), 'Stale F50 root runtime: '+destination
+        assert (ROOT/'etc/rc.d/S99f50pro-system').is_symlink()
+        assert json.loads((ROOT/'usr/share/f50pro/component-audit.json').read_text())==PAYLOAD['audit'](ROOT,MODEL)
     for relative in absent:
         inputs.pop(relative,None)
         assert not (ROOT/relative).exists() and not (ROOT/relative).is_symlink(), 'Unwanted product payload: '+relative

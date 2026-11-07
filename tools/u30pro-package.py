@@ -212,6 +212,11 @@ def sources(refresh=False):
         shutil.copyfile(p, translations / p.name)
     copy_tree(TOP / 'devices/u30pro/overlay', ROOT)
     copy_tree(TOP / 'devices/f50pro/overlay', ROOT)
+    if MODEL['id']=='f50pro':
+        runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['install_runtime'](ROOT)
+    else:
+        if digest(BASE)!=BASE_SHA:raise ValueError('Invalid registered baseline')
+        runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['restore_runtime'](ROOT,BASE)
     # Both Pro products now use the same pre-CP entry, with separate mux maps.
     (ROOT/'usr/sbin/f50pro-sim-preinit').unlink(missing_ok=True)
     # Superseded by the LED owner's kernel link subscription, not a second
@@ -430,7 +435,7 @@ def finish():
         'unisoc-traffic','unisoc-ttl','u30pro-nfc','unisoc-ra-renew')
     rc = ROOT/'etc/rc.d'; rc.mkdir(exist_ok=True)
     if MODEL['id']=='f50pro':
-        selected+=('f50pro-leds','f50pro-led-ready','f50pro-buttons')
+        selected+=('f50pro-leds','f50pro-led-ready','f50pro-buttons','f50pro-system')
     else:
         for name in ('f50pro-leds','f50pro-led-ready','f50pro-buttons'):
             for link in rc.glob('[SK][0-9][0-9]'+name):
@@ -454,6 +459,8 @@ def finish():
     subprocess.run(['depmod','-b',str(ROOT),'-F',str(KERNEL/'System.map'),report['version']],check=True)
     sys.path.insert(0,str(TOP/'installer'))
     runpy.run_path(str(TOP/'installer/stage-ota.py'))['stage'](ROOT)
+    if MODEL['id']=='f50pro':
+        runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['install_runtime'](ROOT)
     theme=Path(LAYOUT['theme'])
     subprocess.run(['docker','run','--rm','--platform','linux/arm64','-v',str(ROOT)+':/target',
         '-v',str(theme)+':/theme.apk:ro','--entrypoint','/usr/bin/apk',
@@ -516,6 +523,9 @@ def canonical_boot():
         'usr/sbin/u30pro-usb':NATIVE/'ui/native-control/overlay/usr/sbin/u30pro-usb'}.items():
         files[name] = (path.read_bytes().replace(b'\r\n',b'\n') if name != 'bin/busybox' and path.read_bytes().startswith(b'#!') else path.read_bytes(), stat.S_IFREG|0o755)
     files['etc/mu300-model'] = ((MODEL['id']+'\n').encode(),stat.S_IFREG|0o644)
+    if MODEL['id']=='f50pro':
+        files['etc/f50pro-root.sh'] = ((TOP/'devices/f50pro/system/root.sh').read_bytes(),stat.S_IFREG|0o644)
+        files['etc/f50pro-kernel-sha256'] = ((digest(wrapped)+'\n').encode(),stat.S_IFREG|0o644)
     ram = builder['lz4_legacy'](builder['cpio_archive']({'dev','proc','sys','run','tmp','disk','newroot'},files))
     stock = (paths['boot_templates']/'boot.img').read_bytes()
     header = bytearray(stock[:4096]); kernel = wrapped.read_bytes()
@@ -568,6 +578,10 @@ def boot_smoke(package_root):
         assert metadata['etc/mu300-desktop-root-mode'][0]==(mode+'\n').encode()
         assert b'U30PRO-MU300 storage bootstrap' in metadata['init'][0]
         assert metadata['etc/u30pro-boot-wait.sh'][0] == (TOP/'devices/u30pro/boot-wait.sh').read_bytes().replace(b'\r\n', b'\n')
+        if MODEL['id']=='f50pro':
+            early=parser.metadata(image,'mu300',lambda n:n in ('etc/f50pro-root.sh','etc/f50pro-kernel-sha256'))
+            assert early['etc/f50pro-root.sh'][0]==(TOP/'devices/f50pro/system/root.sh').read_bytes()
+            assert early['etc/f50pro-kernel-sha256'][0].strip()==digest(STAGE/'Image.wrapped').encode()
         outputs=native.images(package_root,image,templates)
         assert outputs['boot'][44:1580]==base[44:1580], 'Native binding lost product kernel parameters'
         if mode == 'part':

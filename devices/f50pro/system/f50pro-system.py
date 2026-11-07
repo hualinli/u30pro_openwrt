@@ -1,0 +1,317 @@
+#!/usr/bin/python3
+"""F50 Pro SquashFS releases and per-release overlay generations.
+
+Never partitions, formats, writes boot containers, or automatically reboots.
+The ext4 container and legacy /openwrt remain recovery assets.
+"""
+import argparse
+from contextlib import contextmanager
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import stat
+import struct
+import subprocess
+import tempfile
+import uuid
+
+FORMAT = 'F50PRO_ROOT_V1'
+ID = re.compile(r's-[0-9a-f]{64}\Z')
+GEN = re.compile(r'd-[0-9a-f]{32}\Z')
+KEEP = ('etc/config', 'etc/dropbear', 'etc/shadow', 'etc/passwd', 'etc/group',
+        'etc/mu300/hotspot.conf', 'etc/unisoc-modem')
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+
+
+def publish(path, text):
+    path = Path(path)
+    fd, name = tempfile.mkstemp(prefix='.pending-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write(text); f.flush(); os.fsync(f.fileno())
+        os.replace(name, path); sync_dir(path.parent)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def state_parse(text):
+    lines = text.splitlines()
+    if (len(lines) != 7 or lines[0] != FORMAT or
+            any(not (ID.fullmatch(r) and GEN.fullmatch(g) or r == g == 'legacy' or r == g == '-')
+                for r, g in ((lines[1], lines[2]), (lines[3], lines[4]))) or
+            lines[1] == '-' or lines[5] not in ('0', '1') or lines[6] not in ('0','1','2')):
+        raise ValueError('Invalid root selection; recovery required')
+    return lines
+
+
+def state_read(path):
+    regular(path)
+    return state_parse(Path(path).read_text())
+
+
+def regular(path):
+    if not stat.S_ISREG(Path(path).lstat().st_mode):
+        raise ValueError('Regular file required: '+str(path))
+
+
+def mount_record(path, table=Path('/proc/self/mountinfo')):
+    # ismount() misses bind/moved mounts on the same ext4 filesystem as '/'.
+    # The legacy OpenWrt root and its container are exactly that arrangement.
+    for line in table.read_text().splitlines():
+        fields=line.split()
+        name=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m[1],8)),fields[4])
+        if name==str(path):return fields[2],fields[fields.index('-')+1]
+    return None
+
+
+def manifest(folder):
+    folder = Path(folder)
+    regular(folder/'manifest.json'); regular(folder/'system.squashfs')
+    m = json.loads((folder/'manifest.json').read_text())
+    if (m.get('format') != 1 or m.get('product') != 'f50pro' or
+            not ID.fullmatch(m.get('id','')) or m['id'] != 's-'+m.get('sha256','') or
+            not re.fullmatch(r'[0-9a-f]{64}', m.get('kernel_sha256','')) or
+            not re.fullmatch(r'[A-Za-z0-9._+-]+', m.get('kernel_release','')) or
+            type(m.get('bytes')) is not int or m['bytes'] <= 4096 or
+            (folder/'system.squashfs').stat().st_size != m['bytes'] or
+            sha(folder/'system.squashfs') != m['sha256']):
+        raise ValueError('Invalid release identity, size or checksum')
+    files = m.get('files', {})
+    required = {'etc/mu300/model','etc/mu300/platform','etc/f50pro-system-layout',
+                'usr/libexec/f50pro-system.py','bin/busybox','usr/sbin/u30-modemd'}
+    if not required.issubset(files) or not any(p.startswith('lib/modules/'+m['kernel_release']+'/') for p in files):
+        raise ValueError('Incomplete release proof')
+    for p, h in files.items():
+        if (not p or p.startswith('/') or '..' in Path(p).parts or
+                not re.fullmatch(r'[0-9a-f]{64}', h)):
+            raise ValueError('Unsafe release member')
+    return m
+
+
+@contextmanager
+def trial_mount(folder):
+    m = manifest(folder)
+    with tempfile.TemporaryDirectory(prefix='f50pro-verify-') as directory:
+        subprocess.run(['mount','-t','squashfs','-o','loop,ro',str(Path(folder)/'system.squashfs'),directory], check=True)
+        try:
+            root = Path(directory)
+            for p, h in m['files'].items():
+                path = root/p
+                if not path.resolve().is_relative_to(root.resolve()) or sha(path) != h:
+                    raise ValueError('Mounted release proof differs: '+p)
+            if ((root/'etc/mu300/model').read_text().strip() != 'f50pro' or
+                    (root/'etc/f50pro-system-layout').read_text().strip() != FORMAT or
+                    not (root/'sbin/init').exists()):
+                raise ValueError('Mounted system identity/init differs')
+            yield m
+        finally:
+            subprocess.run(['umount',directory], check=True)
+
+
+def runtime_identity(root=Path('/')):
+    if (root/'etc/mu300/model').read_text().strip() != 'f50pro':
+        raise ValueError('F50 Pro runtime required')
+    slot = (root/'run/mu300/linux-slot').read_text().strip()
+    if slot not in ('a','b'): raise ValueError('Unconfirmed Linux slot')
+    # Exact kernel equality, not just uname/vermagic: root-only releases may
+    # never cause a fallback root to boot with another kernel build.
+    with (root/('dev/block/by-name/boot_'+slot)).open('rb') as f:
+        header = f.read(4096)
+        if header[:8] != b'ANDROID!': raise ValueError('Unknown native boot')
+        size, = struct.unpack_from('<I',header,8)
+        if not 4096 < size < 48 << 20: raise ValueError('Invalid kernel size')
+        h = hashlib.sha256(); left = size
+        while left:
+            data = f.read(min(left, 1 << 20))
+            if not data: raise ValueError('Short kernel read')
+            h.update(data); left -= len(data)
+    return os.uname().release, h.hexdigest()
+
+
+class Store:
+    def __init__(self, disk):
+        self.disk = Path(disk).resolve()
+        self.base = self.disk/'f50pro-system'
+        if self.base.is_symlink(): raise ValueError('Symlinked storage')
+
+    @contextmanager
+    def lock(self):
+        # Never create a layout on an arbitrary directory or the OS partition.
+        record=mount_record(self.disk)
+        if not record or record[1]!='ext4' or self.disk == Path('/'):
+            raise ValueError('Mounted system container required')
+        device = Path('/run/mu300/disk-dev').read_text().strip()
+        info = os.stat(device)
+        if (not stat.S_ISBLK(info.st_mode) or info.st_rdev != self.disk.stat().st_dev or
+                record[0]!=f'{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}'):
+            raise ValueError('Selected mount is not the verified system container')
+        self.base.mkdir(mode=0o700, exist_ok=True)
+        for name in ('releases','data','device'):
+            path = self.base/name
+            if path.is_symlink(): raise ValueError('Symlinked store')
+            path.mkdir(mode=0o700, exist_ok=True)
+        fd = os.open(self.base/'lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,'r+') as f:
+            fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            yield
+
+    def state(self): return state_read(self.base/'state')
+    def save(self, s):
+        text = '\n'.join(s)+'\n'
+        # Validate before publication using the same schema as the loader.
+        state_parse(text)
+        publish(self.base/'state',text)
+
+    def generation(self):
+        name = 'd-'+uuid.uuid4().hex
+        path = self.base/'data'/name
+        path.mkdir(mode=0o700)
+        # The upper directory supplies '/' metadata to OverlayFS. Making it
+        # 0700 would prevent dnsmasq/network and other non-root users booting.
+        (path/'upper').mkdir(mode=0o755); (path/'work').mkdir(mode=0o700)
+        (path/'upper').chmod(0o755)
+        sync_dir(path); sync_dir(path.parent)
+        return name
+
+    def initialize(self):
+        if (self.base/'state').exists(): return self.state()
+        old = self.disk/'openwrt'
+        if (old/'etc/mu300/model').read_text().strip() != 'f50pro':
+            raise ValueError('Verified legacy F50 Pro root required')
+        # Only proprietary firmware namespace, no NV partitions or user config.
+        vendor = old/'opt/mu300/vendor/u30pro'
+        if not (vendor/'modem/map.tsv').is_file(): raise ValueError('Missing native runtime')
+        target = self.base/'device/vendor'
+        if target.exists(): raise ValueError('Incomplete initialization; inspect device snapshot')
+        shutil.copytree(vendor,target,symlinks=True)
+        for p in target.rglob('*'):
+            if p.is_symlink() and not p.resolve().is_relative_to(target.resolve()):
+                raise ValueError('Vendor snapshot escapes namespace')
+        os.sync()
+        s = [FORMAT,'legacy','legacy','-','-','0','0']; self.save(s); return s
+
+    def stage(self, source, identity):
+        m = manifest(source)
+        if (m['kernel_release'],m['kernel_sha256']) != identity:
+            raise ValueError('Kernel differs; this root-only updater cannot update boot partitions')
+        target = self.base/'releases'/m['id']
+        if target.exists():
+            with trial_mount(target): pass
+            return m['id']
+        if shutil.disk_usage(self.base).free < m['bytes'] + (64 << 20):
+            raise ValueError('Insufficient space to retain old release')
+        with tempfile.TemporaryDirectory(prefix='.stage-',dir=target.parent) as temp:
+            for name in ('system.squashfs','manifest.json'):
+                regular(Path(source)/name); shutil.copyfile(Path(source)/name,Path(temp)/name)
+            with trial_mount(temp) as checked:
+                if checked != m: raise ValueError('Release changed during staging')
+            # Loader metadata is generated from verified manifest, never sourced.
+            publish(Path(temp)/'boot', '\n'.join((m['kernel_release'],m['kernel_sha256'],m['sha256']))+'\n')
+            os.sync(); os.rename(temp,target); sync_dir(target.parent)
+            # TemporaryDirectory must not remove a published release.
+            Path(temp).mkdir()
+        return m['id']
+
+    def activate(self, release, keep_config=False):
+        s = self.state()
+        if s[5] != '0' or (self.base/'reset').exists(): raise ValueError('Pending boot/reset must finish first')
+        if not ID.fullmatch(release): raise ValueError('Invalid release ID')
+        with trial_mount(self.base/'releases'/release): pass
+        data = self.generation()
+        if keep_config:
+            upper = self.base/'data'/data/'upper'
+            for p in KEEP:
+                src, dst = Path('/')/p, upper/p
+                if not src.exists(): continue
+                # Do not import links to outside the allowlisted subtree.
+                if src.is_symlink() or any(q.is_symlink() for q in src.rglob('*')):
+                    raise ValueError('Symlink in saved configuration: '+p)
+                dst.parent.mkdir(parents=True,exist_ok=True)
+                if src.is_dir(): shutil.copytree(src,dst)
+                else: shutil.copy2(src,dst)
+        os.sync()
+        self.save([FORMAT,release,data,s[1],s[2],'1','0'])
+
+    def rollback(self):
+        s = self.state()
+        if s[5] != '0' or s[3] == '-': raise ValueError('No confirmed rollback target')
+        if s[3] != 'legacy':
+            with trial_mount(self.base/'releases'/s[3]): pass
+        self.save([FORMAT,s[3],s[4],s[1],s[2],'1','0'])
+
+    def commit(self, runtime=Path('/run/f50pro-system')):
+        s = self.state()
+        selected = (runtime/'active').read_text().split()
+        if selected != s[1:3] or not ID.fullmatch(s[1]): raise ValueError('Running release differs from selection')
+        # Health is local management readiness, never Internet reachability.
+        subprocess.run(['ubus','call','system','board'],check=True,stdout=subprocess.DEVNULL)
+        link = json.loads(subprocess.check_output(['ubus','call','network.interface.lan','status'],text=True))
+        if not link.get('up') or not link.get('ipv4-address'): raise ValueError('LAN not ready')
+        address = link['ipv4-address'][0]['address']
+        for port in (22,80):
+            with socket.create_connection((address,port),timeout=2): pass
+        if not (runtime/'mounted').exists(): raise ValueError('Overlay mount not confirmed')
+        s[5:] = ['0','0']; self.save(s)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('command',choices=('status','verify','stage','activate','rollback','reset','commit'))
+    p.add_argument('target',nargs='?');p.add_argument('--disk',default='/mnt/mu300-disk')
+    p.add_argument('--confirm',action='store_true');p.add_argument('--keep-config',action='store_true')
+    a = p.parse_args(); store = Store(a.disk)
+    if a.command in ('activate','rollback','reset') and not a.confirm:
+        raise ValueError('Explicit --confirm required; nothing changed')
+    if a.command in ('verify','stage','activate') and not a.target:
+        raise ValueError('Release directory/ID required')
+    if a.command == 'activate' and not ID.fullmatch(a.target):
+        raise ValueError('Invalid release ID')
+    if a.command == 'status':
+        print(json.dumps({'state':store.state() if (store.base/'state').exists() else None,
+                          'running':Path('/run/f50pro-system/active').read_text().split() if Path('/run/f50pro-system/active').exists() else 'legacy'}));return
+    if os.geteuid() != 0: raise ValueError('Root required')
+    if a.command == 'verify':
+        with trial_mount(a.target) as m: print(json.dumps(m))
+        return
+    identity = runtime_identity()
+    if not Path('/run/mu300/f50pro-root-abi').exists():
+        raise ValueError('Install the F50 Pro root-v1 boot adapter first; nothing changed')
+    with store.lock():
+        store.initialize()
+        if a.command == 'stage': print(store.stage(a.target,identity))
+        elif a.command == 'commit': store.commit()
+        else:
+            if a.command == 'activate':
+                m = manifest(store.base/'releases'/a.target)
+                if (m['kernel_release'],m['kernel_sha256']) != identity: raise ValueError('Kernel differs')
+                store.activate(a.target,a.keep_config)
+            elif a.command == 'rollback': store.rollback()
+            elif a.command == 'reset':
+                s = store.state()
+                if s[5] != '0' or s[1] == 'legacy': raise ValueError('Confirmed immutable system required')
+                publish(store.base/'reset',s[1]+'\n')
+            print('Saved. Reboot normally to apply; no automatic restart.')
+
+
+if __name__ == '__main__':
+    try: main()
+    except (ValueError,OSError,subprocess.CalledProcessError) as e:
+        raise SystemExit(str(e))

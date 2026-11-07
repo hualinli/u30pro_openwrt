@@ -48,6 +48,20 @@ class ProductPayload(unittest.TestCase):
             with self.assertRaises(ValueError):
                 payload['prune'](root, profiles['selected']('f50pro'))
 
+    def test_removal_audit_catches_leftover_rpc_acl_startup_and_references(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            for path,text in {
+                'usr/libexec/rpcd/forgotten':'#!/bin/sh\nexec /usr/sbin/u30pro-panel-control status\n',
+                'usr/share/rpcd/acl.d/forgotten.json':'{"read":{"ubus":{"u30pro-wallpaper":["get"]}}}',
+                'etc/rc.d/S99u30pro-panel':'stale startup',
+                'usr/share/luci/menu.d/forgotten.json':'{"admin/system/u30pro-wallpaper":{}}',
+            }.items():
+                p=root/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text)
+            with self.assertRaises(ValueError) as error:payload['audit'](root,profiles['selected']('f50pro'))
+            message=str(error.exception)
+            for kind in ('dangling reference','retained ACL','retained startup','retained menu'):self.assertIn(kind,message)
+
 
 if __name__ == '__main__':
     unittest.main()
