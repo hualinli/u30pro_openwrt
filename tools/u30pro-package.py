@@ -339,6 +339,20 @@ def sources(refresh=False):
     mapfile.write_text(''.join(name + ' /dev/block/by-name/' + name + '\n' for name in logical))
     config = ROOT / 'etc/config/u30pro_native_control'
     config.write_text("config control 'settings'\n\toption home_short_action 'page-next'\n\toption home_long_action 'none'\n\toption wifi_admin '1'\n")
+    # Install the ABI-matching iwinfo package through apk, retaining ownership,
+    # dependencies and checksums instead of overwriting a library behind apk.
+    iwinfo = runpy.run_path(str(TOP/'tools/u30pro-iwinfo.py'))
+    packages = iwinfo['verified_packages']()
+    subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/arm64',
+        '-v', str(ROOT)+':/target', '-v', str(iwinfo['OUT'])+':/iwinfo:ro',
+        '--entrypoint', '/usr/bin/apk', ROOT_IMAGE, '--root', '/target',
+        'add', '--allow-untrusted', '--no-network', '--scripts=no',
+        '--commit-hooks=no', *['/iwinfo/'+p.name for p in packages]], check=True)
+    if digest(ROOT/'usr/lib/libiwinfo.so.20230701') != iwinfo['sha'](iwinfo['OUT']/'libiwinfo.so.20230701'):
+        raise ValueError('Prepared root does not contain the verified iwinfo library')
+    receipt = ROOT/'usr/share/mu300/iwinfo-aic-build.json'
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(iwinfo['OUT']/'build.json', receipt)
     PAYLOAD['prune'](ROOT, MODEL)
     (STAGE / 'state.json').write_text(json.dumps({'base': BASE_SHA, 'step': 'sources-installed'}))
     print('Shared UMS9632 sources installed for '+MODEL['label']+': ' + str(ROOT))

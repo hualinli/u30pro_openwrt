@@ -92,6 +92,7 @@ def main():
         return
     call(sys.executable, TOP/'tools/u30pro-build.py', 'kernel', '--jobs', args.jobs)
     call(sys.executable, TOP/'tools/u30pro-runtime.py')
+    call(sys.executable, TOP/'tools/u30pro-iwinfo.py')
     package['sources']()
     package['finish']()
     call('sh', TOP/'tools/test-u30pro-native.sh')

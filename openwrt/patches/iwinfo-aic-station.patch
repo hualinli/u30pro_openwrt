@@ -1,0 +1,126 @@
+--- a/iwinfo_nl80211.c
++++ b/iwinfo_nl80211.c
+@@ -1415,10 +1415,88 @@
+ 	return (sb.ssid[0] == 0) ? -1 : 0;
+ }
+ 
++/* AIC FullMAC supports a peer GET_STATION but does not enumerate STA peers.
++ * Keep all other drivers and AP enumeration on the standard iwinfo path. */
++static int nl80211_is_aic_station(const char *ifname)
++{
++	int mode;
++	char path[PATH_MAX], resolved[PATH_MAX];
++	const char *phy, *driver;
++
++	if (nl80211_get_mode(ifname, &mode) || mode != IWINFO_OPMODE_CLIENT)
++		return 0;
++	phy = nl80211_ifname2phy(ifname);
++	if (!phy)
++		return 0;
++	snprintf(path, sizeof(path), "/sys/class/ieee80211/%s/device/driver", phy);
++	if (!realpath(path, resolved))
++		return 0;
++	driver = strrchr(resolved, '/');
++	return driver && !strcmp(driver + 1, "aicwf_sdio");
++}
++
++static int nl80211_aic_peer_cb(struct nl_msg *msg, void *arg)
++{
++	struct nl80211_ssid_bssid *sb = arg;
++	struct nlattr **tb = nl80211_parse(msg);
++	struct nlattr *bss[NL80211_BSS_MAX + 1];
++
++	if (!tb[NL80211_ATTR_BSS] ||
++	    nla_parse_nested(bss, NL80211_BSS_MAX, tb[NL80211_ATTR_BSS], NULL) ||
++	    !bss[NL80211_BSS_STATUS] || !bss[NL80211_BSS_BSSID] ||
++	    nla_len(bss[NL80211_BSS_STATUS]) != sizeof(uint32_t) ||
++	    nla_len(bss[NL80211_BSS_BSSID]) != 6 ||
++	    nla_get_u32(bss[NL80211_BSS_STATUS]) != NL80211_BSS_STATUS_ASSOCIATED)
++		return NL_SKIP;
++
++	sb->bssid[0] = 1;
++	memcpy(sb->bssid + 1, nla_data(bss[NL80211_BSS_BSSID]), 6);
++	return NL_SKIP;
++}
++
++static int nl80211_aic_peer(const char *ifname, struct nl80211_ssid_bssid *sb)
++{
++	const char *res = nl80211_phy2ifname(ifname);
++
++	/* Read the scan cache only; never trigger an active scan or use our MAC. */
++	memset(sb, 0, sizeof(*sb));
++	nl80211_request(res ? res : ifname, NL80211_CMD_GET_SCAN, NLM_F_DUMP,
++	                nl80211_aic_peer_cb, sb);
++	return sb->bssid[0] ? 0 : -ENOTCONN;
++}
++
++static int nl80211_aic_station(const char *ifname,
++                              int (*cb)(struct nl_msg *, void *), void *arg)
++{
++	struct nl80211_ssid_bssid sb;
++	struct nl80211_msg_conveyor *req;
++	int ret;
++
++	ret = nl80211_aic_peer(ifname, &sb);
++	if (ret)
++		return ret;
++	const char *res = nl80211_phy2ifname(ifname);
++	req = nl80211_msg(res ? res : ifname, NL80211_CMD_GET_STATION, 0);
++	if (!req)
++		return -ENOMEM;
++	NLA_PUT(req->msg, NL80211_ATTR_MAC, 6, sb.bssid + 1);
++	return nl80211_send(req, cb, arg);
++
++nla_put_failure:
++	nl80211_free(req);
++	return -ENOMEM;
++}
++
+ static int nl80211_get_bssid(const char *ifname, char *buf)
+ {
+ 	char *res, bssid[sizeof("FF:FF:FF:FF:FF:FF\0")];
+ 	struct nl80211_ssid_bssid sb = { };
++
++	if (nl80211_is_aic_station(ifname)) {
++		if (nl80211_aic_peer(ifname, &sb))
++			return -1;
++		goto found;
++	}
+ 
+ 	res = nl80211_phy2ifname(ifname);
+ 
+@@ -1445,6 +1523,7 @@
+ 		sb.bssid[6] = strtol(&bssid[15], NULL, 16);
+ 	}
+ 
++found:
+ 	if (sb.bssid[0])
+ 	{
+ 		sprintf(buf, "%02X:%02X:%02X:%02X:%02X:%02X",
+@@ -1701,6 +1780,11 @@
+ 	struct dirent *de;
+ 
+ 	memset(r, 0, sizeof(*r));
++	if (nl80211_is_aic_station(ifname)) {
++		nl80211_aic_station(ifname, nl80211_fill_signal_cb, r);
++		return;
++	}
++
+ 
+ 	if ((d = opendir("/sys/class/net")) != NULL)
+ 	{
+@@ -2499,6 +2583,14 @@
+ 	struct dirent *de;
+ 	struct nl80211_array_buf arr = { .buf = buf, .count = 0 };
+ 	struct iwinfo_assoclist_entry *e;
++
++	if (nl80211_is_aic_station(ifname)) {
++		int ret = nl80211_aic_station(ifname, nl80211_get_assoclist_cb, &arr);
++		if (arr.count && !nl80211_get_noise(ifname, &noise))
++			((struct iwinfo_assoclist_entry *)arr.buf)->noise = noise;
++		*len = arr.count * sizeof(struct iwinfo_assoclist_entry);
++		return ret == -ENOTCONN ? 0 : ret;
++	}
+ 
+ 	if ((d = opendir("/sys/class/net")) != NULL)
+ 	{

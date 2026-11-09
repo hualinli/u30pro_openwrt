@@ -55,6 +55,11 @@ def kernel_checks():
 def modem_checks(include_dashboard=True):
     if os.environ.get('U30PRO_BUILD_LOCKED')!='1':raise ValueError('Use build-release.py run')
     assert (ROOT/'etc/mu300/model').read_text().strip()==MODEL['id']
+    iwinfo=runpy.run_path(str(TOP/'tools/u30pro-iwinfo.py'))
+    iwinfo['verified_packages']()
+    receipt=json.loads((ROOT/'usr/share/mu300/iwinfo-aic-build.json').read_text())
+    assert receipt['inputs']==iwinfo['identity'](), 'Stale iwinfo source receipt in prepared root'
+    assert iwinfo['sha'](ROOT/'usr/lib/libiwinfo.so.20230701')==receipt['files']['libiwinfo.so.20230701'], 'Prepared iwinfo library differs from verified APK'
     assert not (ROOT/'usr/sbin/f50pro-sim-preinit').exists(), 'Retired duplicate pre-CP helper remains'
     run('chroot /target /bin/sh -n /usr/sbin/u30pro-sim-preinit')
     for target,source in {
