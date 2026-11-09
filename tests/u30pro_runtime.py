@@ -6,43 +6,11 @@ import tempfile
 import unittest
 
 TOP = Path(__file__).resolve().parents[1]
-OVERLAY = TOP/'devices/u30pro/overlay'
+OVERLAY = TOP/'devices/f50pro/overlay'
 
 
 @unittest.skipUnless(os.name == 'posix', 'POSIX runtime scripts')
 class Runtime(unittest.TestCase):
-    def test_screen_and_addon_reconnect_use_netifd_owner_and_report_failures(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);binpath=root/'bin';binpath.mkdir()
-            scripts={
-                'uci':'case "$*" in *data_interface) echo customwan;; *data_sim) echo 1;; esac',
-                'ifup':'echo "UP $*" >> "$LOG"; exit "${UP_ERROR:-0}"',
-                'ifdown':'echo "DOWN $*" >> "$LOG"; exit "${DOWN_ERROR:-0}"',
-                'allowed':'echo "RADIO $*" >> "$LOG"; exit "${RADIO_ERROR:-0}"'}
-            for name,body in scripts.items():
-                p=binpath/name;p.write_text('#!/bin/sh\n'+body+'\n');p.chmod(0o755)
-            action=TOP/'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/action'
-            (root/'action').write_text(action.read_text());(root/'action').chmod(0o755)
-            compat=(OVERLAY/'usr/sbin/u30pro-celld').read_text().replace('/usr/libexec/unisoc-modem/action',str(root/'action'))
-            self.assertNotIn('mobile-data',compat)
-            (root/'celld').write_text(compat);(root/'celld').chmod(0o755)
-            panel=(OVERLAY/'usr/sbin/u30pro-panel-control').read_text().replace('/usr/sbin/u30pro-celld',str(root/'celld'))
-            (root/'panel').write_text(panel);(root/'panel').chmod(0o755)
-            env=dict(os.environ,PATH=str(binpath)+':'+os.environ['PATH'],LOG=str(root/'log'),MU300_RADIO_ALLOWED=str(binpath/'allowed'))
-            for command,events in (([str(root/'celld'),'--ctl','reconnect'],['DOWN customwan','RADIO 1','UP customwan']),
-                                   ([str(root/'celld'),'--ctl','disconnect'],['DOWN customwan']),
-                                   ([str(root/'panel'),'reconnect'],['DOWN customwan','RADIO 1','UP customwan'])):
-                (root/'log').write_text('')
-                result=subprocess.run(command,env=env,capture_output=True,text=True)
-                self.assertEqual(result.returncode,0,result.stderr)
-                self.assertEqual((root/'log').read_text().splitlines(),events)
-            for failure,events in (('DOWN_ERROR',['DOWN customwan']),('UP_ERROR',['DOWN customwan','RADIO 1','UP customwan']),('RADIO_ERROR',['DOWN customwan','RADIO 1'])):
-                (root/'log').write_text('')
-                result=subprocess.run([str(root/'celld'),'--ctl','reconnect'],env={**env,failure:'1'},capture_output=True,text=True)
-                self.assertNotEqual(result.returncode,0,failure)
-                self.assertIn('"ok":0',result.stdout)
-                self.assertEqual((root/'log').read_text().splitlines(),events)
-
     def test_sdio_defaults_and_explicit_policy_do_not_touch_storage(self):
         text=(OVERLAY/'usr/sbin/u30pro-wifi-sdio').read_text()
         self.assertNotIn('/mnt/data',text)
@@ -113,22 +81,6 @@ logger() { echo ERROR >> "$LOG"; }
 '''+text+'\nboot\nwait\n'
                 subprocess.run(['sh','-c',script],env=dict(os.environ,LOG=str(log)),check=True)
                 self.assertEqual(log.read_text().splitlines(),['REG reg reload','ERROR'] if failure else ['REG reg reload','CONFIG','AP'])
-
-    def test_screen_toggle_uses_selected_ap_runtime_not_fixed_section(self):
-        for available,up,want in ((1,1,'off'),(1,0,'on'),(0,0,None)):
-            with self.subTest(available=available,up=up),tempfile.TemporaryDirectory() as folder:
-                root=Path(folder);helper=root/'hotspot'
-                helper.write_text('#!/bin/sh\nif [ "$1" = fields ]; then printf "available\\n'+str(available)+'\\nup\\n'+str(up)+'\\nsection\\nrenamed_ap\\n"; else echo "AP $1"; fi\n')
-                helper.chmod(0o755)
-                text=(OVERLAY/'usr/sbin/u30pro-panel-control').read_text().replace('/usr/libexec/unisoc-modem/hotspot',str(helper))
-                self.assertNotIn('wireless.default_radio0',text)
-                result=subprocess.run(['sh','-c','set -- wifi-toggle\n'+text],capture_output=True,text=True)
-                if want:
-                    self.assertEqual(result.returncode,0,result.stderr)
-                    self.assertEqual(result.stdout.strip(),'AP '+want)
-                else:
-                    self.assertNotEqual(result.returncode,0)
-                    self.assertNotIn('AP ',result.stdout)
 
     def test_factory_import_never_mounts_writable_or_changes_factory_files(self):
         for bad_mac in (False,True):

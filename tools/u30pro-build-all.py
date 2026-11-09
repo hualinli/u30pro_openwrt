@@ -79,7 +79,6 @@ def main():
     if state['step'] == 'base-extracted':
         package['dependencies']()
     load('u30pro-compiler.py')['static_tools'](layout, work, args.jobs)
-    load('u30pro-compiler.py')['development_libraries'](layout, work, args.jobs)
     # Validate all source-pinned installers now, before a kernel compilation.
     sys.path.insert(0, str(TOP/'installer'))
     gui = runpy.run_path(str(TOP/'installer/package_gui.py'))

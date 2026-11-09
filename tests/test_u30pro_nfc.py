@@ -153,7 +153,7 @@ class NFCControl(ShellTest):
     def setUp(self):
         super().setUp()
         self.control = self.tmp/'control'
-        self.control.write_bytes((TOP/'devices/u30pro/overlay/usr/sbin/u30pro-nfc-control').read_bytes().replace(b'\r\n', b'\n'))
+        self.control.write_bytes((TOP/'devices/f50pro/overlay/usr/sbin/u30pro-nfc-control').read_bytes().replace(b'\r\n', b'\n'))
         self.control.chmod(0o755)
         self.platform = self.tmp/'platform'
         self.platform.write_text('u30pro\n')
@@ -179,6 +179,7 @@ PY''')
         helper = self.stubs/'nfc-helper.py'
         helper.write_text('import json,os,sys\nfrom pathlib import Path\np=Path(os.environ["STUBLOG"])/"calls"\nwith p.open("a") as f: f.write(json.dumps({"args":sys.argv[1:],"stdin":sys.stdin.read()})+"\\n")\nsys.exit(int(os.environ.get("NFC_FAIL","0")))\n')
         self.stub('nfc', 'exec python3 "$STUBLOG/stubs/nfc-helper.py" "$@"')
+        (self.tmp/'messages').touch()
         for cmd in ('logger', 'ubus'):
             self.stub(cmd, 'printf "%s\\n" "$*" >> "$STUBLOG/messages"')
 
@@ -222,7 +223,8 @@ PY''')
         r=self.call('on', NFC_FAIL='1')
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual((self.tmp/'run/result').read_text().strip(), 'error')
-        self.assertIn('失败', (self.tmp/'messages').read_text())
+        self.assertIn('NFC synchronization failed', r.stderr)
+        self.assertNotIn('u30pro.panel', (self.tmp/'messages').read_text())
         self.assertFalse(list((self.tmp/'run').glob('error.*')))
 
     def test_disabled_ap_and_other_platform(self):
@@ -232,47 +234,6 @@ PY''')
         self.platform.write_text('u30air\n')
         self.assertEqual(self.call('toggle').returncode, 2)
         self.assertEqual(len(self.calls()), 1)
-
-    def test_existing_function_menu_plugin_contract(self):
-        plugin=TOP/'devices/u30pro/overlay/usr/share/u30pro/ui-plugins/nfc.plugin'
-        values=dict(s.split('=',1) for s in plugin.read_text().splitlines() if '=' in s)
-        self.assertEqual(values['type'], 'toggle')
-        self.assertEqual(values['title'], 'NFC')
-        self.assertEqual(values['cmd'], '/usr/sbin/u30pro-nfc-control toggle')
-        self.assertEqual(values['state_cmd'], '/usr/sbin/u30pro-nfc-control state')
-
-
-class NFCScreen(unittest.TestCase):
-    def test_real_screen_loads_and_renders_native_toggle(self):
-        from u30pro_power_menu import PowerMenu
-        directory=(TOP/'devices/u30pro/overlay/usr/share/u30pro/ui-plugins').as_posix()
-        source=r'''#define UI_HOST
-#define UI_RUN "TEST_RUN"
-#define main simulator_main
-#include "u30pro_ui.c"
-#undef main
-#include <assert.h>
-int main(void) {
- ui_init_canvases();g_ms=vclock=10000;
- assert(plug_load_file("PLUGIN_DIRECTORY","nfc.plugin",&plugs[0]));
- nplug=1;assert(plugs[0].type==PT_TOGGLE);
- assert(!strcmp(plugs[0].title,"NFC"));
- assert(gx_has_all(FN16,plugs[0].title));
- fn_build();int index=-1;
- for(int i=0;i<nfn_entries;i++)if(fn_entries[i].plugin==0)index=i;
- assert(index>=0);
- // Existing function rows and switch geometry, including scrolled entries.
- scroll_pos[0]=(float)(index*54);g_reg=1;page_func(&scr);g_reg=0;
- int found=0;for(int i=0;i<nhits;i++)if(hits[i].id==H_FN+index)found=1;
- assert(found);shot_write("TEST_RUN","nfc-function");
- // Run no device command: substitute the command only inside the host model.
- snprintf(plugs[0].cmd,sizeof plugs[0].cmd,"printf toggled");
- fn_sub=-1;fn_open(index);assert(plugs[0].state==1 && fn_sub==-1);
- fn_open(index);assert(plugs[0].state==0 && fn_sub==-1);
- return 0;
-}'''.replace('PLUGIN_DIRECTORY',directory)
-        PowerMenu.compile_run(self,source)
-
 
 if __name__ == '__main__':
     unittest.main()

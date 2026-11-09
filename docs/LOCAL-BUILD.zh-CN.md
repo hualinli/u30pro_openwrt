@@ -3,19 +3,10 @@
 其他用户首次构建请按 [BUILD.zh-CN.md](BUILD.zh-CN.md)。以下是维护机的既有缓存规则；
 其中 `/home/kano` 和 Windows 路径不是公开构建的必要条件。
 
-本仓库从用户的 MU300 `minikano-openwrt-feats` 分支创建，现为独立仓库
-`kanoqwq/u30pro_openwrt`，维护分支 `main`。
-这里构建 U30 Pro，不是 MU300/F50/V50/U30 Air；不能使用它们的 Image、模块、
-SC2355 固件或单 boot 安装布局。硬件代码来自 [移植记录](U30PRO-PORT.zh-CN.md)。
-
-现增加 F50 **Pro**（MU3356）机型入口，它不是旧 F50（UMS9620）。两款 Pro
-共用此仓库同一份已核验的 UMS9632 内核及对象缓存，机型配置和 SIM 拓扑独立。
-`--profiles u30pro-6.12` 为兼容原行为的默认值；
-`--profiles f50pro-6.12` 选择无屏、无电池、MU3356 布局。
-`--profiles all` 按顺序构建两款，用同一个受锁定的根 staging 切换明确配置，
-不会复制第二份完整根或内核树。不能同时在该 staging 组装两个机型。
-使用 `run` 手动执行 sources/finish/package/canonical_boot/test-u30pro-root.py 时，
-同样须给 runner 指定对应的 `--profiles`，它会传递 UMS9632_MODEL。
+当前分支为 F50 Pro 专属分支，默认且仅支持 `f50pro-6.12`。
+硬件源位于 `platforms/ums9632/`，产品配置和服务位于 `devices/f50pro/`。
+沿用既有内核源、对象缓存和根 staging；路径中的 u30pro 是现有平台 ABI/缓存名。
+`run` 仍可显式指定 `--profiles f50pro-6.12`，runner 会传递 UMS9632_MODEL。
 
 ## 固定环境
 
@@ -28,7 +19,7 @@ SC2355 固件或单 boot 安装布局。硬件代码来自 [移植记录](U30PRO
 | 已有独立对象缓存 | 工作区 objects/u30pro/release |
 | 默认公开输入登记 | tools/build-layout.json、tools/public-inputs.lock.json |
 | 本机缓存覆盖 | tools/build-layout.local.json（忽略，不自动选择） |
-| 原生输入归档 | 仓库 devices/u30pro/build-inputs/（普通 Git 文件） |
+| 原生输入归档 | 仓库 platforms/ums9632/build-inputs/（普通 Git 文件） |
 | 提取后的模板与板级资源 | 工作区 cache/u30pro-inputs/templates、artifacts/u30pro-board |
 | 固定版本原生安装器产物 | 工作区 artifacts/openwrt-tools/<固定提交前7位>（公开 Release 下载并校验，与 E5 共用） |
 | 日志 / 状态 | out/build-logs/、out/build-state/ |

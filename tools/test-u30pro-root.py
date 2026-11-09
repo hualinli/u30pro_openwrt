@@ -186,9 +186,6 @@ def main():
         'usr/libexec/unisoc-modem/buttons':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/buttons',
         'www/luci-static/resources/mu300/buttons.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/buttons.js',
         'www/luci-static/resources/view/system/leds.js':'openwrt/overlay/www/luci-static/resources/view/system/leds.js',
-        'usr/share/u30pro/battery-log.uc':'devices/u30pro/native/ui/native-control/overlay/usr/share/u30pro/battery-log.uc',
-        'usr/sbin/u30pro-battlog':'devices/u30pro/native/ui/native-control/overlay/usr/sbin/u30pro-battlog',
-        'etc/init.d/u30pro-battlog':'devices/u30pro/native/ui/native-control/overlay/etc/init.d/u30pro-battlog',
         'www/luci-static/resources/view/mu300/battery.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/battery.js',
 
         'opt/mu300/bin/mu300-modemd':'rootfs/overlay/opt/mu300/bin/mu300-modemd',
@@ -240,8 +237,6 @@ def main():
         'usr/share/ucode/mu300/carrier.uc':'rootfs/overlay/usr/share/ucode/mu300/carrier.uc',
         'lib/netifd/proto/mu300cell.sh':'openwrt/overlay/lib/netifd/proto/mu300cell.sh',
         'lib/netifd/proto/mu300cell-v6.sh':'openwrt/overlay/lib/netifd/proto/mu300cell-v6.sh',
-        'usr/share/u30pro/wallpaper.uc':'devices/u30pro/native/ui/native-control/overlay/usr/share/u30pro/wallpaper.uc',
-        'www/luci-static/resources/view/system/u30pro-wallpaper.js':'devices/u30pro/native/ui/native-control/overlay/www/luci-static/resources/view/system/u30pro-wallpaper.js',
         'usr/libexec/unisoc-modem/cpu-voltage.uc':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/cpu-voltage.uc',
         'usr/libexec/unisoc-modem/cpu-cores.uc':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/cpu-cores.uc',
         'www/luci-static/resources/mu300/cpu-cores.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/cpu-cores.js',
@@ -250,7 +245,7 @@ def main():
         'www/luci-static/resources/view/mu300/cpu.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/cpu.js',
     }
     # Every native adapter and its menu/catalog files must reach the root too.
-    overlay=TOP/'devices/u30pro/overlay'
+    overlay=TOP/'devices/f50pro/overlay'
     for path in overlay.rglob('*'):
         if path.is_file() and not path.is_symlink():
             inputs[str(path.relative_to(overlay))]=str(path.relative_to(TOP))
@@ -310,10 +305,7 @@ def main():
             assert actual==expected,(f50,actual)
     finally:key_fixture.unlink(missing_ok=True)
     print('PASS actual key dispatch: MU3356 KEY_HOME only; other models retain original power/Wi-Fi keys')
-    if MODEL['screen']:
-        run('set +e; output=$(chroot /target /opt/u30pro/bin/u30pro-panel 2>&1); rc=$?; '
-            'set -e; [ "$rc" = 2 ]; case "$output" in *"Usage: u30pro-panel"*) ;; *) printf "%s\\n" "$output"; exit 1;; esac')
-    for service in ('mu300-vendor','mu300-hw','mu300-atd','mu300-charge','u30pro-panel','u30pro-watchdog','u30pro-factory','mu300-cpu-driver','u30pro-nfc'):
+    for service in ('mu300-vendor','mu300-hw','mu300-atd','u30pro-watchdog','u30pro-factory','mu300-cpu-driver','u30pro-nfc'):
         if 'etc/init.d/'+service in absent:continue
         run('chroot /target /bin/sh -n /etc/init.d/'+service)
     assert 'iproute2' in run('chroot /target /sbin/ip -V')
@@ -338,14 +330,11 @@ def main():
     assert not (ROOT/'etc/rc.d/S95u30pro-panel').is_symlink()
     assert (ROOT/'etc/rc.d/S08mu300-cpu-driver').is_symlink()
     assert (ROOT/'etc/rc.d/S95u30pro-nfc').is_symlink()
-    assert (ROOT/'usr/share/u30pro/ui-plugins/nfc.plugin').is_file()
+    assert not (ROOT/'usr/share/u30pro/ui-plugins/nfc.plugin').exists()
     import hashlib
     runtime=json.loads((WORK/'artifacts/u30pro-runtime/runtime.json').read_text())
     panel=ROOT/'opt/u30pro/bin/u30pro-panel'
-    if MODEL['screen']:
-        assert hashlib.sha256(panel.read_bytes()).hexdigest()==runtime['files']['u30pro-panel']['sha256']
-    else:
-        assert not panel.exists()
+    assert not panel.exists()
     nfc=ROOT/'usr/sbin/u30pro-nfc'
     assert hashlib.sha256(nfc.read_bytes()).hexdigest()==runtime['files']['u30pro-nfc']['sha256']
     keys=ROOT/'usr/sbin/mu300-keys'
@@ -366,7 +355,6 @@ def main():
         assert reply==expected,reply
     finally:
         (ROOT/'tmp/u30pro-nfc-rpc-test.lock').unlink(missing_ok=True)
-    assert 'title=NFC\n' in (ROOT/'usr/share/u30pro/ui-plugins/nfc.plugin').read_text()
     version=(ROOT/'lib/modules').iterdir()
     modules=next(version)
     if MODEL['id']=='f50pro':
@@ -406,16 +394,6 @@ def main():
     assert '/dev/stty_nr0' in (ROOT/'opt/mu300/lib/modemd-service.sh').read_text()
     modem_checks()
     # Repeated snapshots must not exhaust ubusd in the persistent screen feed.
-    subprocess.run([sys.executable,str(TOP/'tests/u30pro_bus_lifetime.py')],check=True)
-    subprocess.run([sys.executable,str(TOP/'tests/u30pro_display_handoff.py')],check=True)
-    subprocess.run([sys.executable,str(TOP/'tests/u30pro_screen_bandwidth.py')],check=True)
-    subprocess.run([sys.executable,str(TOP/'tests/u30pro_sim_status.py')],check=True)
-    subprocess.run([sys.executable,str(TOP/'tests/u30pro_power_menu.py')],check=True)
-    subprocess.run([sys.executable,str(TOP/'tests/u30pro_screen_charge.py')],check=True)
-    subprocess.run([sys.executable,str(TOP/'tests/u30pro_wallpaper_scenes.py')],check=True)
-    subprocess.run([sys.executable,str(TOP/'tests/u30pro_wallpaper_tiles.py')],check=True)
-    subprocess.run([sys.executable,str(TOP/'tests/u30pro_glass_colour.py')],check=True)
-    subprocess.run([sys.executable,str(TOP/'tests/u30pro_high_refresh.py')],check=True)
     subprocess.run([sys.executable,'-m','unittest','discover','-s',str(TOP/'tests'),
                     '-p','test_u30pro_nfc.py'],check=True)
     # Execute the real target ucode/UCI module with an isolated configuration
@@ -444,28 +422,7 @@ def main():
             print(run('chroot /target /usr/bin/ucode /tmp/f50pro-led-lifecycle.uc '+case),end='')
     finally:
         lifecycle.unlink(missing_ok=True)
-    # Charge policy uses a synthetic battery/charger, never host /sys.
-    test=ROOT/'tmp/u30pro-charge-test';test.mkdir(exist_ok=False)
-    try:
-        (test/'config').mkdir();(test/'battery/u30pro-battery').mkdir(parents=True)
-        (test/'battery/u30pro-charger-master').mkdir()
-        for name,value in {'present':'1','capacity':'85','status':'Charging'}.items():
-            (test/'battery/u30pro-battery'/name).write_text(value)
-        (test/'battery/u30pro-charger-master/charge_behaviour').write_text('auto')
-        (test/'config/mu300-charge').write_text("config policy 'main'\noption enabled '1'\noption start '70'\noption stop '80'\n")
-        env='MU300_CHARGE_DEVICE=u30pro MU300_CHARGE_MODEL=u30pro MU300_CHARGE_SYS=/tmp/u30pro-charge-test/battery MU300_CHARGE_CONFIG=/tmp/u30pro-charge-test/config MU300_CHARGE_STATE=/tmp/u30pro-charge-test/state.json '
-        reply=run('chroot /target /usr/bin/env '+env+' /usr/bin/ucode /usr/libexec/unisoc-modem/charge.uc apply')
-        value=json.loads(reply)
-        assert value['ok'] and value['supported'],value
-        assert (test/'battery/u30pro-charger-master/charge_behaviour').read_text()=='inhibit-charge'
-        (test/'battery/u30pro-battery/capacity').write_text('65')
-        run('chroot /target /usr/bin/env '+env+' /usr/bin/ucode /usr/libexec/unisoc-modem/charge.uc apply')
-        assert (test/'battery/u30pro-charger-master/charge_behaviour').read_text()=='auto'
-        fake=run('chroot /target /usr/bin/env '+env.replace('MU300_CHARGE_MODEL=u30pro','MU300_CHARGE_MODEL=f50pro')+' /usr/bin/ucode /usr/libexec/unisoc-modem/charge.uc get')
-        assert not json.loads(fake)['supported'],'A no-battery product must not offer charging controls'
-    finally:
-        shutil.rmtree(test)
-    print('Target ucode compile, panel libraries, services, logical NV map and native charge hysteresis: PASS; no hardware access')
+    print('Target ucode, F50 services, logical NV map and product removal audit: PASS; no hardware access')
 
 
 if __name__=='__main__':

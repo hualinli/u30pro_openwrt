@@ -1,0 +1,517 @@
+{
+  "format": 1,
+  "reference": "df3b44fce648105aa785204571f8ad6317a95959",
+  "reason": "F50-only source split; screen, battery UI and fuel gauge removed",
+  "files": {
+    "kernel/ums9632/native-display.config": {
+      "sha256": "ff2b27ad33310cc1dadef2ece0339790e762c6765b3c0a06b7eb4d931ff19d0a",
+      "git_blob": "17f1a79b1c739d053fb54fd47d8360c25fb6349e",
+      "mode": "100644"
+    },
+    "kernel/ums9632/native-fgu.config": {
+      "sha256": "48f791b69359eed2235976b4fda612b81ea425b69db873c76a0caadf5d54d9dd",
+      "git_blob": "b5ec5ac9136b66273f4b8c73cca6ed92c3546b73",
+      "mode": "100644"
+    },
+    "kernel/ums9632/overlay/drivers/power/supply/u30pro-ump965x-fgu.c": {
+      "sha256": "c30e0967b9b05a0c503bd6ff5b20a4665008afd013b9b4c9288dca87bd5b72d2",
+      "git_blob": "4cc8045de532e91d85310a4acf072c90e0f83a3e",
+      "mode": "100644"
+    },
+    "kernel/ums9632/overlay/drivers/unisoc_platform/display/Kconfig": {
+      "sha256": "32fb8a646432ce4d8469d90490df4377383658473dc609d84b48423ed17e63c1",
+      "git_blob": "1c1a2e93339afa2e85bc58fc85bc4c7d036ff457",
+      "mode": "100644"
+    },
+    "kernel/ums9632/overlay/drivers/unisoc_platform/display/Makefile": {
+      "sha256": "7736e461c9552702d30ddc04c584a2510cdf0e558c43c0df664ff695f94dc6a3",
+      "git_blob": "a838ced6a08f4cb6b7ef91f9f0d2b4f129691041",
+      "mode": "100644"
+    },
+    "kernel/ums9632/overlay/drivers/unisoc_platform/display/u30pro-backlight.c": {
+      "sha256": "36de8e5a3f787cc8ca6dcad39ff955201293e91945cadee2e594e4efa8a44d1c",
+      "git_blob": "cdb0420f27185f92ae42ba4abe1e8fd42eec75b8",
+      "mode": "100644"
+    },
+    "kernel/ums9632/overlay/drivers/unisoc_platform/display/u30pro-nv3002c.c": {
+      "sha256": "85846b8055597791c01cc4f78734148e1dfa6e4fee20f5bc53158b0b091451b0",
+      "git_blob": "c1730998ceb26911727bea406a56a26292a3fb01",
+      "mode": "100644"
+    },
+    "kernel/ums9632/overlay/drivers/unisoc_platform/display/u30pro-touch.c": {
+      "sha256": "81856f3c42f78ccbf3c01ed96198f5a392b2a98044c4fba7b16f28595a1ccd4f",
+      "git_blob": "9007de0a99ef96b9ec8db4eba59d61da44b50662",
+      "mode": "100644"
+    },
+    "tests/test_battery_log.uc": {
+      "sha256": "8c7ff359958bc64fdf1e60722b398fd415d20ef77a8ae87432396c0ed1cf4115",
+      "git_blob": "6b63c215e7bad1ffdf0e0364f7f481d4915c2780",
+      "mode": "100644"
+    },
+    "tests/test_charger.py": {
+      "sha256": "af150ac8697a48f959d7109f0e64296a9758f89e7b75f822b37a97984783492c",
+      "git_blob": "bbe2671b08668b06f293f08110c57a67997857de",
+      "mode": "100644"
+    },
+    "tests/test_cpu.uc": {
+      "sha256": "7903db20893a35bfcc5c8532a4b6a340a758255aab8d5503aab94dece614c644",
+      "git_blob": "f224d14cab282954d8c0d75965289e121c8a3eb8",
+      "mode": "100644"
+    },
+    "tests/test_safety.uc": {
+      "sha256": "326403bcaaf848a825eb97ec18376ecc6081ca9d303790da8592dee81218d66e",
+      "git_blob": "a1cd4f9a1dc4aa83cdaf00e4b242cb045b2e2bc6",
+      "mode": "100644"
+    },
+    "tests/ui/build_host.sh": {
+      "sha256": "1f2f10c8b27f6e476a41afeec59920b5ab614ed3945d934a48e88b4651ec20a5",
+      "git_blob": "fb43d719165231402af0d63a4a34ef1f3e6f9709",
+      "mode": "100644"
+    },
+    "tests/ui/fuzz.sh": {
+      "sha256": "02b063d70223800161dde453ee209418fb809b8fb558f34d9449e8ead2bfc832",
+      "git_blob": "05cdfcc47c8a41e0888f131beca1435b9fc4aa20",
+      "mode": "100644"
+    },
+    "tests/ui/homekey.txt": {
+      "sha256": "a210bc5157761c95d5827b197d8b27dbce3ea25427cdc5af0629002e9d8c8953",
+      "git_blob": "79f81f3cc0ae6fc72fa1a26f960dfac977216611",
+      "mode": "100644"
+    },
+    "tests/ui/idle.txt": {
+      "sha256": "d3ebdf38f30af62e895731249f1b9b59d836267f14e16f9008fc144e7176e3ae",
+      "git_blob": "741e3693710dbde3809c1a7cc966685ac19c92a1",
+      "mode": "100644"
+    },
+    "tests/ui/interact.txt": {
+      "sha256": "db54e1e8a131f76c68d9ae1f002f614f3687779d044cdcbd4a5de01c5b823d4a",
+      "git_blob": "e261ae811b708e95f6d23bae24cf85bec63edccc",
+      "mode": "100644"
+    },
+    "tests/ui/lock.txt": {
+      "sha256": "aa144ebd1080df6fc13054a630bd5f6b1584a0fd7d5397b4922bbe2cc9c885f5",
+      "git_blob": "e67642f0c1d238c80d683891c17daf349c8def2e",
+      "mode": "100644"
+    },
+    "tests/ui/plugins/10-speed.plugin": {
+      "sha256": "408a55ca1641b2cb30a0c37ac60df280cc13a0ff3776ac0e3deb7a351a9c52e2",
+      "git_blob": "ab79374056ebbd9f5f7e3dcc3f2a9d5ba2a47de3",
+      "mode": "100644"
+    },
+    "tests/ui/plugins/20-flight.plugin": {
+      "sha256": "69e8973b16e6ebaf687124c8c8dc7b3dfbe730e7d1fcf5f9f6fb3d83ace950cb",
+      "git_blob": "1e6bb5b67f69ea1bb2562e9de64f50005fcfee73",
+      "mode": "100644"
+    },
+    "tests/ui/plugins/30-clean.plugin": {
+      "sha256": "07475e4dd08590b2369edeb94a1c47bd3971305353248cfbb143fcbf564e0daa",
+      "git_blob": "2b2f8c6fdb58b195b11539a382a2611a7617cd30",
+      "mode": "100644"
+    },
+    "tests/ui/plugins/40-share.plugin": {
+      "sha256": "f66ba34ac1077030e4a60ee583ab5b36d893de0806ea7075c40208b6ddceadbf",
+      "git_blob": "869c6a015228a3d27006b16e81acab5857413d08",
+      "mode": "100644"
+    },
+    "tests/ui/plugins/50-note.plugin": {
+      "sha256": "ca7211f98bf0bc277a9d59c4a089518de39198f8f948180c7ffa4262741950d4",
+      "git_blob": "bf0035fbccf9633c0aa55fbe4f3d0bcc55e8e4f0",
+      "mode": "100644"
+    },
+    "tests/ui/plugins/60-gear.plugin": {
+      "sha256": "13aa8e4c3dd95f31d53b4ce126707094f1beef0421467b21e910293479dc3215",
+      "git_blob": "655312734e47636d7c01a1982014dc6508adc8ba",
+      "mode": "100644"
+    },
+    "tests/ui/plugins/70-info.plugin": {
+      "sha256": "031b9aa5a099134747f354689109eff7296999e4d2dce7b3be72df86bdd42efd",
+      "git_blob": "9604a127a99b0dd7e69c28a03b14624e06d7adf7",
+      "mode": "100644"
+    },
+    "tests/ui/plugins/80-view.plugin": {
+      "sha256": "ea3bc6edc894e407bb7084f840a3f7c9beb76641581529fb9ea20155cd759e71",
+      "git_blob": "24e940423b621f2b3349164005f0593003205ce0",
+      "mode": "100644"
+    },
+    "tests/ui/press.txt": {
+      "sha256": "3645f0f7d64d6aa7775a90dda9532acf18c84174252036da6bb047c696417d98",
+      "git_blob": "8f4a8c3a8c4b562338b545beffeac9d6cd0a51a8",
+      "mode": "100644"
+    },
+    "tests/ui/press2.txt": {
+      "sha256": "ecb0503cece65e0bfeeff01a83149ffd5238eccb8803ed5f667aadf40f41c1dd",
+      "git_blob": "e3e2cddaf131e2ffa32dd275601d8917962fb435",
+      "mode": "100644"
+    },
+    "tests/ui/qr_dump.c": {
+      "sha256": "f1aa0c8a75fa80fdada5ebc1f8eb80b0466ecb9337a3cc56c86a2cac4f8e6717",
+      "git_blob": "5ae5ffe6485c57b764ca0e93995c6f0f9684a109",
+      "mode": "100644"
+    },
+    "tests/ui/shots.py": {
+      "sha256": "ddf305bb07647424203682acc014cee489ad4ae8973c8793650d32399dfbd01e",
+      "git_blob": "8e5796f9fe076c80e8b31c938d626b75ec1efe29",
+      "mode": "100644"
+    },
+    "tests/ui/test_qr.py": {
+      "sha256": "33e8cc4d8c286f9626661de613c62af99ba6d1785b773d2224774431ba2942e3",
+      "git_blob": "a73c2085eebaeeb40b6fe433172fd489ec75fc35",
+      "mode": "100644"
+    },
+    "tests/ui/tog.txt": {
+      "sha256": "0de0cbfed6110c094e7f51e3b3ddf6fc8e96582b6e0e154d2db4dbd947f1a69f",
+      "git_blob": "792f4630015e84edea6f7a06e96078b9c31ce003",
+      "mode": "100644"
+    },
+    "tools/build_native_panel.py": {
+      "sha256": "7eae7e725759c33dbaec31ee8457319ed11a772deb1d034d08a7b39cc4dca43d",
+      "git_blob": "d06a5576e86fec017aea0b689701b26dd05b7bbc",
+      "mode": "100644"
+    },
+    "tools/build_ui.py": {
+      "sha256": "79542bdac2011ca1f8f9d621a0aa5e9b010151abf35c38efada58e2425880487",
+      "git_blob": "c4d42f60af332fef12d1b8ebeeafe93f505b5cae",
+      "mode": "100644"
+    },
+    "tools/gen_t2s.py": {
+      "sha256": "a0ce096aad2b84721e5342977d987f05e7f5c3e334a9254e3a40224bb17fc48b",
+      "git_blob": "da1eadff905933f56ce656cdd7756e31a8db48d5",
+      "mode": "100644"
+    },
+    "tools/gen_ui_font.py": {
+      "sha256": "286cad4dd62af32eba06ba9ce3409b6c009e2145d97e5131999717560b05a6ca",
+      "git_blob": "ec8870df40d05fd0078a6907a6b63eb97748fc95",
+      "mode": "100644"
+    },
+    "tools/u30pro_panel.c": {
+      "sha256": "6ab649cad987df79de5139341db7d2b08ce22b52120a6556e7f6a35eb0ef534b",
+      "git_blob": "7b4e6f9a5d9d3551a6efd81d727644ce61a465fe",
+      "mode": "100644"
+    },
+    "tools/u30pro_ui.c": {
+      "sha256": "509f50da062d843c0f59d4d2c62ea856925ae103524e14c0b5ba1a2ac3d188a6",
+      "git_blob": "a36dd5ba92006ff7009df5212cbcb6f12d555270",
+      "mode": "100644"
+    },
+    "tools/ui/bus.h": {
+      "sha256": "44b1cfa20e3680593217c47f6c17e755188349b2a1e02d31c0d1d70202acfc7e",
+      "git_blob": "71f2976cc64886f9ce8099350aa3189dc06bb2ab",
+      "mode": "100644"
+    },
+    "tools/ui/common.h": {
+      "sha256": "da701c3e88bec7dd0174ae5405052ccd0dbd647227237787d60edb6ec3f66272",
+      "git_blob": "b8a01666ace9aec535971b4eeae4825c8367abed",
+      "mode": "100644"
+    },
+    "tools/ui/data.h": {
+      "sha256": "866a396e8bb8e07c4f66d2c2060bbd70c165517868d84c63783f545968fc8ef8",
+      "git_blob": "d98d521ab0a4d80066560f5db666afb7837349f9",
+      "mode": "100644"
+    },
+    "tools/ui/font.h": {
+      "sha256": "994691517f5ea8aa6452e88949fa222eef70123c01ee9bf8e4ba9fef59812da6",
+      "git_blob": "e53edd4efc3c4f3df4bcdd58ba4346b469297ac1",
+      "mode": "100644"
+    },
+    "tools/ui/gfx.h": {
+      "sha256": "2b0db437e8e1667092a8e96973c260a5ed6cd5183f746a2b053cea6ec2acc7e1",
+      "git_blob": "b9f2b367835ddd562405d52b027cba1026fa0f63",
+      "mode": "100644"
+    },
+    "tools/ui/menu.h": {
+      "sha256": "682fc834c362e9353ef4a0015e8c790798270e51635e28b77aed3fef3a10141e",
+      "git_blob": "05179a761f3f750fcf38984a3f644b5eafda7b61",
+      "mode": "100644"
+    },
+    "tools/ui/pages.h": {
+      "sha256": "7400d3e1955815170014f86748ea75ab2fc9b6d7f202fe910d050dec9081cb4f",
+      "git_blob": "e970ef923de4fc1ecde9c92357a0f4aa4dbecc3c",
+      "mode": "100644"
+    },
+    "tools/ui/platform.h": {
+      "sha256": "b520e88bce29572a20f84a8b4b2095d2c63246469bcf371ef965f2e740cb9ab6",
+      "git_blob": "0b7034ae9c7042db79bc8e075c4575c3869083a4",
+      "mode": "100644"
+    },
+    "tools/ui/plugins.h": {
+      "sha256": "717bfe2cdab437ec1a790303d83498af7ebfda88061ee0a5038b292394e406ba",
+      "git_blob": "ed593402bab677d16aee4c2dad86f89aa4db3e56",
+      "mode": "100644"
+    },
+    "tools/ui/qr.h": {
+      "sha256": "752012e704f0f75151aae3251e41cf5fb6c5d9d2d8ebdca5619c54bf807cc9e3",
+      "git_blob": "5d5e119bf444730eee64c24a22945eb94c4417cf",
+      "mode": "100644"
+    },
+    "tools/ui/sha256.h": {
+      "sha256": "249b7fc1aec488f2e8b40212ff1b709ffbd8f0085b7c13467205d8856b331435",
+      "git_blob": "fed95182c7971ab74de0a3f1ece8c8d9f5b383c7",
+      "mode": "100644"
+    },
+    "tools/ui/stb_image.h": {
+      "sha256": "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3",
+      "git_blob": "9eedabedc45b3e6fd88fae6f14a160b4d53272ec",
+      "mode": "100644"
+    },
+    "tools/ui/t2s.h": {
+      "sha256": "fa0bad9ecb5fc73aab5d34da553d7fddb1388aa58d6a3bc1614e9a13a8555ec2",
+      "git_blob": "8125b175d96081927aeba1da2bf0ae0aaa75b01e",
+      "mode": "100644"
+    },
+    "tools/ui/wall.h": {
+      "sha256": "8f508c9dffd87358076ddc4400ae0a105ba51596df5d111bca5c01bc74e7c1bb",
+      "git_blob": "5664a9ec899a3e84ad66d5a64883512fa2641cfa",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/etc/config/u30pro_modem": {
+      "sha256": "6bc35f3aa30b25434057d09e7a268403187e1cbab1e62437ce68a5a439edc298",
+      "git_blob": "3d6f956e6b11e30fd61dea53f48de80f4ff8b637",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/etc/config/u30pro_native_control": {
+      "sha256": "784b9a101f80a0ce2f132fc9393336ed10005a71c3226adbf93f56c727adc792",
+      "git_blob": "0ec8468a824be64f91df02ebc395e82b43ab5c44",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/etc/init.d/u30pro-atd": {
+      "sha256": "1c0d8ea7d2c0cabcd44cecaa353c4f984a2b4040e065b9f54fdb31af8f53882b",
+      "git_blob": "c5d4100d64bcdaacd3fdbf89585e1a15b1a39e63",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/etc/init.d/u30pro-battlog": {
+      "sha256": "ac1a5c2aae8f37b2b87d8b1ab15e4e094193155f276bfc14c17d1d68e73a02be",
+      "git_blob": "c8b88c5027c0faebb68dc58399b9684d02c654a1",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/etc/init.d/u30pro-cellular": {
+      "sha256": "8dde2b50400d662770ab2004f216b1e55555ca1344dc690e1cdeefd328eaaf3e",
+      "git_blob": "7613726887024dff3dd99b639bc547f68461d312",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/etc/init.d/u30pro-charger-policy": {
+      "sha256": "849751e8f473c60cb4935fb33ffa87cc3ecfcdbc55981a151ceafdeadd6f2eff",
+      "git_blob": "00cc44f09461379f6dd3b845f1f02d5704f9ce23",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/etc/init.d/u30pro-native": {
+      "sha256": "917c219c3dfc1974edfa3679b8cfec6e3d24ccccfc83d1ab1902dbdadcfadb8d",
+      "git_blob": "27d02973365897a27aef3938b9bbd39b61e2e963",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/etc/init.d/u30pro-panel": {
+      "sha256": "857b64448c73aa4a5e28ba6432fa790b61a47ccd52e32f72d95b6b18a5ce34a3",
+      "git_blob": "d50033cf342af100e85f342b063cdfad2cb44841",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/etc/init.d/u30pro-safety": {
+      "sha256": "754b378671276684fc9f79688d398286200494b4099b5f723de6a2c3d28b93d8",
+      "git_blob": "56f7a5660467d282d0b3ea616b814376f5b481a3",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/etc/modules.d/60-aic8800": {
+      "sha256": "5ed2f57553cec79ba6fe80bfe8b6ad7b71710ca1cee511c90316de1a8ecb3468",
+      "git_blob": "db8af4351b01e923c71aaed329c8cc6ca4ba6198",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/lib/netifd/proto/u30cell.sh": {
+      "sha256": "1627c22684c2adabf87f54ac2f9b18e1e09e7e0c921f4514b1c17a824eabadba",
+      "git_blob": "f1464d05e6e6f240ae6056646caa3d7051c46625",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/libexec/rpcd/u30pro-wallpaper": {
+      "sha256": "8d6816b6ae85ac5b8d25907616a866feb28e940bf42e0fa2fce230a38a0c3162",
+      "git_blob": "90a3fb42806c9f12e543defe60c83202dbb7ee79",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-atc": {
+      "sha256": "06e3ecf1ea9c020a6f54e09a3f136f0031efa703eb9d37d6070709bcce567137",
+      "git_blob": "c52ec9d3224bdd55c38f51701622cec11702d721",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-battlog": {
+      "sha256": "e1caaf788baa6e53845f0af6de5005aa470715811bec8632f16e70223868115f",
+      "git_blob": "2ad3dfde79a45a9447f057351aed6bfcaa23caa9",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-cellular-start": {
+      "sha256": "d6901b3177ec635f269051620068fdbc9b0e85ca948cbeef38feef6d6bcf481e",
+      "git_blob": "cabec7061f47dff4585503ff0bb8875e555cb24e",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-charger": {
+      "sha256": "22b74148d5a13e619099c4cdf11d767b7138fea85cb37cc722e1a35dc755a425",
+      "git_blob": "139e4093658eda4d3f08d8466746e2276dbea336",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-cpu-apply": {
+      "sha256": "96d959607e0da2e5d62b873f56dd020bd7df1fdbc0901f813b12c98428e10ddb",
+      "git_blob": "9dede9a002fd79ae4cbb0ee04ba13c37ae03f040",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-cpuidle-limit": {
+      "sha256": "d2053d217a56bae63fffc2042881afb8c0d47363025c54a171a7dfdec064fe50",
+      "git_blob": "ed3a859b632eb80e3d2326f6de43c2f9a6944e7e",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-modem-early": {
+      "sha256": "57dc7fd4a953d03f64f3de97eaa8ed2579247d3bd0186bb4afb621a91242f5d5",
+      "git_blob": "f8832a5e9b807d8a4bda8d4e4c3520578efb3a89",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-safety": {
+      "sha256": "af5d1ebf8a7945c5d2aa9ad791f0fc2b06443add6e7b07610ea6c3fe5c738e94",
+      "git_blob": "f45c247eb4571843fa0cce19f9d611539cb538b2",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-ui-feed": {
+      "sha256": "8e0a696536e366a0b12ab36da7d6e9272d3da61c82c2da1df131a4e7435455dd",
+      "git_blob": "7c1f5af677cdae12fa6c266887dcf0b3b923ad02",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-wifi-sdio": {
+      "sha256": "205235a6e924a547b495ff30ab69c4f9f89f8af5c6a0bc04ceefe91013c8ff31",
+      "git_blob": "972db05c8a5966b28f47535359f8348fd032b099",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-wlan-tune": {
+      "sha256": "fcc17782d646a1f4cec49b1f8e36bf85a8bc34fa301a126734f71525c75b04af",
+      "git_blob": "810a90572ab96dbaccb55ed458f7b702a8f26ccc",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/sbin/u30pro-zram": {
+      "sha256": "d3b538362831aaae923c398b1c5229dd281cdd24f246f24a8981b98529a0e004",
+      "git_blob": "98c0bcd1da98f3d20b0a7391adcde17d6890736e",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/rpcd/acl.d/u30pro-wallpaper.json": {
+      "sha256": "150f57004aefc80a5f77056d85ba747d43055b38272503427bfff701567456c4",
+      "git_blob": "47d4136f15941a0296a15d17eeecf7901f84e9d1",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/battery-log.uc": {
+      "sha256": "f1a7dbfebeacfa68954f6e6712c26e1b4b9dd7b7c10ab3e17aad3c875faf1ead",
+      "git_blob": "0786f5625f70682a7add2aa81eaa01180b1f4f85",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/cpu-apply.uc": {
+      "sha256": "460f2f833ab2383c9ca3cd731c429aad1e5d207db1ed39f3d19ad51eaf0e09fc",
+      "git_blob": "c135ad8a81dfafaa751bb7c92f9267489332d7f6",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/cpu-rpc.uc": {
+      "sha256": "7aa8a377b57ebcf8e040c6bafccdcf8065bd6087e401c2aeaf8cd3e01000136d",
+      "git_blob": "9f00302ca983598c77ec44f46f3416dcdfe81022",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/cpu.uc": {
+      "sha256": "2f2b5fd68bb6c80b21a9fa938eb26eddc8e506794e3232b80cb43397ed686bef",
+      "git_blob": "ae31766187af90999adb9e912d0d6ab84fdfedb4",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/dial.uc": {
+      "sha256": "890b1510a559229953235b6799e091ab3c189a2e549683d7294efb2113d6334b",
+      "git_blob": "be3949aa325f588e4d76f53971ec82c26d182fa5",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/modem.uc": {
+      "sha256": "df4ae08fd3b0dcf0206528364172510ec7b2efc8709b76259c8de3bcb3a8ba64",
+      "git_blob": "0bdc36c2466321662e411f6f524cde8e29ede0fc",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/native-modemlog.uc": {
+      "sha256": "ea5548c772d9bff48e7a056e8f2cc144e8d41b5fe4a8c1fa01c3de95eb4a107c",
+      "git_blob": "fb05fe597190e35eba737c0f5d8964af0b3e837b",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/safety.uc": {
+      "sha256": "eb70e720f8baa7c35cb0437b2699dbdef287d4e5a29855c8ebb3102454540335",
+      "git_blob": "b842bfa16c9d38c74382bb863f8751bbc6abe388",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/sms.uc": {
+      "sha256": "a199f1e86e1c98c9b20987b09195c56ef1ff7c20bd9f80e958140d7ee41c3154",
+      "git_blob": "0ea8363f4fa6c539cae57a70429181d0c14aa234",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/ui-feed.uc": {
+      "sha256": "deebcc66c11beb79b8a171eebc3367921d576438ea1fab73037a4672dd2f170d",
+      "git_blob": "8dc1c47b2f77e5042ad1fa9020527234f472c162",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/wallpaper.uc": {
+      "sha256": "6c91885b7fa813829fac86ac9d0d1f64b36098788a88263f9ffbbcdfe65963a7",
+      "git_blob": "85d7ed66c7e67a985e823917d0d5e74d89c51a5d",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/wireless-defaults.uc": {
+      "sha256": "fada60ab7a89b8304d9e63c28a4644d9e35b13bbfa066dfef101f3f770bcd6f0",
+      "git_blob": "582fd683ff0e6afa5aeb588c9c43ddd7ea1e57a4",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/usr/share/u30pro/wireless.uc": {
+      "sha256": "884a1b97ddf6b569e8b5ab8e23998e665c4d76b4fd16af244d4233c27dad6cd9",
+      "git_blob": "32101e199a4759ff4b31b67e62f4243f02100b24",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/www/luci-static/resources/u30pro/kit.css": {
+      "sha256": "2bc30d1bd6ee4a520cf8d4b98d0ff9a8a354ad909ec89fbccc3d35349ab171ba",
+      "git_blob": "e2922e2dbde26cf90ddd443605f23e16aeb9cbc6",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/www/luci-static/resources/u30pro/kit.js": {
+      "sha256": "7beb656fcac7b1919b1b9affb9cd2c663a2cd0f14119ed6c7411021b07a98dad",
+      "git_blob": "4a8c5c6159085d9dc1b7e8a750b01107766269bb",
+      "mode": "100644"
+    },
+    "ui/native-control/overlay/www/luci-static/resources/view/system/u30pro-wallpaper.js": {
+      "sha256": "04341b79cf71b57dbe96c8828ecbe5458506b6cafd75618241cec8f0994b2037",
+      "git_blob": "4eea8d801fa03b422fedcd0185fba3b34ddeed89",
+      "mode": "100644"
+    },
+    "tools/u30pro_atc.c": {
+      "sha256": "8a927dc971637e84db09156fb1ba10d45c41fa4237accd29c0753142a1bc46d4",
+      "git_blob": "0e30de876d342e1385691bfbc3d1cab11226fe9e",
+      "mode": "100644"
+    },
+    "tools/u30pro_atcli.c": {
+      "sha256": "98d1291b01f336a959daa60b1796a36ce1e0f1d83824806659b2a61eda89c36d",
+      "git_blob": "8be31b49688279305892283c2d048c29df5016e8",
+      "mode": "100644"
+    },
+    "tools/u30pro_atd.c": {
+      "sha256": "1c69179648a59d6577f3b8261c0aeb28db254448d40ae2972c4048c0133b532b",
+      "git_blob": "574af944d2cea63f36e726405aef2999da0140b9",
+      "mode": "100644"
+    },
+    "tools/u30pro_celld.c": {
+      "sha256": "99f24433f1d1c61ee7cf24535dfcc48ffb4c26811c16952480e67970f9520572",
+      "git_blob": "3de33017176c342cc74a3cede7a21ebd3f0dc3c1",
+      "mode": "100644"
+    },
+    "tools/build_static.py": {
+      "sha256": "0a0be051e7f361f26f2698410a1260ce2f1f78cf7507c3d1b67f19824b9e3969",
+      "git_blob": "f43a3199110b19183b06c3a0ee5496d4a6edc051",
+      "mode": "100644"
+    },
+    "tools/ubus_sysroot.py": {
+      "sha256": "21e241578c694d1da1211c647aab03d0567933dd27a1c4b70104eebfb27473e9",
+      "git_blob": "ca28668ae81c3717874b9da2c37963bdcb2a60ec",
+      "mode": "100644"
+    },
+    "tests/test_atd.py": {
+      "sha256": "8e3f824f671c1d416eaf88aa59b074a449432901986a454cfd371c3122324180",
+      "git_blob": "6c8e8edef67986fd9762936a9decfb59f7724a28",
+      "mode": "100644"
+    },
+    "tests/test_cellular_native.py": {
+      "sha256": "1890b036df4c6fff9579b1a7d500a45cc3a704ae27d1fb5fd20c27f80998ebe0",
+      "git_blob": "9ecf8bd4697fef072a4209b710125c23b9b49016",
+      "mode": "100644"
+    },
+    "feed/packages/u30pro-feed/files/etc/apk/keys/u30pro-feed.pem": {
+      "sha256": "9cc6a2bf0335f720db885826fbe44cb9e1da87b39d6521e40bc3298508d6a8e4",
+      "git_blob": "b493b305c670224e02c57aea3eeda8158fe0760b",
+      "mode": "100644"
+    }
+  }
+}

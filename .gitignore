@@ -51,6 +51,6 @@ upstream/out-*/
 /build/
 *.cpio
 *.cpio.gz
-/devices/u30pro/native/build/
-/devices/u30pro/native/.cache/
-!/devices/u30pro/native/kernel/ums9632/overlay/drivers/firmware/
+/platforms/ums9632/native/build/
+/platforms/ums9632/native/.cache/
+!/platforms/ums9632/native/kernel/ums9632/overlay/drivers/firmware/

@@ -21,7 +21,7 @@ def load(name, path):
     return module
 
 
-fw=load('u30pro_firmware',TOP/'devices/u30pro/native/tools/firmware.py')
+fw=load('u30pro_firmware',TOP/'platforms/ums9632/native/tools/firmware.py')
 adapter=load('u30pro_adapter',TOP/'desktop/native_u30pro.py')
 repair=load('u30pro_repair',TOP/'tools/u30pro-boot-repair.py')
 cpio=load('u30pro_repair_cpio',TOP/'boot/build-boot-image.py')
@@ -322,7 +322,7 @@ class NativeBoot(unittest.TestCase):
                 self.assertEqual(result[0],b'UNCHANGED-KERNEL')
                 entries=fw.cpio_read(fw.unlz4(result[1]))
                 self.assertIn('etc/u30pro-boot-wait.sh',entries)
-                self.assertEqual(entries['init'][1],(TOP/'devices/u30pro/init').read_bytes().replace(b'\r\n',b'\n'))
+                self.assertEqual(entries['init'][1],(TOP/'platforms/ums9632/init').read_bytes().replace(b'\r\n',b'\n'))
                 self.assertEqual(fw.vendor_boot((target/'vendor_boot.img').read_bytes())[1:],(b'DTB',b'CONF'))
                 self.assertFalse((target/'init_boot.img').exists())
                 for path,data in before.items():self.assertEqual(path.read_bytes(),data)

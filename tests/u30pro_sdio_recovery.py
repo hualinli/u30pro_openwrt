@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 TOP=Path(__file__).resolve().parents[1]
-BASE=TOP/'devices/u30pro/native/kernel/ums9632/overlay/drivers'
+BASE=TOP/'platforms/ums9632/native/kernel/ums9632/overlay/drivers'
 HOST=BASE/'mmc/host/sdhci-sprd.c'
 AIC=BASE/'unisoc_platform/aic8800/aic8800_fdrv'
 

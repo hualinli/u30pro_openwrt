@@ -83,18 +83,6 @@ for (const [locale, expected] of [['en','No SIM card'],['tr','SIM kart takılı 
     def test_view_slot_follows_actual_data_until_explicit_manual_selection(self):
         subprocess.run(['node',str(TOP/'tests/dashboard_sim_follow.js')],check=True)
 
-    def test_battery_current_preserves_real_sign_zero_and_unavailable_values(self):
-        self.run_js("""
-for (const [raw, expected] of [[260000,'+260mA'],[-570000,'-570mA'],[0,'0mA'],
-    [-1,'0mA'],[null,'--'],[undefined,'--'],['260000','--'],[NaN,'--'],[Infinity,'--']])
-    if (M.fmtBatteryCurrent(raw) !== expected) throw Error(String(raw) + ': ' + M.fmtBatteryCurrent(raw));
-for (const locale of ['en','tr']) {
-    lang=locale;
-    for (const text of ['电池电流','正数充电，负数放电；显示电池净电流，不是 USB 输入电流。'])
-        if (M.translate(text)===text) throw Error('Missing translation: '+locale+text);
-}
-""")
-
     def test_staged_cell_merge_does_not_erase_pending_fields(self):
         self.run_js("""
 const old = {ts:1, ident:{msisdn:'123'}, qos:{qci:9}, neigh:[{pci:2}], lte:{band:3}};

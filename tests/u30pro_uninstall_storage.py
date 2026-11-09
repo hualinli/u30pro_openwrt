@@ -22,9 +22,9 @@ class MaintenanceStorage(unittest.TestCase):
         _,_,layout=runpy.run_path(str(TOP/'tools/build-settings.py'))['settings']()
         common=(TOP/'rootfs/overlay/opt/mu300/lib/storage.sh').read_bytes().replace(b'\r\n',b'\n')
         canonical=image(b'UNCHANGED KERNEL',boot.overlay({
-            'init':((TOP/'devices/u30pro/init').read_bytes().replace(b'\r\n',b'\n'),stat.S_IFREG|0o755),
+            'init':((TOP/'platforms/ums9632/init').read_bytes().replace(b'\r\n',b'\n'),stat.S_IFREG|0o755),
             'etc/mu300-storage.sh':(common,stat.S_IFREG|0o644),
-            'etc/u30pro-boot-wait.sh':((TOP/'devices/u30pro/boot-wait.sh').read_bytes().replace(b'\r\n',b'\n'),stat.S_IFREG|0o644),
+            'etc/u30pro-boot-wait.sh':((TOP/'platforms/ums9632/boot-wait.sh').read_bytes().replace(b'\r\n',b'\n'),stat.S_IFREG|0o644),
         }),64<<20)
         for slot in ('a','b'):
             request=build(canonical,'mu300',{},android_slot=slot)
@@ -77,8 +77,8 @@ class MaintenanceStorage(unittest.TestCase):
 
     def test_real_generated_request_reaches_userdata_before_and_after_root_removal(self):
         _,_,layout=runpy.run_path(str(TOP/'tools/build-settings.py'))['settings']()
-        init=(TOP/'devices/u30pro/init').read_bytes().replace(b'\r\n',b'\n')
-        wait=(TOP/'devices/u30pro/boot-wait.sh').read_bytes().replace(b'\r\n',b'\n')
+        init=(TOP/'platforms/ums9632/init').read_bytes().replace(b'\r\n',b'\n')
+        wait=(TOP/'platforms/ums9632/boot-wait.sh').read_bytes().replace(b'\r\n',b'\n')
         generic=boot.overlay({'init':(init,stat.S_IFREG|0o755),
             'etc/u30pro-boot-wait.sh':(wait,stat.S_IFREG|0o644)})
         # The distributed canonical payload deliberately has no root-mode file.

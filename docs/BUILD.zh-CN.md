@@ -1,4 +1,4 @@
-# 从公开源码构建 U30 Pro 固件
+# 从公开源码构建 F50 Pro 固件
 
 支持 Linux x86_64；Windows 可使用 WSL2 的 Ubuntu。构建不需要连接设备，
 不需要个人分区备份、NV、其他固件仓库或 GitHub 登录。
@@ -32,8 +32,8 @@ cd u30pro_openwrt
 sudo python3 tools/build-release.py build --workspace "$HOME/openwrt-build" --jobs 4 --label public-build
 ```
 
-默认构建 U30 Pro。F50 Pro（MU3356）使用同一仓库的独立机型配置，命令增加
-`--profiles f50pro-6.12`；两款顺序构建使用 `--profiles all`。
+当前分支默认且仅构建 F50 Pro（MU3356）；可显式指定 `--profiles f50pro-6.12`。
+本分支源码需从当前 F50 专属分支检出，不能把上游 main 当作相同构建输入。
 F50 Pro 的实机验收状态见 [F50PRO-PORTING.zh-CN.md](F50PRO-PORTING.zh-CN.md)，
 源码／构建入口接入不代表全部硬件已经验收。
 
@@ -68,8 +68,8 @@ python3 tools/build-release.py status
 | OpenWrt 根文件系统、ARM64 musl 工具链 | OpenWrt 25.12.5 官方下载站 |
 | json-c / libubox / ubus / UCI 开发库与头文件 | 从 OpenWrt 对应版本的公开源码归档编译，供链接使用；不替换系统运行库 |
 | BusyBox | busybox.net 官方源码，本仓库编译为静态 ARM64 程序 |
-| AT 传输和硬件服务、屏幕程序 | 本仓库和已固定的原生源码，现场编译 |
-| 启动模板、AIC 固件和基带 XML | 本仓库 `devices/u30pro/build-inputs/`，13 个必要文件的精简归档，按成员摘要提取 |
+| AT 传输和硬件服务 | 本仓库和已固定的原生源码，现场编译 |
+| 启动模板、AIC 固件和基带 XML | 本仓库 `platforms/ums9632/build-inputs/`，13 个必要文件的精简归档，按成员摘要提取 |
 | Aurora 主题 | 作者公开的固定版本 APK |
 | Windows / Mac / Android 安装器 | 本仓库 `build-tools-78cfdd3` 公开 Release，与安装器子模块提交及构建指纹绑定 |
 
@@ -82,7 +82,7 @@ python3 tools/build-release.py status
 原生输入已经纳入普通 Git 文件，不通过 Git LFS 或私有 Release 下载。
 原作者的 `u30pro-build-inputs-20261025.tar.xz` 仅是历史来源，已不是普通用户的构建依赖。
 精简包、来源和逐成员摘要见
-[`devices/u30pro/build-inputs/README.md`](../devices/u30pro/build-inputs/README.md)。
+[`platforms/ums9632/build-inputs/README.md`](../platforms/ums9632/build-inputs/README.md)。
 
 公开启动模板只供构造通用分发载荷和离线测试。实际安装仍从**目标设备本身**读取
 Android 槽的 boot / vendor_boot / init_boot / dtbo，保留其 DTB、启动容器和槽位关系；

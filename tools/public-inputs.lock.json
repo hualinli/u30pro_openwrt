@@ -17,11 +17,11 @@
       "sha256": "65975c8d7f700aa0610ac65ea6c878be3446980b8fa6b7d6147023a0b3eb6c79"
     },
     "native": {
-      "path": "devices/u30pro/build-inputs/u30pro-native-inputs-20261107.tar.xz",
+      "path": "platforms/ums9632/build-inputs/u30pro-native-inputs-20261107.tar.xz",
       "sha256": "5178559fe39829f5265f6d0d12bc31c96697bb3f6a4f8c44b5c488d1ecce1ced"
     },
     "native_manifest": {
-      "path": "devices/u30pro/build-inputs/MANIFEST.sha256",
+      "path": "platforms/ums9632/build-inputs/MANIFEST.sha256",
       "sha256": "76a581faaedf3d38ae1d586229660669ed910e17a8243d50ea2ab526239a5d90"
     },
     "busybox": {

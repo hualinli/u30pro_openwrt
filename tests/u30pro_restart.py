@@ -9,7 +9,7 @@ import unittest
 from u30pro_sdio_clock import function
 
 TOP = Path(__file__).resolve().parents[1]
-DRIVER = TOP/'devices/u30pro/native/kernel/ums9632/overlay/drivers/spi/spi-sprd-adi.c'
+DRIVER = TOP/'platforms/ums9632/native/kernel/ums9632/overlay/drivers/spi/spi-sprd-adi.c'
 
 
 @unittest.skipUnless(os.name == 'posix', 'compile the kernel C fixture on Linux')
@@ -130,7 +130,7 @@ int main(void) {
         prepare = function(text, 'sprd_adi_prepare_psci_restart')
         self.assertNotIn('REG_WDG_', prepare)
         self.assertNotIn('SYSTEM_OFF', prepare.split('/* Preparation only.')[0])
-        psci = TOP/'devices/u30pro/native/kernel/ums9632/overlay/drivers/firmware/psci/psci.c'
+        psci = TOP/'platforms/ums9632/native/kernel/ums9632/overlay/drivers/firmware/psci/psci.c'
         self.assertRegex(psci.read_text(), r'psci_sys_reset_nb\s*=\s*\{[^}]*\.priority\s*=\s*129')
         probe = function(text, 'sprd_adi_probe')
         self.assertIn('sprd_adi_register_restart(sadi)', probe)

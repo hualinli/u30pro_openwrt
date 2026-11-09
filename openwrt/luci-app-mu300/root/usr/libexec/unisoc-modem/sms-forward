@@ -18,10 +18,6 @@ RENDERER=${MU300_FORWARD_RENDERER:-/usr/libexec/unisoc-modem/forward-template.uc
 SMS=${MU300_SMS_BIN:-$(uci -q get unisoc_modem.main.sms_command 2>/dev/null)}
 [ -n "$SMS" ] || SMS=$(command -v mu300-sms 2>/dev/null || true)
 case "$SMS" in */*) ;; *) SMS=$(command -v "$SMS" 2>/dev/null || true) ;; esac
-POWER_LIB=${MU300_POWER_LIB:-${0%/*}/power-supply.sh}
-[ -r "$POWER_LIB" ] || POWER_LIB=${RENDERER%/*}/power-supply.sh
-[ -r "$POWER_LIB" ] || POWER_LIB=/usr/libexec/unisoc-modem/power-supply.sh
-. "$POWER_LIB"
 NL='
 '
 CR=$(printf '\r')
@@ -314,13 +310,8 @@ read_result() {
     [ -r "$RESULT" ] && IFS='|' read -r last_result power_last_result < "$RESULT" || :
 }
 power_read() {
+    # F50 Pro is powered externally; retain the forwarding status schema.
     power_ok=0 current_percent=-1 current_status=none
-    local battery
-    battery=$(power_battery_dir "${MU300_FORWARD_BATTERY:-}") || return 0
-    current_percent=$(power_supply_read "$battery/capacity")
-    current_status=$(power_supply_read "$battery/status")
-    number "$current_percent" && [ "$current_percent" -le 100 ] || return 0
-    case "$current_status" in Charging|Discharging|Not\ charging|Full) power_ok=1 ;; esac
 }
 add_status() {
     power_read; read_result
@@ -576,21 +567,6 @@ format_message() { # kind, sender, original body (never translate user content)
         power) _subject=$T_SUBJECT_POWER; _content="$T_POWER$NL$3" ;;
         *) _subject=$T_SUBJECT_SMS; _content="$T_FROM $2$NL$3" ;;
     esac
-}
-power_message() { # current status, percent, crossed threshold, previous status
-    template_strings
-    case "$1" in
-        Charging) _charge=$T_CHARGING ;;
-        Discharging) _charge=$T_DISCHARGING ;;
-        'Not charging') _charge=$T_NOT_CHARGING ;;
-        Full) _charge=$T_FULL ;;
-        *) return 1 ;;
-    esac
-    if [ "$1" != "$4" ]; then
-        printf '%s: %s\n%s: %s%%' "$T_CHARGE_STATUS" "$_charge" "$T_LEVEL" "$2"
-    else
-        printf '%s: %s%%\n%s: %s%%\n%s: %s' "$T_THRESHOLD" "$3" "$T_LEVEL" "$2" "$T_CHARGE_STATUS" "$_charge"
-    fi
 }
 mime_subject() {
     # RFC 2047 protects both Chinese and Turkish subjects on non-SMTPUTF8 servers.
@@ -888,38 +864,6 @@ process_first_sim() (
     load_state; read_result
     process_sms
 )
-process_power() {
-    power_read
-    [ "$power_ok" = 1 ] || return 0
-    [ "$power_percent" = "$current_percent" ] && [ "$power_status" = "$current_status" ] && return 0
-    _old_percent=$power_percent; _old_status=$power_status
-    power_percent=$current_percent; power_status=$current_status
-    save_state || return 1
-    # Establish a power baseline on first observation, not a synthetic alert.
-    [ "$_old_status" != none ] || return 0
-    [ "$enabled" = 1 ] && [ "$power_forward_enabled" = 1 ] || return 0
-    # Match the ZWRT power policy: a status transition, or one notification
-    # when crossing any threshold (including a jump over several points).
-    _point=
-    if number "$_old_percent" && [ "$_old_percent" -le 100 ]; then
-        for _threshold in 5 20 40 60 80 100; do
-            if [ "$current_percent" -gt "$_old_percent" ] &&
-                [ "$_old_percent" -lt "$_threshold" ] &&
-                [ "$current_percent" -ge "$_threshold" ]; then
-                _point=$_threshold
-            elif [ "$current_percent" -lt "$_old_percent" ] &&
-                [ "$_old_percent" -gt "$_threshold" ] &&
-                [ "$current_percent" -le "$_threshold" ] && [ -z "$_point" ]; then
-                _point=$_threshold
-            fi
-        done
-    fi
-    [ "$_old_status" != "$current_status" ] || [ -n "$_point" ] || return 0
-    _detail=$(power_message "$current_status" "$current_percent" "$_point" "$_old_status")
-    deliver power PowerMonitor "$_detail" || :
-    record_delivery power || :
-    write_result "$last_result" "$DELIVER_RESULT" || :
-}
 test_send() {
     ensure_base || exit 1
     if [ "${2:-}" != locked ]; then
@@ -962,7 +906,6 @@ run_daemon() {
         if read_mode && select_profile shared && load_config; then
             process_first_sim || :
             load_state; read_result
-            ( STATE=$BASE/state.power; load_state; process_power ) || :
             process_second_sim || :
         fi
         flock -u 8

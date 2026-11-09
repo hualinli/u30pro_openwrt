@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 TOP=Path(__file__).resolve().parents[1]
-DRIVER=TOP/'devices/u30pro/native/kernel/ums9632/overlay/drivers/mmc/host/sdhci-sprd.c'
+DRIVER=TOP/'platforms/ums9632/native/kernel/ums9632/overlay/drivers/mmc/host/sdhci-sprd.c'
 
 
 def function(text,name):

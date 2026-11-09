@@ -211,27 +211,12 @@ var DASH_I18N = {
     "卡源组合已保存": ["SIM sources saved", "SIM kaynakları kaydedildi"],
     "此机型不支持双卡双待": ["This model does not support dual SIM dual standby", "Bu model çift SIM çift beklemeyi desteklemiyor"],
     '射频、锁定及 AT 查看仍按两个逻辑卡槽控制。': ['Radio, locks and AT views use the two logical SIM slots.', 'Radyo, kilitler ve AT görünümleri iki mantıksal SIM yuvasını kullanır.'],
-	"电池与电量": ["Battery & power", "Pil ve güç"],
-	"电池历史": ["Battery history", "Pil geçmişi"],
-	"电池使用时间": ["On battery", "Pilde geçen süre"],
-	"预估续航": ["Estimated time left", "Tahmini kalan süre"],
-	"自上次充满": ["Since last full charge", "Son tam şarjdan beri"],
-	"自上次充电": ["Since last charge", "Son şarjdan beri"],
 	"24 小时": ["24 hours", "24 saat"],
 	"7 天": ["7 days", "7 gün"],
 	"小时": ["h", "sa"],
 	"分钟": ["min", "dk"],
-	"已连接电源，未充电": ["Plugged in, not charging", "Güce bağlı, şarj olmuyor"],
-	"正在充电或已充满": ["Charging or full", "Şarj oluyor veya dolu"],
-	"电池放电功率": ["Power drawn from the battery", "Pilden çekilen güç"],
 	"时间区间": ["Time range", "Zaman aralığı"],
-	"每分钟记录，保留最近 10 天；关机或缺失时段留空。功率和电流为电池净值，不是充电器输入值。": ["Recorded every minute, kept for 10 days. Off-device and missing periods stay blank. Power and current are net battery values, not charger input.", "Dakikada bir kaydedilir, 10 gün saklanır. Kapalı veya eksik dönemler boş kalır. Güç ve akım, şarj girişi değil net pil değerleridir."],
-	"未检测到电池": ["No battery detected", "Pil algılanmadı"],
 	"暂无历史记录，采集后自动显示": ["No history yet; new readings will appear automatically", "Henüz geçmiş yok; yeni ölçümler otomatik görünür"],
-	"电池记录读取失败，请稍后重试": ["Could not read battery history; retry shortly", "Pil geçmişi okunamadı; biraz sonra yeniden deneyin"],
-	"连接电源时不估算续航": ["Not estimated while plugged in", "Güce bağlıyken tahmin edilmez"],
-	"放电记录不足，暂不估算": ["More discharge history is needed", "Daha fazla deşarj geçmişi gerekiyor"],
-	"按最近放电速度估算": ["Based on recent discharge", "Son deşarj hızına göre"],
 	"暂无记录": ["No readings", "Ölçüm yok"],
 	"已更新": ["Updated", "Güncellendi"],
 	"AT 通道正忙，正在等待更新…": ["AT channel busy; waiting for an update…", "AT kanalı meşgul; güncelleme bekleniyor…"],
@@ -316,49 +301,13 @@ var DASH_I18N = {
     'SIM 选择驱动尚未就绪，请更新内核并重启': ['SIM selector is not ready; update the kernel and reboot', 'SIM seçici hazır değil; çekirdeği güncelleyip yeniden başlatın'],
     'SIM 电源切换未完成': ['SIM power transition failed', 'SIM güç geçişi başarısız'],
     'SIM 硬件选择失败': ['Hardware SIM selection failed', 'Donanım SIM seçimi başarısız'],
-	"等待切回受电后恢复充电": ["Charging will resume when the port returns to power-sink mode", "Bağlantı noktası güç alıcı moduna dönünce şarj devam edecek"],
 	"保存并应用": ["Save & apply","Kaydet ve uygula"],
-	"充电管理": ["Charging controls","Şarj denetimi"],
-	"当前电量": ["Battery level","Pil seviyesi"],
-	"电池电流": ["Battery current", "Pil akımı"],
-	"正数充电，负数放电；显示电池净电流，不是 USB 输入电流。": ["Positive: charging; negative: discharging. Net battery current, not USB input current.", "Pozitif: şarj; negatif: deşarj. USB giriş akımı değil, net pil akımıdır."],
 	"充电": ["Charging", "Şarj"],
-	"放电": ["Discharging", "Deşarj"],
 	"USB供电": ["USB power", "USB gücü"],
-	"电池供电": ["Battery power", "Pil gücü"],
 	"供电来源未知": ["Unknown power source", "Bilinmeyen güç kaynağı"],
-	"功率和电流均为电池净值，不是 USB 输入值；充放电方向按电池电流判断。": ["Power and current are net battery values, not USB input. Direction follows battery current.", "Güç ve akım USB girişini değil, pilin net değerlerini gösterir. Yön pil akımına göre belirlenir."],
 	"充电状态": ["Charging status","Şarj durumu"],
 	"正在读取…": ["Reading…","Okunuyor…"],
-	"启用充电上限": ["Enable charge limit","Şarj sınırını etkinleştir"],
-	"停止充电于（50–100%）": ["Stop charging at (50–100%)","Şarjı durdur (%50–100)"],
-	"恢复充电于（20–95%）": ["Resume charging at (20–95%)","Şarjı sürdür (%20–95)"],
-	"临时充满一次": ["Charge to full once","Bir kez tam şarj et"],
-	"正在临时充满…": ["Charging to full once…","Bir kez tam şarj ediliyor…"],
-	"临时充满后，自动恢复原来的充电上限。": ["The original charge limit resumes automatically after reaching full charge.","Tam şarjdan sonra önceki şarj sınırı otomatik geri yüklenir."],
-	"充电阈值必须是范围内的整数": ["Charge thresholds must be whole numbers within range","Şarj eşikleri belirtilen aralıkta tam sayı olmalıdır"],
-	"恢复充电阈值必须低于停止阈值": ["The resume threshold must be lower than the stop threshold","Devam eşiği durdurma eşiğinden düşük olmalıdır"],
-	"当前设备的充电控制暂不可用": ["Charging controls are currently unavailable on this device","Bu cihazda şarj denetimi şu anda kullanılamıyor"],
-	"充电设置保存失败": ["Failed to save charging settings","Şarj ayarları kaydedilemedi"],
-	"充电设置已保存，但服务应用失败，请重试": ["Charging settings were saved, but the service could not apply them. Please retry.","Şarj ayarları kaydedildi ancak hizmet uygulayamadı. Yeniden deneyin."],
-	"充电设置正在应用，请稍后重试": ["Charging settings are being applied. Please try again shortly.","Şarj ayarları uygulanıyor. Biraz sonra yeniden deneyin."],
-	"充电控制读取失败，请刷新重试": ["Failed to read charging controls. Refresh to retry.","Şarj denetimi okunamadı. Yenileyerek tekrar deneyin."],
-	"已按上限暂停充电": ["Paused at charge limit","Şarj sınırında duraklatıldı"],
-	"已充满": ["Fully charged","Tam şarj oldu"],
-	"正在充电": ["Charging","Şarj ediliyor"],
-	"使用电池": ["On battery","Pille çalışıyor"],
-	"未充电": ["Not charging","Şarj olmuyor"],
-	"正在应用充电设置…": ["Applying charging settings…","Şarj ayarları uygulanıyor…"],
-	"到达上限后暂停充电，降至下限时恢复。关闭上限会恢复正常充电。设置在重启后保留。": ["Charging pauses at the upper limit and resumes at the lower limit. Disabling the limit restores normal charging. Settings survive reboot.","Üst sınırda şarj durur, alt sınırda devam eder. Sınır kapatılınca normal şarja dönülür. Ayarlar yeniden başlatmada korunur."],
-	"暂停电池充电时保留 USB 供电，不会关闭 USB 数据或 OTG。": ["Pausing battery charging keeps USB power, data and OTG available.","Pil şarjını duraklatmak USB gücünü, veriyi veya OTG işlevini kapatmaz."],
-	"暂停电池充电": ["Pause battery charging","Pil şarjını duraklat"],
-	"已暂停电池充电": ["Battery charging paused","Pil şarjı duraklatıldı"],
-	"恢复自动充电": ["Resume automatic charging","Otomatik şarja dön"],
-	"充电设置已应用，重启后保留": ["Charging settings applied and saved across reboots","Şarj ayarları uygulandı ve yeniden başlatma için kaydedildi"],
 	"上电自启动": ["Start automatically when power is connected","Güç bağlandığında otomatik başlat"],
-	"开启后，插入电源直接启动 OpenWrt；关闭后仅充电，长按电源键启动。设置在下次充电启动时生效。": ["When enabled, connecting power starts OpenWrt. When disabled, charge only; hold the power button to start. Applies on the next charger boot.","Etkinse güç bağlandığında OpenWrt başlar. Kapalıysa yalnızca şarj olur; başlatmak için güç düğmesini basılı tutun. Bir sonraki şarj açılışında uygulanır."],
-	"充电设置已保存，但驱动应用失败，请重试": ["Settings saved, but the charger rejected the change; retry","Ayarlar kaydedildi ancak şarj sürücüsü değişikliği uygulayamadı; yeniden deneyin"],
-	"充电状态保存失败，请重试": ["Unable to save charging state; retry","Şarj durumu kaydedilemedi; yeniden deneyin"],
     '切换': ['Switch', 'Geçiş yap'],
     '编辑': ['Edit', 'Düzenle'],
     '接入点 APN': ['Access points (APN)', 'Erişim noktaları (APN)'],
@@ -610,7 +559,7 @@ var DASH_I18N = {
 	'黑名单': ['Blocklists', 'Engelleme listeleri'],
 	'号码黑名单 · 每行一个，最多 64 个': ['Number blocklist · one per line, up to 64', 'Numara engelleme listesi · satır başına bir, en fazla 64'],
 	'关键词黑名单 · 每行一个，最多 32 个': ['Keyword blocklist · one per line, up to 32', 'Anahtar kelime engelleme listesi · satır başına bir, en fazla 32'],
-	'命中的新短信只记为已处理，不会转发；清空规则后不会补发。规则不影响电源通知。': ['Matching new SMS are marked processed and not forwarded; clearing rules will not resend them. Power notifications are unaffected.', 'Eşleşen yeni SMS’ler işlenmiş sayılır ve yönlendirilmez; kurallar silinince tekrar gönderilmez. Güç bildirimleri etkilenmez.'],
+	'命中的新短信只记为已处理，不会转发；清空规则后不会补发。': ['Matching new SMS are marked processed and not forwarded; clearing rules will not resend them.', 'Eşleşen yeni SMS’ler işlenmiş sayılır ve yönlendirilmez; kurallar silinince tekrar gönderilmez.'],
 	'测试与状态': ['Test and status', 'Test ve durum'],
 	'设备独立执行，关闭页面仍生效；仅转发新短信，失败不自动重发。': ['Runs on the device even with this page closed; only new SMS are forwarded, and failed deliveries are not retried.', 'Sayfa kapalıyken de cihazda çalışır; yalnızca yeni SMS’ler yönlendirilir ve başarısız teslimatlar yeniden denenmez.'],
 	'保存设置': ['Save settings', 'Ayarları kaydet'],
@@ -838,6 +787,7 @@ var DASH_I18N = {
 	'切换 USB 角色': ['Switch USB role', 'USB rolünü değiştir'],
 	'设备模式': ['Device mode', 'Cihaz modu'],
 	'主机模式': ['Host mode', 'Ana makine modu'],
+	'外部供电': ['External power', 'Harici güç'],
 	'主机模式（外部供电）': ['Host mode (external power)', 'Ana makine (harici güç)'],
 	'F50 Pro 主机模式需要带外部供电的扩展坞，设备不会向外设供电。USB 网络和串口会断开，请使用 Wi-Fi 管理。': ['F50 Pro host mode requires an externally powered dock; the device does not supply accessory power. USB networking and serial will disconnect; manage over Wi-Fi.', 'F50 Pro ana makine modu harici güçlü bir dock gerektirir; cihaz aksesuara güç sağlamaz. USB ağı ve seri bağlantı kesilir; Wi-Fi üzerinden yönetin.'],
 	'开机自动启用主机模式': ['Enable host mode at boot', 'Açılışta ana makine modunu etkinleştir'],
@@ -1524,26 +1474,6 @@ function esc(s) {
 		return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
 	});
 }
-function fmtBatteryCurrent(ua) {
-	if (typeof ua !== 'number' || !Number.isFinite(ua)) return '--';
-	var ma = Math.round(ua / 1000);
-	return (ma > 0 ? '+' : '') + ma + 'mA';
-}
-function fmtBatterySummary(power) {
-	var p = power || {};
-	var current = typeof p.ua === 'number' && Number.isFinite(p.ua) ? p.ua : null;
-	var voltage = typeof p.volt === 'number' && Number.isFinite(p.volt) && p.volt > 0 ? p.volt : null;
-	var amps = current == null ? null : Math.abs(current) / 1000000;
-	// Net battery current determines direction even while connected to USB.
-	var state = current > 0 ? '充电' : current < 0 ? '放电' :
-		({ Charging: '充电', Discharging: '放电', Full: '已充满', 'Not charging': '未充电' }[p.status] || '未知');
-	var watts = amps != null && voltage != null ? (amps * voltage).toFixed(1) : '--';
-	var amperes = amps == null ? '--' : amps.toFixed(amps > 0 && amps < 0.01 ? 3 : 2);
-	var source = p.usb === true || p.usb === 1 ? 'USB供电' :
-		p.usb === false || p.usb === 0 ? '电池供电' : '供电来源未知';
-	return translate(state) + (uiLanguage() === 'zh' ? '' : ' ') + watts + 'W/' + amperes + 'A·' +
-		(voltage == null ? '--' : voltage.toFixed(2)) + 'V·' + translate(source);
-}
 function fmtBytes(b) {
 	if (b == null || isNaN(b)) return '--';
 	var u = [ 'B', 'KB', 'MB', 'GB', 'TB' ], i = 0;
@@ -2118,7 +2048,7 @@ return baseclass.extend({
 	callTtlGet: callTtlGet, callTtlSet: callTtlSet, callUsbGet: callUsbGet, callUsbSet: callUsbSet,
 	callUsbNetList: callUsbNetList, callUsbNetAdd: callUsbNetAdd,
 	carrierName: carrierName, qLabel: qLabel, qCol: qCol, qScore: qScore,
-	esc: esc, fmtBatteryCurrent: fmtBatteryCurrent, fmtBatterySummary: fmtBatterySummary, fmtBytes: fmtBytes, fmtTrafficBytes: fmtTrafficBytes, fmtRate: fmtRate, fmtUptime: fmtUptime, PLMN_CN: PLMN_CN,
+	esc: esc, fmtBytes: fmtBytes, fmtTrafficBytes: fmtTrafficBytes, fmtRate: fmtRate, fmtUptime: fmtUptime, PLMN_CN: PLMN_CN,
 	uiLanguage: uiLanguage, translate: translate, localize: localize, localizeMenu: localizeMenu,
 	injectCss: injectCss, v: v, set: set, spark: spark, neighborRows: neighborRows,
 	toast: toast, busy: busy, confirmBox: confirmBox, alertBox: alertBox, choiceBox: choiceBox,

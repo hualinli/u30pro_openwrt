@@ -1,0 +1,182 @@
+{
+  "kernel/ums9632/apply_overlay.py": {
+    "source_sha256": "23eaf32671720ae4774749bef34d30bbfe2c226ab5ae621e9a43a8886c6f1602",
+    "sha256": "82d811bdec81d06ffd0c0663cd9c6388301d1d02337219e5fefbceb60b0a7b4f",
+    "reason": "Use explicitly registered existing source/object directories in the shared workspace; no author-home fallback or new kernel tree.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/build_linux.py": {
+    "source_sha256": "cbef9e90afb42e0999f4166b1a58b1dc5eb1e08853ae7a975cd604bec1ca7216",
+    "sha256": "6f8f7a0a0d3973e1783677a56e095fcfa8ae547ac2d177b72ee92c1d56a091ae",
+    "reason": "Use the registered existing source/object cache. Carry U30 Pro hardware bring-up flags in compiled CMDLINE_EXTEND while retaining the MU300 boot header and installer/storage ABI; do not inherit the upstream RAM-root write guard.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/usb/musb/musb_trace.h": {
+    "source_sha256": "910b376b7ed3b209f6074530029074420c9e302babc1ca8e638d8487ac215674",
+    "sha256": "044a848b89f3816bba57edfde4e8e457f0946e3c0398725e763382bed9e115a5",
+    "reason": "Linux 6.12 trace events use one-argument __assign_str; keep the field source in __string and adapt the vendor 6.6 MUSB trace API. Record the committed LF bytes required by .gitattributes; the previous receipt described the same source with CRLF.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "tools/u30pro_nvsyncd.c": {
+    "source_sha256": "3ef7fd800ccffe874b3a491da450bb67388f2585aec2cc04ed600d6ac5a6a9c5",
+    "sha256": "b65f4d5898c018f4c33ff212083b624c369bd2d13b0671e4f7051d82c1c3fa0d",
+    "reason": "Use this device named runtime-NV GPT extents, bound for this process lifetime; retain NV container validation and write/readback. Honor the explicit normal-write kernel policy used by the MU300 persistent container, rather than requiring reference-unit fixed-LBA RAM-root windows.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "ui/native-control/overlay/usr/sbin/u30pro-usb": {
+    "source_sha256": "8a014aa8efe14e03b46b81b73ebc9a6a377b12a628c99bc3620adfad8c0984d5",
+    "sha256": "d13e11b2dfa3bb88b525aa1857f2a2c99382610ac8e4579fea64f052a3237074",
+    "reason": "Keep the configfs hardware helper usable in initramfs without UCI/httpd; native MU300 rootfs owns HTTP policy. Avoid EXIT cleanup unbinding a successfully created rescue gadget when UCI is unavailable.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "modem-native-re/src/main.c": {
+    "source_sha256": "12aa835da93bf58638286f363190f82c71107cabe4b059b068eda8634f079f75",
+    "sha256": "2ef8aa1f95119ade456c1785d45738893f2c1381287fed3aa096ca610dc48838",
+    "reason": "Charger boot may start PM SYS alone. Check PM, CH and NR control transport readiness before treating shutdown modem firmware as already booted; never read AT or consume monitor events during this probe.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/cpufreq/sprd-cpufreq-v2.c": {
+    "source_sha256": "ac6011078a7c0b6c99293d3f8d955f7ff9fdea7a9a7009e0caca26f9120df079",
+    "sha256": "18c2b3c48d593ecc7b77cc608fc5610ad59bb6b4f71e99240740f4a2d9eaa823",
+    "reason": "Expose the existing stock UMS9632 two-domain DVFS_INIT offset ABI through MU300 boot-only profiles, readonly voltage sysfs and early persistent-root module loading. Preserve ASE/SCU/thermal logic and available frequencies. No live voltage setter, unload or repeated DVFS_INIT.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/cpufreq/Kconfig": {
+    "source_sha256": "2e9220a1f9a918149b723d3c1560612de849a5eedff1f2dc22c8cd49bf14a290",
+    "sha256": "f783099755ba275c3535d561a1aa167d8b962c0a8a78f3cbf938d1eedafc3d79",
+    "reason": "Expose the existing stock UMS9632 two-domain DVFS_INIT offset ABI through MU300 boot-only profiles, readonly voltage sysfs and early persistent-root module loading. Preserve ASE/SCU/thermal logic and available frequencies. No live voltage setter, unload or repeated DVFS_INIT.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/scufreq/Kconfig": {
+    "source_sha256": "d84206a59690a9e67db607fe5ef26b8ff1329e7e1fd9cfec2a78257445ae7929",
+    "sha256": "07dfe8b9742c979b1ca75180dc50bad8d4f05d6cf0d2f10a134cea8d52f3f52d",
+    "reason": "Expose the existing stock UMS9632 two-domain DVFS_INIT offset ABI through MU300 boot-only profiles, readonly voltage sysfs and early persistent-root module loading. Preserve ASE/SCU/thermal logic and available frequencies. No live voltage setter, unload or repeated DVFS_INIT.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/scufreq/u30pro-sprd-scufreq.c": {
+    "source_sha256": "3ede10b9c8098e90965e9d690c51783f71809d9bca439b003694da4f6e458f16",
+    "sha256": "3025a6acce1f9d31cab0db9390f911d53bf0809e3f1a13693dfcca072d989920",
+    "reason": "Expose the existing stock UMS9632 two-domain DVFS_INIT offset ABI through MU300 boot-only profiles, readonly voltage sysfs and early persistent-root module loading. Preserve ASE/SCU/thermal logic and available frequencies. No live voltage setter, unload or repeated DVFS_INIT.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/native-cpufreq.config": {
+    "source_sha256": "b2c78399564759721e8b30ef1a990a1bec077c30e765b3c44daa748821567ab2",
+    "sha256": "d744809d0f39dcbb538ea2e3255b5d9c9838fb9ab1f193f4db37c5ce2b51de7f",
+    "reason": "Expose the existing stock UMS9632 two-domain DVFS_INIT offset ABI through MU300 boot-only profiles, readonly voltage sysfs and early persistent-root module loading. Preserve ASE/SCU/thermal logic and available frequencies. No live voltage setter, unload or repeated DVFS_INIT.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/power/supply/u30pro-sgm41513.c": {
+    "source_sha256": "604a09d3c82ecc46610dc401ca871045b23b90b905063e86ca56c367b6726d31",
+    "sha256": "21eec9fef063f34bc87bde479ddead83e119f8dde2ba3c44eb4e0b104975841a",
+    "reason": "Use the stock USB2 PHY/PMIC BC1.2 result, not SGM41513 PN0 PSEL bits, to select the existing stock SDP/DCP/CDP tables and report USB type. Atomic notifications queue process-context policy, probe defers for its provider and cleanup unregisters before cancelling workers. Preserve PD negotiation, user limits, JEITA, bypass, CV and OTG guards. 2026-11-05: explicit MU3356 product profile keeps U30 Pro defaults; F50 Pro has no physical battery or screen, and uses separate stock SIM routing.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/power/supply/Kconfig.u30pro": {
+    "source_sha256": "32fbd94b6b7b90b08f53ead42fae22fb05eac04515dcb0c2e959fd0674ed39b1",
+    "sha256": "f706d82287e2b790ce7530fc6f20783f94c7757b9ba4c33db358f84fdf298045",
+    "reason": "Declare the USB_PHY provider dependency for the native SGM BC1.2 policy consumer; no generic board or other family changes.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/usb/typec/sc27xx_typec.c": {
+    "source_sha256": "6f61cc2cbabb4aed634bb5f444eeb77b2cfa506102f218d89758434a4744d972",
+    "sha256": "755f5d6877bf98882e2a999b89322f05ff30eba6e642045e0139fc4ef33dca7a",
+    "reason": "Honor stock sprd,mode=DRP and try-power-role=sink instead of silently programming sink-only. Native CC attachment events and TCPM own source/boost transitions.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/sprd_charger/power_delivery/sprd_tcpm.c": {
+    "source_sha256": "316ff012e0498ab6d7712af0c008c9ae5243e87237d8b43e10f82534ccd5fe9e",
+    "sha256": "758d1ef8a9f9886989040c473b783f3b183517623e425009e9482c117dd9a209",
+    "reason": "Remove the reference sink-only override and retain the stock dual-role Type-C capability/preferred sink policy; class port_type controls explicit user choices. Keep PD negotiation and VBUS safety.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/usb/musb/musb_sprd.c": {
+    "source_sha256": "d567b3277c25ddc7da728b22028bf3aab39bc3ddf0d254530f80a93c3b3986a6",
+    "sha256": "35890f0ce3d00d4ca2b9beed878e25bb465ace14bdbb91eedae3628522ca8bd1",
+    "reason": "Add explicit MU3356 external-power-only data-host policy, preserving the actual VBUS event and existing MUSB state machine. Never request boost/charger power in this mode; U30 Pro default is unchanged. Share explicit MU3356 external-power-only boot policy across MUSB and PD. Keep incoming VBUS detection/data host, never enable internal boost; original U30 Pro path stays default.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/usb/musb/musb_virthub.c": {
+    "source_sha256": "e75ebe204a3f53880386cf3431ed7d476a8922cc715ff3495724709a2ec71678",
+    "sha256": "6e212fe3e8f71ec05dd7eef168ce9541432acbc17f1bdc591e8f1dca7433b012",
+    "reason": "Use Linux 6.12 linux/unaligned.h for the previously uncompiled virtual host root hub.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/usb/musb/musb_host.c": {
+    "source_sha256": "bd99950c7d59505841823fe75cfb3b3ce3b39b70df2946a1d42e5d68b260d11d",
+    "sha256": "0f0e07fe4cc95dc75e7ca3d94adaa36646e4ea0b3b8ac5f1361c5fd355a1e1a3",
+    "reason": "Only include the optional vendor USB audio offload API when that existing optional configuration is enabled. The native release disables offload and uses the already supplied host stubs; ordinary host transfers stay enabled.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/modem/Kconfig": {
+    "source_sha256": "a53ae047185b27bb918c60c105d10164e7b976da823742a0958cf3c0c55773ab",
+    "sha256": "f51d6a1c598a94c015708b03d5bcd0a1aa72ef5cebcca1dfe31b9b8c0dd3c859",
+    "reason": "Enable the native U30 Pro SIM GPIO mux from its stock DT mapping; all AT/RF/data switching remains under the maintained MU300 owners.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/modem/Makefile": {
+    "source_sha256": "33f29a2c54a49953e1f4e89581dd31c4d43ef36940f89a0c2860555d659ac833",
+    "sha256": "d153e202a6b30b48912588811af7b385be78d75d64155d97671816714826fe92",
+    "reason": "Enable the native U30 Pro SIM GPIO mux from its stock DT mapping; all AT/RF/data switching remains under the maintained MU300 owners.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "tools/u30pro_nfc.c": {
+    "source_sha256": "81fa9e7dcc7c74fef631812ee3061dd02a6edd5fae69947fcd7b32f016a619b4",
+    "sha256": "684bfa91696260812db5a915d35118c2b4c413e5ece683ce64d7c0215b1a84a1",
+    "reason": "Preserve original U30 Pro tag path. For MU3356 only, acquire the stock low-for-I2C/high-at-rest reset line through a DT-derived kernel owner, restore on exit/signals and add a capability-only read probe. No AT or modem NV writes.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/Kconfig": {
+    "source_sha256": "be2eeea729c778ef8009779f8b378325f3f0ded2bb5796bad8a4c823a13007ff",
+    "sha256": "ee68e036f36ca3a286df06d5a2a593af89e2d9e77008d0aba5c3afd3ab3259b3",
+    "reason": "Enable opt-in F50 Pro PMIC white LEDs and DT-derived NFC reset ownership as modules; other product autoload remains disabled.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/Makefile": {
+    "source_sha256": "32bbe6fc27f198862235d1db5f06e0ca71557fa7dde8e4f2421aaa9f93bba4e5",
+    "sha256": "63ec20e0ffa23fe4735070ac00e1ebf7e80540c8f1d7b85c34fa7b57f2d38cbd",
+    "reason": "Wire opt-in F50 Pro LED and NFC reset modules into the shared native build. Share explicit MU3356 external-power-only boot policy across MUSB and PD. Keep incoming VBUS detection/data host, never enable internal boost; original U30 Pro path stays default.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/sprd_charger/power_delivery/sc27xx_pd.c": {
+    "source_sha256": "12c53116980b96cea02a3fcfc670a254eb1df8e2cf5be7ad58bfa4e6dd11e9a1",
+    "sha256": "6fff36162838d631d10a45127f61126199a1b3b1549cf93744e01c655e83f1d7",
+    "reason": " Share explicit MU3356 external-power-only boot policy across MUSB and PD. Keep incoming VBUS detection/data host, never enable internal boost; original U30 Pro path stays default.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/mmc/host/sdhci-sprd.c": {
+    "source_sha256": "ca9e22b338868767b91785064e9e0003c41b0d15537564a865f2c807a983ead6",
+    "sha256": "2e95a2916ea749e7870c6fc0e194ad9b3206e16833bf9d5d95bcfb541ebe2536",
+    "reason": "Select the existing UMS9632 v4nrpll-409m6 parent only for the R11P3 no-SD/no-MMC Wi-Fi host before caching base_rate and card/DLL tuning; leave eMMC/SD and the shared PLL frequency unchanged. Request a 204.8 MHz bus, retain explicit lower user caps and old 208 MHz requests through the board cap, propagate provider deferral/errors and report the actual bus clock instead of the requested ios value. CPU governor unchanged. Offline tests/build are not hardware acceptance. Backport 08bda84b05889068490655f8e93d6aa649aba95e with per-host activity-triggered tuning, no idle timer, synchronized suspend/remove, bounded scan and complete DLL/DMA rollback. Retune after successful card timing setup; retry only non-destructive credit reads with restored core CRC policy, abort CRC-failed FIFO transfers without replaying partial data. Keep 204.8 MHz, local TX pipeline and dynamic storage/boot contracts.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/spi/spi-sprd-adi.c": {
+    "source_sha256": "5874f7acf95f7b8d074907389f9f97f37258a31f53baaa1e116be4942263d8ee",
+    "sha256": "6ee3b43cf1e7e6caad877f9bae5c4eb8b8b167e5a7fd3eef51d6e0cdb65ebcd9",
+    "reason": "Restore the actual MU5358 and MU3356 stock ADI restart preparation: priority 130 before PSCI 129, UMP9650 POR reset reason at 0x21d4, normal restart 0x40, preserve secure reasons 2/4 and upper byte. Gate on UMS9632 and stock sprd,psci-reboot=1. Continue to PSCI without arming a watchdog or altering poweroff.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/aicwf_sdio.c": {
+    "source_sha256": "e8fdab7cc2c01bf61ec5ebd81780503758b6c95c74087f38f259a2b8b49dfb25",
+    "sha256": "d54f70b5007b3ca922cbb82a0a87b6f72af1bc0fb1092f342e57ee79905f25f0",
+    "reason": "Adapt the AIC aggregate-writer idea from 33333s/U30pro-openwrt ff4f4906e755b7e9286c2963d9f27e11b2dadccb to per-device bounded queues, byte-accurate pool protection, ordered command/credit barriers and cancellable lifecycle. Reuse the reserved pool with two extra buffers, block sleep while writes are pending and join owners before freeing. Add atomic SDIO timing/error counters. Preserve existing 204.8 MHz clocks, CPU policy, thermal control, firmware and modem ownership; no QoS boost, affinity pinning or new recovery resets. Backport 08bda84b05889068490655f8e93d6aa649aba95e with per-host activity-triggered tuning, no idle timer, synchronized suspend/remove, bounded scan and complete DLL/DMA rollback. Retune after successful card timing setup; retry only non-destructive credit reads with restored core CRC policy, abort CRC-failed FIFO transfers without replaying partial data. Keep 204.8 MHz, local TX pipeline and dynamic storage/boot contracts.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/aicwf_sdio.h": {
+    "source_sha256": "da33be0244d3accb9868a13c3c3f07e0ed4767587f1d087e73db77f4fde8bc3b",
+    "sha256": "05294259497b7bdecaa28cc72603556c34d08567a027fc9c95cd635f570e323f",
+    "reason": "Adapt the AIC aggregate-writer idea from 33333s/U30pro-openwrt ff4f4906e755b7e9286c2963d9f27e11b2dadccb to per-device bounded queues, byte-accurate pool protection, ordered command/credit barriers and cancellable lifecycle. Reuse the reserved pool with two extra buffers, block sleep while writes are pending and join owners before freeing. Add atomic SDIO timing/error counters. Preserve existing 204.8 MHz clocks, CPU policy, thermal control, firmware and modem ownership; no QoS boost, affinity pinning or new recovery resets. Backport 08bda84b05889068490655f8e93d6aa649aba95e with per-host activity-triggered tuning, no idle timer, synchronized suspend/remove, bounded scan and complete DLL/DMA rollback. Retune after successful card timing setup; retry only non-destructive credit reads with restored core CRC policy, abort CRC-failed FIFO transfers without replaying partial data. Keep 204.8 MHz, local TX pipeline and dynamic storage/boot contracts.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/aicwf_txrxif.h": {
+    "source_sha256": "6db30fd80a036e435975869fe6de2ed0fdfbdc9e11111aebed34eef830a2a52c",
+    "sha256": "4980a167bd221d146c4ceb7c601a5d19d40ba8d0a02de2150c673777d2939996",
+    "reason": "Adapt the AIC aggregate-writer idea from 33333s/U30pro-openwrt ff4f4906e755b7e9286c2963d9f27e11b2dadccb to per-device bounded queues, byte-accurate pool protection, ordered command/credit barriers and cancellable lifecycle. Reuse the reserved pool with two extra buffers, block sleep while writes are pending and join owners before freeing. Add atomic SDIO timing/error counters. Preserve existing 204.8 MHz clocks, CPU policy, thermal control, firmware and modem ownership; no QoS boost, affinity pinning or new recovery resets.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/aicwf_txrxif.c": {
+    "source_sha256": "ad7f7ef34daa5ecfeca4cc438a362976b165660df75a3ccdc0b5e34ecf0db1e5",
+    "sha256": "4770884edb6a6a1450ba96b380365f229ad93ef4679dc1fe1af5f09650089ed0",
+    "reason": "Quiesce and join AIC SDIO TX/RX/IRQ workers before releasing rwnx_hw and the command buffer, so the aggregate writer lifecycle cannot outlive its transport/platform owners. RX buffer cleanup remains in its existing owner. Preserve data/firmware protocols and normal startup. Check every worker start immediately and propagate its error; clear the released SDIO platform pointer so nested failure cleanup cannot free it twice.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_bsp/aicsdio.c": {
+    "source_sha256": "656a5b34ca03de7826836ff1a4e69f3bd7bd65b4cbd84f5dea88d5196adee6d7",
+    "sha256": "d66b29979489adc07a4bb46e94a673c16b29eabaac20f0a336d7d1afa6dfc19f",
+    "reason": " Backport 08bda84b05889068490655f8e93d6aa649aba95e with per-host activity-triggered tuning, no idle timer, synchronized suspend/remove, bounded scan and complete DLL/DMA rollback. Retune after successful card timing setup; retry only non-destructive credit reads with restored core CRC policy, abort CRC-failed FIFO transfers without replaying partial data. Keep 204.8 MHz, local TX pipeline and dynamic storage/boot contracts.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_priv.h": {
+    "source_sha256": "170e0e051abc46288fd2825d334e3c75f7872576f469675d46677d1276f6c48b",
+    "sha256": "403c5b7c507d4d246cfcb72bfded578a9bb16243d700d185af2e9cc46329e8fd",
+    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_skb_send.c": {
+    "source_sha256": "07ea3ab9f900c76c9dd3b60afe01904b965b5e5a65c93acdb5c8d26a30f0e57c",
+    "sha256": "215fc802ee611aaf3d417e408000948ef688f415e4e318004dda4646ccaa0ecf",
+    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_nic.c": {
+    "source_sha256": "4800a5aafc668858d402c15714819eebab78d787cc2b019160c3152ac037ecff",
+    "sha256": "84c6e923accb92bbcb204f0f82faab3e6b9a8db6b3dcab33eeb1ec82b1ca025d",
+    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_eth.c": {
+    "source_sha256": "7649c43991af5944d499bd70513e67147e9b2297d25a3908d23e5ee8c9aafe45",
+    "sha256": "2dac67c8933d0c9923f17a6d4d6e12d4b6cd840a877a648f0a9b4621ecd4b927",
+    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_usb.c": {
+    "source_sha256": "68c00c89e9e323b351aa3d4d53caa29e04e3f57b3645f087ad68643f208115f5",
+    "sha256": "0fca04995d00954ec0cf174a86de8895b533dcbe1dc29231c3ce8607b98b1cd4",
+    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge"
+  }
+}

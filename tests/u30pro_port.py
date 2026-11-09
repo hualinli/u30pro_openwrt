@@ -17,7 +17,7 @@ def module(name, path):
     return mod
 
 
-boot = module('boot_contract', TOP / 'devices/u30pro/boot_contract.py')
+boot = module('boot_contract', TOP / 'platforms/ums9632/boot_contract.py')
 build = module('u30pro_build', TOP / 'tools/u30pro-build.py')
 imports = module('u30pro_import', TOP / 'tools/import-u30pro-reference.py')
 

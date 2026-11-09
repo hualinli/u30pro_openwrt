@@ -24,11 +24,7 @@ case $model in
             cards() { f50pro_cards "$@"; }
             active_card() { f50pro_active_card "$board" "$@"; }
         else
-            . "${MU300_U30PRO_CARD_LIB:-/opt/mu300/lib/u30pro-card.sh}"
-            card_board_id() { u30pro_board_id; }
-            card_map() { u30pro_card_map "$@"; }
-            cards() { u30pro_cards "$@"; }
-            active_card() { u30pro_active_card "$@"; }
+            echo physical_card_unsupported >&2; exit 1
         fi
         R=${MU300_U30PRO_RUN:-/run}; HW=${MU300_U30PRO_MUX:-/sys/bus/platform/devices/sim_gpio_ctl}
         ;;
@@ -101,10 +97,6 @@ boot)
         validate "$target"; hw_ready || fail physical_mux_unavailable
         set -- --boot-route "$target"
         fi
-    elif [ "$model" = u30pro ]; then
-        [ -n "$target" ] || target=$(u30pro_default_card "$board")
-        validate "$target"; hw_ready || fail physical_mux_unavailable
-        set -- --boot-all "$target"
     else
         [ -n "$target" ] || exit 0
         validate "$target"; hw_ready || fail physical_mux_unavailable
@@ -226,11 +218,6 @@ case ${1:-} in
         [ "$model" = f50pro ] || exit 2
         route_one --boot-route "$2" && route_one --boot-route "$3"
         exit $?;;
-    --boot-all)
-        for boot_card in $(u30pro_boot_cards "$board" "$2"); do
-            route_one --boot-route "$boot_card" || exit $?
-        done
-        exit 0;;
 esac
 
 

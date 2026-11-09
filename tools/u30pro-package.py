@@ -23,7 +23,7 @@ import sys
 import tarfile
 
 TOP = Path(__file__).resolve().parents[1]
-NATIVE = TOP / 'devices/u30pro/native'
+NATIVE = TOP / 'platforms/ums9632/native'
 MODEL = runpy.run_path(str(TOP/'tools/ums9632-profile.py'))['selected']()
 PAYLOAD = runpy.run_path(str(TOP/'tools/product-payload.py'))
 _, WORK, LAYOUT = runpy.run_path(str(TOP/'tools/build-settings.py'))['settings']()
@@ -210,7 +210,6 @@ def sources(refresh=False):
     translations.mkdir(parents=True, exist_ok=True)
     for p in (plugin / 'lmo').glob('*.lmo'):
         shutil.copyfile(p, translations / p.name)
-    copy_tree(TOP / 'devices/u30pro/overlay', ROOT)
     copy_tree(TOP / 'devices/f50pro/overlay', ROOT)
     if MODEL['id']=='f50pro':
         runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['install_runtime'](ROOT)
@@ -227,20 +226,9 @@ def sources(refresh=False):
         (ROOT/'usr/share/luci/menu.d/u30pro-wallpaper.json').unlink(missing_ok=True)
     if MODEL['id']!='f50pro':
         (ROOT/'etc/modules.d/61-f50pro-leds').unlink(missing_ok=True)
-    # Native screen extensions keep their public RPC/module names. Only their
-    # persistent directory and hardware actions are adapted, not the protocol.
+    # Shared platform repository keys; no native display payload.
     native_files = {
-        'ui/native-control/overlay/usr/share/u30pro/battery-log.uc':'usr/share/u30pro/battery-log.uc',
-        'ui/native-control/overlay/usr/sbin/u30pro-battlog':'usr/sbin/u30pro-battlog',
-        'ui/native-control/overlay/etc/init.d/u30pro-battlog':'etc/init.d/u30pro-battlog',
 
-        'ui/native-control/overlay/usr/share/u30pro/wallpaper.uc':'usr/share/u30pro/wallpaper.uc',
-        'ui/native-control/overlay/usr/libexec/rpcd/u30pro-wallpaper':'usr/libexec/rpcd/u30pro-wallpaper',
-        'ui/native-control/overlay/usr/share/rpcd/acl.d/u30pro-wallpaper.json':'usr/share/rpcd/acl.d/u30pro-wallpaper.json',
-        'ui/native-control/overlay/www/luci-static/resources/view/system/u30pro-wallpaper.js':'www/luci-static/resources/view/system/u30pro-wallpaper.js',
-        'ui/native-control/overlay/www/luci-static/resources/u30pro/kit.js':'www/luci-static/resources/u30pro/kit.js',
-        'ui/native-control/overlay/www/luci-static/resources/u30pro/kit.css':'www/luci-static/resources/u30pro/kit.css',
-        'feed/packages/u30pro-feed/files/etc/apk/keys/u30pro-feed.pem':'etc/apk/keys/u30pro-feed.pem',
         'feed/packages/u30pro-feed-immortalwrt/files/etc/apk/keys/immortalwrt-25.12.pem':'etc/apk/keys/immortalwrt-25.12.pem',
         'feed/packages/u30pro-feed-immortalwrt/files/etc/apk/repositories.d/immortalwrt.list':'etc/apk/repositories.d/immortalwrt.list',
     }
@@ -263,7 +251,7 @@ def sources(refresh=False):
         path = RUNTIME / name
         if digest(path) != row['sha256']:
             raise ValueError('Hardware runtime changed: ' + name)
-        destination = ROOT / ('opt/u30pro/bin' if name == 'u30pro-panel' else 'opt/mu300/bin' if name == 'sml-voltage-check' else 'usr/sbin') / name
+        destination = ROOT / ('opt/mu300/bin' if name == 'sml-voltage-check' else 'usr/sbin') / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, destination)
         destination.chmod(0o755)
@@ -338,7 +326,7 @@ def sources(refresh=False):
         raise ValueError('Invalid logical modem partition map')
     mapfile.write_text(''.join(name + ' /dev/block/by-name/' + name + '\n' for name in logical))
     config = ROOT / 'etc/config/u30pro_native_control'
-    config.write_text("config control 'settings'\n\toption home_short_action 'page-next'\n\toption home_long_action 'none'\n\toption wifi_admin '1'\n")
+    config.write_text("config control 'settings'\n\toption home_short_action 'none'\n\toption home_long_action 'none'\n\toption wifi_admin '1'\n")
     # Install the ABI-matching iwinfo package through apk, retaining ownership,
     # dependencies and checksums instead of overwriting a library behind apk.
     iwinfo = runpy.run_path(str(TOP/'tools/u30pro-iwinfo.py'))
@@ -449,25 +437,11 @@ def finish():
         'network','dnsmasq','odhcpd','firewall','dropbear','rpcd','uhttpd','wpad',
         'cron','sysntpd','done','umount','u30pro-watchdog','u30pro-factory','mu300-cpu-driver','mu300-vendor','mu300-hw',
         'mu300-atd','mu300-smsd','mu300-network-recovery','mu300-accounts','mu300-user-packages','ttyd',
-        'mu300-ndp','mu300-charge','u30pro-battlog','u30pro-panel','mu300-post','unisoc-modem-ui',
+        'mu300-ndp','mu300-post','unisoc-modem-ui',
         'unisoc-cpu','unisoc-cpu-cores','unisoc-network-performance','unisoc-sms-forward',
         'unisoc-traffic','unisoc-ttl','u30pro-nfc','unisoc-ra-renew')
     rc = ROOT/'etc/rc.d'; rc.mkdir(exist_ok=True)
-    if MODEL['id']=='f50pro':
-        selected+=('f50pro-leds','f50pro-led-ready','f50pro-buttons','f50pro-system')
-    else:
-        for name in ('f50pro-leds','f50pro-led-ready','f50pro-buttons'):
-            for link in rc.glob('[SK][0-9][0-9]'+name):
-                if link.is_symlink() and os.readlink(link)=='../init.d/'+name:link.unlink()
-    if not MODEL['screen'] or not MODEL['battery']:
-        disabled=set()
-        if not MODEL['screen']: disabled.add('u30pro-panel')
-        if not MODEL['battery']: disabled.update(('u30pro-battlog','mu300-charge'))
-        selected=tuple(name for name in selected if name not in disabled)
-        for service in disabled:
-            for link in rc.glob('[SK][0-9][0-9]'+service):
-                if link.is_symlink() and os.readlink(link)=='../init.d/'+service:
-                    link.unlink()
+    selected+=('f50pro-leds','f50pro-led-ready','f50pro-buttons','f50pro-system')
     for name in ('S09mu300-vendor', 'S15mu300-wifi-client'):
         old=rc/name
         if old.is_symlink() and os.readlink(old)=='../init.d/'+name[3:]:old.unlink()
@@ -536,8 +510,8 @@ def canonical_boot():
     builder = runpy.run_path(str(TOP/'boot/build-boot-image.py'))
     files = {}
     for name, path in {
-        'init':TOP/'devices/u30pro/init', 'bin/busybox':Path(LAYOUT['busybox']),
-        'etc/u30pro-boot-wait.sh':TOP/'devices/u30pro/boot-wait.sh',
+        'init':TOP/'platforms/ums9632/init', 'bin/busybox':Path(LAYOUT['busybox']),
+        'etc/u30pro-boot-wait.sh':TOP/'platforms/ums9632/boot-wait.sh',
         'etc/mu300-storage.sh':TOP/'rootfs/overlay/opt/mu300/lib/storage.sh',
         'usr/sbin/u30pro-nodes':RUNTIME/'u30pro-nodes',
         'usr/sbin/u30pro-usb':NATIVE/'ui/native-control/overlay/usr/sbin/u30pro-usb'}.items():
@@ -597,7 +571,7 @@ def boot_smoke(package_root):
         assert metadata['etc/mu300-android-slot'][0]==(slot+'\n').encode()
         assert metadata['etc/mu300-desktop-root-mode'][0]==(mode+'\n').encode()
         assert b'U30PRO-MU300 storage bootstrap' in metadata['init'][0]
-        assert metadata['etc/u30pro-boot-wait.sh'][0] == (TOP/'devices/u30pro/boot-wait.sh').read_bytes().replace(b'\r\n', b'\n')
+        assert metadata['etc/u30pro-boot-wait.sh'][0] == (TOP/'platforms/ums9632/boot-wait.sh').read_bytes().replace(b'\r\n', b'\n')
         if MODEL['id']=='f50pro':
             early=parser.metadata(image,'mu300',lambda n:n in ('etc/f50pro-root.sh','etc/f50pro-kernel-sha256'))
             assert early['etc/f50pro-root.sh'][0]==(TOP/'devices/f50pro/system/root.sh').read_bytes()
@@ -668,7 +642,7 @@ def package():
     release['android_models']=MODEL['android_models']
     release['distribution'] = 'full-installer'
     release['storage_layout'] = 'mu300root-container'
-    release['hardware_reference'] = json.loads((TOP/'devices/u30pro/profile.json').read_text())['hardware_reference']['commit']
+    release['hardware_reference'] = json.loads((TOP/'platforms/ums9632/profile.json').read_text())['hardware_reference']['commit']
     (ROOT/'etc/mu300/release.json').write_text(json.dumps(release,indent=2)+'\n')
     (ROOT/'etc/mu300/image-version').write_text(release['image_version']+'\n')
     (ROOT/'etc/unisoc-ota/current.json').write_text(json.dumps({'family':'mu300','profile':MODEL['id'],

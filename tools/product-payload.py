@@ -14,6 +14,7 @@ SCREEN = (
     'usr/lib/lua/luci/i18n/u30pro-wallpaper.tr.lmo',
     'www/luci-static/resources/u30pro/kit.js',
     'www/luci-static/resources/u30pro/kit.css',
+    'usr/share/u30pro/ui-plugins/nfc.plugin',
 )
 BATTERY = (
     'etc/init.d/u30pro-battlog', 'usr/sbin/u30pro-battlog',
@@ -22,16 +23,32 @@ BATTERY = (
     'etc/init.d/mu300-charge', 'etc/config/mu300-charge',
     'etc/hotplug.d/power_supply/75-mu300-charge',
     'usr/libexec/unisoc-modem/charge-watch.uc',
+    'usr/libexec/unisoc-modem/charge', 'usr/libexec/unisoc-modem/charge.uc',
+    'usr/libexec/rpcd/mu300-charge', 'www/luci-static/resources/mu300/charge.js',
+    'usr/libexec/unisoc-modem/power-supply.sh',
+    'etc/hotplug.d/power_supply/80-unisoc-battery',
+    'etc/init.d/unisoc-battery',
+    'etc/init.d/mu300-charge-mode',
+    'usr/libexec/unisoc-battery/policy.uc',
+    'usr/libexec/unisoc-battery/adapter.uc',
+    'usr/libexec/unisoc-battery/events.uc',
+    'usr/libexec/unisoc-battery/read.uc',
+    'usr/libexec/unisoc-battery/watch.uc',
+    'usr/libexec/unisoc-battery/guard.uc',
+    'opt/mu300/bin/mu300-charge-mode',
 )
 MENU = 'usr/share/luci/menu.d/luci-app-mu300.json'
 COMPONENTS = {
+    'legacy_sim': {'files': ('opt/mu300/lib/u30pro-card.sh','usr/sbin/u30pro-celld',
+                                   'etc/apk/repositories.d/u30pro.list','etc/apk/keys/u30pro-feed.pem'), 'services': (),
+                   'references': ('u30pro-card.sh','u30pro_boot_cards'),
+                   'menus': (), 'rpc': ()},
     'screen': {'files': SCREEN, 'services': ('u30pro-panel',),
-               'references': ('u30pro-panel-control','u30pro-ui-feed','u30pro-wallpaper'),
+               'references': ('u30pro-panel-control','u30pro-ui-feed','u30pro-wallpaper','u30pro.panel'),
                'menus': ('admin/system/u30pro-wallpaper',), 'rpc': ('u30pro-wallpaper',)},
-    'battery': {'files': BATTERY, 'services': ('u30pro-battlog','mu300-charge'),
-                'references': ('u30pro-battlog','battery-log.uc','charge-watch.uc'),
-                'menus': ('admin/modem/battery',), 'rpc': (),
-                'shared_contract': 'mu300-charge query/control RPC remains a shared unsupported-device contract; no charge worker is shipped'},
+    'battery': {'files': BATTERY, 'services': ('u30pro-battlog','mu300-charge','unisoc-battery','mu300-charge-mode'),
+                'references': ('u30pro-battlog','battery-log.uc','charge-watch.uc','unisoc-battery','mu300-charge-mode'),
+                'menus': ('admin/modem/battery',), 'rpc': ('mu300-charge','u30pro.battery')},
 }
 
 
@@ -43,7 +60,7 @@ def audit(root, model):
     """
     root=Path(root); issues=[]; report={}
     for name, spec in COMPONENTS.items():
-        if model[name]: continue
+        if model.get(name, False): continue
         for p in spec['files']:
             if (root/p).exists() or (root/p).is_symlink(): issues.append('retained component file: '+p)
         for path in (root/'etc/rc.d').glob('*'):
@@ -75,7 +92,7 @@ def audit(root, model):
 
 def excluded(model):
     return tuple((() if model['screen'] else SCREEN) +
-                 (() if model['battery'] else BATTERY))
+                 (() if model['battery'] else BATTERY) + COMPONENTS['legacy_sim']['files'])
 
 
 def menu_for_product(menu, model):
@@ -93,7 +110,7 @@ def prune(root, model):
             raise ValueError('Product payload escaped prepared root: '+relative)
         path.unlink(missing_ok=True)
     # Remove old start/stop links when refreshing a previously assembled root.
-    services = (() if model['screen'] else ('u30pro-panel',)) + (() if model['battery'] else ('u30pro-battlog', 'mu300-charge'))
+    services = tuple(s for spec in COMPONENTS.values() for s in spec['services'])
     for path in (root/'etc/rc.d').glob('[SK][0-9][0-9]*'):
         if path.is_symlink() and path.readlink().as_posix() in {'../init.d/'+s for s in services}:
             path.unlink()

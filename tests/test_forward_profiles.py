@@ -37,6 +37,7 @@ class ForwardProfiles(ShellTest):
     def test_real_openwrt_isolated_integration(self):
         run = subprocess.run([
             'docker', 'run', '--rm', '--platform', 'linux/arm64', '-v', f'{TOP}:/src:ro',
+            '-e', 'MU300_SMS_POOL_LIB=/src/rootfs/overlay/opt/mu300/lib/sms-pool.sh',
             os.environ['MU300_TEST_OPENWRT_IMAGE'], 'sh', '/src/tests/forward_profiles_fixture.sh',
             '/src/openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/sms-forward',
         ], capture_output=True, text=True, timeout=180)

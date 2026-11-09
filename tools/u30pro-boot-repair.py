@@ -37,7 +37,7 @@ def build(transaction, output, package=None):
     package = Path(package or state['package']['path'])
     if not adapter_enabled(package):
         raise ValueError('Select the original U30 Pro package directory')
-    fw = load('repair_firmware', TOP/'devices/u30pro/native/tools/firmware.py')
+    fw = load('repair_firmware', TOP/'platforms/ums9632/native/tools/firmware.py')
     ota = load('repair_ramdisk', TOP/'installer/runtime/luci-app-unisoc-ota/root/usr/lib/unisoc-ota/boot.py')
     cpio = load('repair_cpio', TOP/'boot/build-boot-image.py')
     adapter = load('repair_adapter', TOP/'desktop/native_u30pro.py')
@@ -63,9 +63,9 @@ def build(transaction, output, package=None):
     if entries.get('etc/mu300-android-slot', (0, b''))[1] != (slot+'\n').encode():
         raise ValueError('Installed initramfs belongs to another Android slot')
     for name, source in {
-        'init': 'devices/u30pro/init',
-        'etc/u30pro-boot-wait.sh': 'devices/u30pro/boot-wait.sh',
-        'usr/sbin/u30pro-usb': 'devices/u30pro/native/ui/native-control/overlay/usr/sbin/u30pro-usb',
+        'init': 'platforms/ums9632/init',
+        'etc/u30pro-boot-wait.sh': 'platforms/ums9632/boot-wait.sh',
+        'usr/sbin/u30pro-usb': 'platforms/ums9632/native/ui/native-control/overlay/usr/sbin/u30pro-usb',
     }.items():
         entries[name] = (stat.S_IFREG | 0o755, (TOP/source).read_bytes().replace(b'\r\n', b'\n'))
     if state['device'].get('profile')=='f50pro':
@@ -88,8 +88,8 @@ def build(transaction, output, package=None):
                     android_before={name:record['files'][name+'_'+slot] for name in images},
                     linux_before=record['planned'], images={},
                     source={n:digest((TOP/n).read_bytes()) for n in (
-                        'devices/u30pro/init', 'devices/u30pro/boot-wait.sh',
-                        'devices/u30pro/native/ui/native-control/overlay/usr/sbin/u30pro-usb')})
+                        'platforms/ums9632/init', 'platforms/ums9632/boot-wait.sh',
+                        'platforms/ums9632/native/ui/native-control/overlay/usr/sbin/u30pro-usb')})
     output.mkdir(parents=True, exist_ok=False)
     if state['device'].get('profile')=='f50pro':
         manifest['source']['devices/f50pro/system/root.sh']=digest((TOP/'devices/f50pro/system/root.sh').read_bytes())
@@ -130,7 +130,7 @@ def kernel_trial(current_boot, wrapped_kernel, output):
             digest((objects/'.config').read_bytes()) != report['config_sha256'] or
             proof.get('test_only')):
         raise ValueError('Kernel wrapper/build receipt mismatch')
-    fw = load('kernel_trial_codec', TOP/'devices/u30pro/native/tools/firmware.py')
+    fw = load('kernel_trial_codec', TOP/'platforms/ums9632/native/tools/firmware.py')
     before = current_boot.read_bytes()
     old_kernel, ramdisk = fw.boot(before)
     header = bytearray(before[:4096])

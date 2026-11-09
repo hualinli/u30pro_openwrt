@@ -45,7 +45,7 @@ class Hardware(ShellTest):
             (self.root/'etc/mu300/model').write_text('f50pro\n')
         self.assertFalse((self.tmp/'actions').exists())
     def test_real_kernel_external_host_predicate_requires_external_vbus(self):
-        source=(TOP/'devices/u30pro/native/kernel/ums9632/overlay/drivers/unisoc_platform/usb/musb/musb_sprd.c').read_text()
+        source=(TOP/'platforms/ums9632/native/kernel/ums9632/overlay/drivers/unisoc_platform/usb/musb/musb_sprd.c').read_text()
         fn=re.search(r'static bool external_host_requested\([^}]+\}',source).group()
         code='#include <stdbool.h>\n#include <assert.h>\n'+fn+'\nint main(void){'
         for policy,ground,vbus,want in [(0,0,0,0),(0,0,1,0),(0,1,0,0),(0,1,1,1),(1,0,0,0),(1,0,1,1),(1,1,0,0),(1,1,1,1),(2,0,0,0),(2,0,1,0),(2,1,0,0),(2,1,1,0)]:
@@ -56,7 +56,7 @@ class Hardware(ShellTest):
         subprocess.run([self.tmp/'host'],check=True)
 
     def test_role_and_controller_enable_share_data_policy_without_changing_legacy_id(self):
-        source=(TOP/'devices/u30pro/native/kernel/ums9632/overlay/drivers/unisoc_platform/usb/musb/musb_sprd.c').read_text()
+        source=(TOP/'platforms/ums9632/native/kernel/ums9632/overlay/drivers/unisoc_platform/usb/musb/musb_sprd.c').read_text()
         predicate=re.search(r'static bool external_host_requested\([^}]+\}',source).group()
         helper=re.search(r'static bool data_host_requested\([^}]+\}',source).group()
         # Actual production helper: host+sink must work with ID floating,
@@ -85,7 +85,7 @@ g.id_state=1;assert(!data_host_requested(&g));}
         self.assertIn('data_host_requested(glue)',enable)
 
     def test_real_pd_callback_never_sources_vbus_for_external_power_product(self):
-        source=(TOP/'devices/u30pro/native/kernel/ums9632/overlay/drivers/unisoc_platform/sprd_charger/power_delivery/sc27xx_pd.c').read_text()
+        source=(TOP/'platforms/ums9632/native/kernel/ums9632/overlay/drivers/unisoc_platform/sprd_charger/power_delivery/sc27xx_pd.c').read_text()
         start=source.index('static int sc27xx_pd_set_vbus(')
         callback=source[start:source.index('\nstatic int sc27xx_pd_get_vbus(',start)]
         mocks=r'''

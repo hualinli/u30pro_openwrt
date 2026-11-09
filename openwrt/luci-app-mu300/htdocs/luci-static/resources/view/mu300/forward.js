@@ -11,7 +11,7 @@ var RESULTS = {
 	idle: '暂无投递', sent: '发送成功', disabled: '转发未开启',
 	self_forward_blocked: '已拦截向原发件人转发',
 	message_too_long: '短信过长，未发送', storage_failed: '设备保存失败',
-	source_unavailable: '短信服务暂不可用', power_unavailable: '设备暂未提供有效电池状态',
+	source_unavailable: '短信服务暂不可用',
 	invalid_config: '配置无效', invalid_forward_config: '配置无效',
 	invalid_destination: '目标地址无效', delivery_failed: '投递失败，请检查配置和设备网络',
 	smtp_auth_failed: '邮箱服务器拒绝登录，请检查授权码'
@@ -21,7 +21,7 @@ var ERRORS = {
 	forward_busy: '转发正在执行，请稍后再试', disabled: '转发未开启',
 	invalid_config: '配置无效', invalid_forward_config: '配置无效',
 	invalid_destination: '目标地址无效', forward_storage_failed: '设备保存失败',
-	sms_list_unavailable: '短信服务暂不可用', power_unavailable: '设备暂未提供有效电池状态'
+	sms_list_unavailable: '短信服务暂不可用'
 };
 function result(code) { return M.translate(RESULTS[code] || '暂无投递'); }
 function lines(value) { return String(value || '').split(/\r?\n/).map(function(s) { return s.trim(); }).filter(Boolean); }
@@ -138,16 +138,11 @@ return view.extend({
   </div>
  </section>
  <section class="mud-card">
-  <h3>电源通知</h3>
-  <div class="mud-note">电源通知使用共用配置；请同时开启该配置并设置渠道。</div>
-  <label class="mud-fwd-toggle"><input id="mud-fwd-power_forward_enabled" type="checkbox">电源状态通知</label>
-  <div class="mud-note" id="mud-fwd-power-note">充电状态变化，或电量跨过 5%、20%、40%、60%、80%、100% 时通知。</div>
-  <div class="mud-note" id="mud-fwd-power-last"></div>
   <div class="mud-fwd-field"><label for="mud-fwd-nickname">设备备注</label><input id="mud-fwd-nickname" maxlength="255" autocomplete="off"></div>
   <h3 style="margin-top:22px">黑名单</h3>
   <div class="mud-fwd-field"><label for="mud-fwd-blacklist_phone">号码黑名单 · 每行一个，最多 64 个</label><textarea id="mud-fwd-blacklist_phone"></textarea></div>
   <div class="mud-fwd-field"><label for="mud-fwd-blacklist_keywords">关键词黑名单 · 每行一个，最多 32 个</label><textarea id="mud-fwd-blacklist_keywords"></textarea></div>
-  <div class="mud-note">命中的新短信只记为已处理，不会转发；清空规则后不会补发。规则不影响电源通知。</div>
+  <div class="mud-note">命中的新短信只记为已处理，不会转发；清空规则后不会补发。</div>
  </section>
 </div>
 <section class="mud-card" style="margin-top:14px">
@@ -196,7 +191,7 @@ return view.extend({
 	},
 	fill: function(c) {
 		var self = this;
-		[ 'enabled', 'power_forward_enabled', 'smtp_forward_device_info',
+		[ 'enabled', 'smtp_forward_device_info',
 			'dingtalk_forward_device_info', 'sms_forward_device_info' ].forEach(function(k) { self.q(k).checked = !!c[k]; });
 		[ 'method', 'webhook_url', 'dingtalk_webhook', 'sms_to_phone', 'blacklist_phone',
 			'blacklist_keywords', 'nickname' ].forEach(function(k) { self.q(k).value = c[k] || ''; });
@@ -217,7 +212,7 @@ return view.extend({
 	},
 	payload: function() {
 		var self = this, p = { profile: this.profile, mode: this.q('mode').value };
-		[ 'enabled', 'power_forward_enabled', 'smtp_forward_device_info',
+		[ 'enabled', 'smtp_forward_device_info',
 			'dingtalk_forward_device_info', 'sms_forward_device_info',
 			'clear_smtp_password', 'clear_dingtalk_secret' ].forEach(function(k) { p[k] = self.q(k).checked ? 1 : 0; });
 		[ 'method', 'template_language', 'webhook_url', 'dingtalk_webhook', 'dingtalk_secret', 'sms_to_phone',
@@ -235,7 +230,6 @@ return view.extend({
 		var words = lines(p.blacklist_keywords);
 			if (words.length > 32 || words.some(function(w) { return unescape(encodeURIComponent(w)).length > 128; }) ||
 			new Set(words).size !== words.length) return '关键词无效、重复或超过数量上限';
-		if (p.power_forward_enabled && !this.status.power_supported) return '设备暂未提供有效电池状态';
 		if (p.webhook_expect && !/^[A-Za-z_][A-Za-z0-9_]{0,63}=(-?[0-9]{1,16}|[a-z]{1,16})$/.test(p.webhook_expect)) return '成功响应条件格式无效';
 		if (!/^\d+$/.test(p.webhook_timeout) || +p.webhook_timeout < 1 || +p.webhook_timeout > 120) return '请求超时必须为 1–120 秒';
 		if (p.webhook_body && p.webhook_content_type === 'application/json') {
@@ -259,7 +253,6 @@ return view.extend({
 		this.q('state').textContent = M.translate(s.enabled ? '转发已开启' : '转发未开启');
 		this.q('state').classList.toggle('on', !!s.enabled);
 		this.q('last').textContent = M.translate('最近转发：') + result(s.last_result);
-		this.q('power-last').textContent = M.translate('最近电源通知：') + result(s.power_last_result);
 		var history = this.q('history');
 		history.replaceChildren();
 		(s.history || []).slice(0, 30).forEach(function(item) {
@@ -271,9 +264,7 @@ return view.extend({
 			history.appendChild(row);
 		});
 		if (!history.childNodes.length) history.textContent = M.translate('暂无投递');
-		this.q('power_forward_enabled').disabled = this.profile !== 'shared' || (!s.power_supported && !this.q('power_forward_enabled').checked);
-		this.q('power-note').textContent = M.translate(this.profile !== 'shared' ? '电源通知请在共用配置中设置，独立模式下仍生效。' : s.power_supported ?
-			'充电状态变化，或电量跨过 5%、20%、40%、60%、80%、100% 时通知。' : '设备暂未提供有效电池状态');
+
 	},
 	refreshStatus: function() {
 		var self = this;

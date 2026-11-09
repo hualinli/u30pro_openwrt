@@ -205,7 +205,7 @@ def public_native(archive, manifest_path, layout):
     (templates/'templates.json').write_text(json.dumps({'profile': 'u30pro', 'origin': provenance,
         'device_bound': False, 'files': files}, indent=2)+'\n')
     map_path = board/'etc/u30pro/modem/map.tsv'
-    shutil.copyfile(TOP/'devices/u30pro/modem-map.tsv', map_path)
+    shutil.copyfile(TOP/'platforms/ums9632/modem-map.tsv', map_path)
     board_files = {str(path.relative_to(board)): {'sha256': sha(path)} for path in selected.values() if path.is_relative_to(board)}
     board_files['etc/u30pro/modem/map.tsv'] = {'sha256': sha(map_path)}
     (board/'board-inputs.json').write_text(json.dumps({'format': 1, 'profile': 'u30pro',

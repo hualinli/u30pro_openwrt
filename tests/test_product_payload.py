@@ -15,6 +15,7 @@ class ProductPayload(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for path in ('opt/u30pro/bin/u30pro-panel', 'usr/sbin/u30pro-battlog',
+                         'etc/init.d/unisoc-battery', 'opt/mu300/bin/mu300-charge-mode',
                          'usr/sbin/u30pro-usb', 'usr/sbin/u30pro-nfc',
                          'usr/sbin/u30-modemd', 'init', 'lib/modules/driver.ko'):
                 dest = root/path; dest.parent.mkdir(parents=True, exist_ok=True)
@@ -27,6 +28,8 @@ class ProductPayload(unittest.TestCase):
             for _ in range(2): payload['prune'](root, profiles['selected']('f50pro'))
             self.assertFalse((root/'opt/u30pro/bin/u30pro-panel').exists())
             self.assertFalse((root/'usr/sbin/u30pro-battlog').exists())
+            self.assertFalse((root/'etc/init.d/unisoc-battery').exists())
+            self.assertFalse((root/'opt/mu300/bin/mu300-charge-mode').exists())
             self.assertFalse((rc/'S14u30pro-panel').is_symlink())
             self.assertTrue((rc/'S13mu300-vendor').is_symlink())
             self.assertEqual(json.loads(menu.read_text()), {'admin/modem/sim': {}})
@@ -34,11 +37,25 @@ class ProductPayload(unittest.TestCase):
                          'usr/sbin/u30-modemd', 'init', 'lib/modules/driver.ko'):
                 self.assertEqual((root/path).read_bytes(), path.encode())
 
-    def test_u30_keeps_display_and_battery(self):
-        model = profiles['selected']('u30pro')
-        self.assertEqual(payload['excluded'](model), ())
-        menu = {'admin/modem/battery': {}, 'admin/modem/sim': {}}
-        self.assertEqual(payload['menu_for_product'](menu, model), menu)
+    def test_only_f50_product_is_available(self):
+        self.assertEqual(profiles['selected']()['id'],'f50pro')
+        with self.assertRaises(ValueError):profiles['selected']('u30pro')
+
+    def test_f50_sources_have_no_charge_rpc_or_screen_export(self):
+        plugin=TOP/'openwrt/luci-app-mu300'
+        for relative in payload['BATTERY']:
+            self.assertFalse((plugin/'root'/relative).exists(),relative)
+            self.assertFalse((TOP/'openwrt/overlay'/relative).exists(),relative)
+            self.assertFalse((TOP/'rootfs/overlay'/relative).exists(),relative)
+            if relative.startswith('www/'):
+                self.assertFalse((plugin/'htdocs'/relative.removeprefix('www/')).exists(),relative)
+        acl=json.loads((plugin/'root/usr/share/rpcd/acl.d/luci-app-mu300.json').read_text())
+        for group in acl.values():
+            for mode in ('read','write'):
+                self.assertNotIn('mu300-charge',group.get(mode,{}).get('ubus',{}))
+                self.assertNotIn('u30pro.battery',group.get(mode,{}).get('ubus',{}))
+        self.assertNotIn('admin/modem/battery',json.loads((plugin/'root'/payload['MENU']).read_text()))
+        self.assertFalse((TOP/'devices/u30pro').exists())
 
     def test_pruning_refuses_a_symlink_to_another_root(self):
         with tempfile.TemporaryDirectory() as directory:

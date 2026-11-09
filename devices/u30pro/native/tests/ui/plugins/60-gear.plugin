@@ -1,5 +1,0 @@
-title=设置
-icon=gear
-type=action
-cmd=echo ok
-order=60

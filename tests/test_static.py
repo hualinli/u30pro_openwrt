@@ -1,6 +1,9 @@
 """Checks over every script without running it: syntax under each shell that runs it, executable bits, and rules
 that past bugs taught (see each test)."""
 import re
+import runpy
+import tempfile
+from pathlib import Path
 import shutil
 import subprocess
 import unittest
@@ -51,11 +54,17 @@ class Syntax(unittest.TestCase):
                     r = subprocess.run(s + ['-n', str(p)], capture_output=True, text=True)
                     self.assertEqual(r.returncode, 0, r.stderr)
 
-    def test_device_programs_are_executable(self):
-        for p in BIN.iterdir():
-            if p.is_file() and shebang(p):
-                with self.subTest(p=p.name):
-                    self.assertTrue(p.stat().st_mode & 0o111, 'not executable')
+    def test_packaged_device_programs_are_executable(self):
+        # The imported sources include mode 0644 scripts. The production
+        # assembler owns Linux executable modes, including Windows checkouts.
+        copy_tree=runpy.run_path(str(TOP/'tools/u30pro-package.py'))['copy_tree']
+        with tempfile.TemporaryDirectory() as directory:
+            target=Path(directory)/'bin'
+            copy_tree(BIN,target)
+            for source in BIN.iterdir():
+                if source.is_file() and shebang(source):
+                    with self.subTest(p=source.name):
+                        self.assertTrue((target/source.name).stat().st_mode & 0o111,'not executable in payload')
 
 
 class Rules(unittest.TestCase):

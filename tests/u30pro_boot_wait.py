@@ -14,7 +14,7 @@ class StorageDiscovery(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root/'mode').write_text(mode+'\n')
-            source = (TOP/'devices/u30pro/boot-wait.sh').read_text()
+            source = (TOP/'platforms/ums9632/boot-wait.sh').read_text()
             # Fixture nodes are ordinary files. The production -b checks stay
             # in the shipped script; this test never creates/opens block nodes.
             source = source.replace('/etc/mu300-desktop-root-mode', str(root/'mode'))
@@ -56,7 +56,7 @@ echo "$result $count $sleeps"
         self.assertEqual(self.run_wait(1, 'unknown')[0], 1)
 
     def test_usb_helper_does_not_change_http_configuration(self):
-        text = (TOP/'devices/u30pro/native/ui/native-control/overlay/usr/sbin/u30pro-usb').read_text()
+        text = (TOP/'platforms/ums9632/native/ui/native-control/overlay/usr/sbin/u30pro-usb').read_text()
         self.assertNotIn('uhttpd.', text)
 
     def test_explicit_usb_profile_runs_without_uci_in_initramfs(self):
@@ -67,7 +67,7 @@ echo "$result $count $sleeps"
             (root/'udc/dummy').mkdir(parents=True)
             (root/'run').mkdir()
             (root/'mounts').write_text('configfs '+str(config)+' configfs rw 0 0\n')
-            source = (TOP/'devices/u30pro/native/ui/native-control/overlay/usr/sbin/u30pro-usb').read_text()
+            source = (TOP/'platforms/ums9632/native/ui/native-control/overlay/usr/sbin/u30pro-usb').read_text()
             source = source.replace('/sys/kernel/config', str(config)).replace('/sys/class/udc', str(root/'udc'))
             source = source.replace('/proc/mounts', str(root/'mounts')).replace('/run/', str(root/'run')+'/')
             helpers = '''mkdir() {

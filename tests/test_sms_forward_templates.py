@@ -52,28 +52,3 @@ class ForwardTemplates(ShellTest):
                 decoded, charset = decode_header(header)[0]
                 self.assertEqual(decoded.decode(charset), subject)
                 self.assertEqual(text, body)
-
-    def test_power_states_and_device_labels_are_localized(self):
-        # Shell functions also override ash's built-in applet lookup.
-        telemetry = '\ncat() { printf "%s" F50; }\ncut() { printf "%s" 1234; }\nsed() { printf "%s" OpenWrt; }\n'
-        expected = {
-            'zh': ('充电状态', '当前电量', '电量提醒', '设备', '固件', '运行时间', '秒',
-                   ['充电中', '放电中', '未充电', '已充满']),
-            'en': ('Charging status', 'Battery level', 'Battery alert', 'Device', 'Firmware', 'Uptime', 'seconds',
-                   ['Charging', 'Discharging', 'Not charging', 'Full']),
-            'tr': ('Şarj durumu', 'Pil seviyesi', 'Pil uyarısı', 'Cihaz', 'Yazılım', 'Çalışma süresi', 'saniye',
-                   ['Şarj oluyor', 'Pil kullanılıyor', 'Şarj olmuyor', 'Dolu']),
-        }
-        for shell in self.each_shell():
-            for lang, words in expected.items():
-                charge, level, threshold, device, firmware, uptime, seconds, states = words
-                for status, translated in zip(['Charging', 'Discharging', 'Not charging', 'Full'], states):
-                    result = self.sh(shell, self.code + '\npower_message "$STATUS" 40 40 "$STATUS"',
-                                     template_language=lang, STATUS=status)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout, f'{threshold}: 40%\n{level}: 40%\n{charge}: {translated}')
-                result = self.sh(shell, self.code + telemetry + '\ntemplate_strings\ndevice_info',
-                                 template_language=lang, nickname='我的设备 / İstanbul')
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout, f'{device}: F50 (我的设备 / İstanbul)\n'
-                                 f'{firmware}: OpenWrt\n{uptime}: 1234 {seconds}')

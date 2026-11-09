@@ -15,15 +15,14 @@ import sys
 import runpy
 
 TOP = Path(__file__).resolve().parents[1]
-PROFILE = TOP / 'devices/u30pro'
+PROFILE = TOP / 'platforms/ums9632'
 NATIVE = PROFILE / 'native'
 PIN = 'df3b44fce648105aa785204571f8ad6317a95959'
-FRAGMENTS = ('native-wifi', 'native-display', 'native-thermal', 'native-router',
+FRAGMENTS = ('native-wifi', 'native-thermal', 'native-router',
              'native-idle', 'native-cpufreq', 'native-router2', 'native-kmods',
              'native-containers')
 REQUIRED = (
-    'CONFIG_UNISOC_AIC8800=m', 'CONFIG_UNISOC_NV3002C_PANEL=y',
-    'CONFIG_UNISOC_TLSC_TOUCH=y', 'CONFIG_U30PRO_SPRD_CPUFREQ_V2=m',
+    'CONFIG_UNISOC_AIC8800=m', 'CONFIG_U30PRO_SPRD_CPUFREQ_V2=m',
     'CONFIG_CPU_FREQ=y', 'CONFIG_U30PRO_SPRD_ASE=y',
     'CONFIG_U30PRO_SPRD_SCUFREQ=m', 'CONFIG_CPU_IDLE=y',
     'CONFIG_ARM_PSCI_CPUIDLE=y', 'CONFIG_TCP_CONG_BBR=y',
@@ -35,6 +34,8 @@ REQUIRED = (
     'CONFIG_NEW_LEDS=y', 'CONFIG_LEDS_CLASS=y', 'CONFIG_LEDS_GPIO=m',
     'CONFIG_F50PRO_LED_HANDOFF=m',
     'CONFIG_F50PRO_NFC_GPIO=m',
+    '# CONFIG_DRM is not set', '# CONFIG_FB is not set',
+    '# CONFIG_BACKLIGHT_CLASS_DEVICE is not set',
 )
 
 
@@ -70,6 +71,10 @@ def check_sources(profile=PROFILE):
             raise ValueError('Imported/adapted source differs from its reviewed manifest: ' + name)
     if set(adaptations) - set(manifest['files']):
         raise ValueError('Adaptation does not name an imported source')
+    retired = read_json(profile/'retired-sources.json') if (profile/'retired-sources.json').exists() else {'files':{}}
+    for name in retired['files']:
+        if (native/name).exists():
+            raise ValueError('Retired F50-incompatible source remains: '+name)
     profile_data = read_json(profile / 'profile.json')
     if (profile_data['software_base']['branch'] != 'minikano-openwrt-feats' or
             profile_data['hardware_reference']['commit'] != PIN or
@@ -165,7 +170,7 @@ def kernel_command(paths, jobs, configure_only=False):
 
 
 def dispatch_release(args, command, workspace, profiles, *, workspace_lock, task_type):
-    if not profiles or any(p not in ('u30pro-6.12','f50pro-6.12') for p in profiles):
+    if not profiles or any(p not in ('f50pro-6.12',) for p in profiles):
         raise ValueError('Select an explicitly supported UMS9632 product profile')
     if len(profiles)>1:
         if args.action=='run':
@@ -227,7 +232,7 @@ def main():
     workspace, paths = load_layout(args.config, args.workspace)
     sources = check_sources()
     if args.action == 'plan':
-        print(json.dumps({'profile': 'u30pro-6.12', 'sources': sources,
+        print(json.dumps({'profile': 'f50pro-6.12', 'sources': sources,
                          'workspace': workspace, 'inputs': paths,
                          'output': TOP / 'release',
                          'kernel_command': kernel_command(paths, args.jobs, args.configure_only),

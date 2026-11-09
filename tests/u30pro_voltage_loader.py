@@ -37,7 +37,7 @@ esac
         for slot in ('a', 'b'):
             self.write('sys/class/block/part_' + slot + '/uevent', 'PARTNAME=sml_' + slot + '\n')
             self.write('dev/part_' + slot, 'synthetic firmware')
-        source = (TOP / 'devices/u30pro/overlay/opt/mu300/bin/cpu-voltage-platform').read_text()
+        source = (TOP / 'devices/f50pro/overlay/opt/mu300/bin/cpu-voltage-platform').read_text()
         source = source.replace('/lib/modules/$(uname -r)', str(self.root / 'modules'))
         source = source.replace('/opt/mu300/bin/sml-voltage-check', str(self.root / 'checker'))
         source = source.replace('/usr/libexec/unisoc-modem/cpu-voltage', str(self.root / 'helper'))

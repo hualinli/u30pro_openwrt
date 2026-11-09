@@ -23,7 +23,7 @@ class F50ProCards(fixtures.PhysicalCardsFixture):
         self.stub('mu300-u30pro-sim',f'exec /bin/sh "{self.controller}" "$@"')
 
     def preinit(self,shell):
-        return self.script(shell,TOP/'devices/u30pro/overlay/usr/sbin/u30pro-sim-preinit',**self.extra)
+        return self.script(shell,TOP/'devices/f50pro/overlay/usr/sbin/u30pro-sim-preinit',**self.extra)
 
     def test_pre_cp_saved_pair_restores_gpio_without_at_or_uci_mutation(self):
         for shell in self.each_shell():
@@ -82,7 +82,7 @@ class F50ProCards(fixtures.PhysicalCardsFixture):
                 self.assertEqual((self.hw/'psim_select').read_bytes(),before)
 
     def test_native_cp_start_restores_sources_before_loading_firmware(self):
-        service=(TOP/'devices/u30pro/overlay/etc/init.d/mu300-vendor').read_text()
+        service=(TOP/'devices/f50pro/overlay/etc/init.d/mu300-vendor').read_text()
         self.assertLess(service.index('/usr/sbin/u30pro-sim-preinit'),service.index('procd_open_instance cp'))
         self.assertLess(service.index(': > /run/u30pro-cp-started'),service.index('procd_set_param command /usr/sbin/u30-modemd'))
 

@@ -10,7 +10,7 @@ TOP = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(os.name == 'posix', 'POSIX C compiler')
 class Startup(unittest.TestCase):
     def test_partial_auxiliary_boot_does_not_skip_baseband_loading(self):
-        source = TOP/'devices/u30pro/native/modem-native-re/src/main.c'
+        source = TOP/'platforms/ums9632/native/modem-native-re/src/main.c'
         harness = r'''
 #include <fcntl.h>
 #include <unistd.h>

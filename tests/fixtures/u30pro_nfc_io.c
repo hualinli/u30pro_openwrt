@@ -50,4 +50,4 @@ static FILE *test_fopen(const char *path, const char *mode)
 }
 #define fopen test_fopen
 #define ioctl test_ioctl
-#include "../../devices/u30pro/native/tools/u30pro_nfc.c"
+#include "../../platforms/ums9632/native/tools/u30pro_nfc.c"

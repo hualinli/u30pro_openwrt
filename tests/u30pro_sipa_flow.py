@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 TOP = Path(__file__).resolve().parents[1]
-BASE = TOP / 'devices/u30pro/native/kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3'
+BASE = TOP / 'platforms/ums9632/native/kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3'
 
 
 def function(text, name):

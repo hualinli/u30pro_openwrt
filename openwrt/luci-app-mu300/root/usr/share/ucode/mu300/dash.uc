@@ -61,43 +61,18 @@ function address(rows,dev,global6) {
     }
     return null;
 };
-function board() {
-    if(rd('/etc/mu300/platform')=='u30pro')return 'u30pro';
-    // Match mu300-device: live DT outranks a restored rootfs/runtime label.
-    if(exists('/proc/device-tree/charger_policy_service'))return 'u30air';
-    if(exists('/proc/device-tree/soc/soc:ap-ahb/i2c@2270000/aw9523b_led@5b') ||
-       exists('/proc/device-tree/soc/ap-ahb/i2c@2270000/aw9523b_led@5b'))return 'v50';
-    if(exists('/proc/device-tree'))return 'f50';
-    return rd('/run/mu300/device');
-};
 export function power() {
+    // USB state is useful on a device powered externally; there is no battery.
     const base='/sys/class/power_supply';
-    let model=board(), battery=null, usb=null;
-    let names=['battery','sc27xx-fgu',...(fs.lsdir(ROOT+base) || [])], seen={};
-    for(let name in names) {
-        if(seen[name])continue; seen[name]=true;
+    let usb=null;
+    for(let name in (fs.lsdir(ROOT+base) || [])) {
         let p=base+'/'+name, kind=rd(p+'/type');
-        if(model!='f50' && model!='v50' && rd('/etc/mu300/model')!='f50pro' && !battery &&
-           (name=='battery' || name=='sc27xx-fgu' || kind=='Battery') &&
-           rd(p+'/present')!='0') {
-            let raw=rd(p+'/capacity'), cap=match(raw,/^[0-9]+$/)?+raw:null;
-            if(cap!=null && cap>=0 && cap<=100)battery=p;
-        }
-        if(name in ['usb','ac','bq256xx-charger'] || match(kind,/^(USB|Mains)/)) {
+        if(match(kind,/^(USB|Mains)/)) {
             let on=num(rd(p+'/online'));
             if(on==1)usb=1; else if(on==0 && usb==null)usb=0;
         }
     }
-    let volts=battery?num(rd(battery+'/voltage_now')):null;
-    // U30 Pro's FGU accounts charge; its SGM41513 supplies the status, as in
-    // the native panel's collect_battery(). No current-based status guess.
-    let battery_status=battery?text(rd(battery+'/status')):null;
-    if(battery && model=='u30pro' && battery_status==null)
-        battery_status=text(rd(base+'/u30pro-charger-master/status'));
-    return {present:battery?1:0,capacity:battery?num(rd(battery+'/capacity')):null,
-        status:battery_status,
-        volt:volts!=null && volts>0?+sprintf('%.2f',volts/1000000.0):null,
-        ua:battery?num(rd(battery+'/current_now')):null,usb};
+    return {usb};
 };
 export function boot() {
     let state=rd('/etc/mu300/default-boot') || 'android';
@@ -205,7 +180,7 @@ function snapshot(slot,bus,settings) {
     }
     let temps={soc:null,cpu:null,modem:null,board:null,hottest:null};
     let labels={'soc-thmzone':'soc','apcpu0-thmzone':'cpu','nr0-thmzone':'modem','board-thmzone':'board'};
-    if(board()=='u30pro')labels={'soc-thmzone':'soc','core0-thmzone':'cpu','nr-thmzone':'modem','board-thmzone':'board'};
+    if(rd('/etc/mu300/platform')=='u30pro')labels={'soc-thmzone':'soc','core0-thmzone':'cpu','nr-thmzone':'modem','board-thmzone':'board'};
     for(let z in fs.glob(ROOT+'/sys/class/thermal/thermal_zone*') || []) {
         let t=num(trim(fs.readfile(z+'/temp') || '')), kind=trim(fs.readfile(z+'/type') || '');
         if(t==null)continue;

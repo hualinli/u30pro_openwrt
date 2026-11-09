@@ -13,77 +13,13 @@ import subprocess
 import tempfile
 
 TOP = Path(__file__).resolve().parents[1]
-DEST = TOP / 'devices/u30pro/native'
+DEST = TOP / 'platforms/ums9632/native'
 PREVIOUS_REVISION = '7bcb40ac769ebcdeae0fd550c7a637d3d6dae5fc'
 REVISION = 'df3b44fce648105aa785204571f8ad6317a95959'
 UPSTREAM = 'https://github.com/33333s/U30pro-openwrt.git'
-KERNEL_TOOLS = {
-    'apply_overlay.py', 'build_linux.py', 'build_stage0.py', 'wrap_image.py',
-    'vendor-origins.json', 'upstream-adaptations.json',
-}
-NATIVE_SOURCES = {'align_image.S', 'stage0_linux.c', 'u30pro_watchdog_keeper.c'}
-TOOLS = {
-    'firmware.py',
-    'build_static.py', 'build_native_panel.py', 'build_ui.py', 'ubus_sysroot.py',
-    'gen_ui_font.py', 'gen_t2s.py', 'u30pro_ui.c', 'u30pro_panel.c',
-    'u30pro_atc.c', 'u30pro_atcli.c', 'u30pro_atd.c', 'u30pro_celld.c',
-    'u30pro_nvsyncd.c', 'u30pro_refnotifyd.c', 'u30pro_nfc.c',
-}
-SERVICES = {
-    'u30pro-atd', 'u30pro-battlog', 'u30pro-cellular',
-    'u30pro-charger-policy', 'u30pro-native', 'u30pro-panel', 'u30pro-safety',
-}
-HELPERS = {
-    'u30pro-atc', 'u30pro-battlog', 'u30pro-cellular-start', 'u30pro-charger',
-    'u30pro-cpu-apply', 'u30pro-cpuidle-limit', 'u30pro-modem-early',
-    'u30pro-native-watchdog-start', 'u30pro-safety', 'u30pro-ui-feed',
-    'u30pro-usb', 'u30pro-wifi-sdio', 'u30pro-wlan-tune', 'u30pro-zram',
-}
-LIBRARIES = {
-    'battery-log.uc', 'cpu-apply.uc', 'cpu-rpc.uc', 'cpu.uc', 'dial.uc',
-    'modem.uc', 'native-modemlog.uc', 'safety.uc', 'sms.uc', 'ui-feed.uc',
-    'wireless-defaults.uc', 'wireless.uc', 'wallpaper.uc',
-}
-TESTS = {
-    'test_atd.py', 'test_cellular_native.py', 'test_nvsyncd_writeback.py',
-    'test_charger.py', 'test_cpu.uc', 'test_safety.uc', 'test_battery_log.uc',
-}
-
-
 def selected(name):
-    p = PurePosixPath(name)
-    if name in {
-        'feed/packages/u30pro-feed/files/etc/apk/keys/u30pro-feed.pem',
-        'feed/packages/u30pro-feed-immortalwrt/files/etc/apk/keys/immortalwrt-25.12.pem',
-        'feed/packages/u30pro-feed-immortalwrt/files/etc/apk/repositories.d/immortalwrt.list',
-        'ui/native-control/overlay/usr/libexec/rpcd/u30pro-wallpaper',
-        'ui/native-control/overlay/usr/share/rpcd/acl.d/u30pro-wallpaper.json',
-        'ui/native-control/overlay/www/luci-static/resources/view/system/u30pro-wallpaper.js',
-        'ui/native-control/overlay/www/luci-static/resources/u30pro/kit.js',
-        'ui/native-control/overlay/www/luci-static/resources/u30pro/kit.css',
-    }:return True
-    if name.startswith('modem-native-re/src/') and p.suffix in ('.c', '.h'):
-        return True
-    if name == 'LICENSE':
-        return True
-    if name.startswith('kernel/ums9632/'):
-        tail = name.removeprefix('kernel/ums9632/')
-        return (tail.startswith(('overlay/', 'patches/')) or
-                '/' not in tail and (tail.endswith('.config') or tail in KERNEL_TOOLS) or
-                tail.startswith('native/') and p.name in NATIVE_SOURCES)
-    if name.startswith('tools/'):
-        return name.startswith('tools/ui/') or name.removeprefix('tools/') in TOOLS
-    if name.startswith('tests/'):
-        return name.removeprefix('tests/') in TESTS or name.startswith('tests/ui/')
-    prefix = 'ui/native-control/overlay/'
-    if name.startswith(prefix):
-        tail = name.removeprefix(prefix)
-        return (tail in {'etc/config/u30pro_modem', 'etc/config/u30pro_native_control',
-                         'etc/modules.d/60-aic8800', 'lib/netifd/proto/u30cell.sh'} or
-                tail.startswith('etc/init.d/') and p.name in SERVICES or
-                tail.startswith('usr/sbin/') and p.name in HELPERS or
-                tail.startswith('usr/share/u30pro/') and p.name in LIBRARIES)
-    return False
+    manifest = json.loads((DEST.parent/'reference.json').read_text())
+    return name in manifest['files']
 
 
 def git(source, *args):

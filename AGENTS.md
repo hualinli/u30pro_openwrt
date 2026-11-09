@@ -1,13 +1,12 @@
 # Independent U30 Pro port
 
-- This repository also carries the F50 Pro / MU3356 product profile. Read
-  docs/F50PRO-PORTING.zh-CN.md and devices/f50pro/profile.json. U30 Pro and
-  F50 Pro share the UMS9632 platform transport/kernel and native boot-container
-  adapter, not their SIM topology, battery, screen or product identity.
-  `/etc/mu300/platform=u30pro` names that existing native platform ABI;
-  `/etc/mu300/model` selects the product. Never map a MU3356 board ID through
-  MU5358's table. Shared caches are intentional only for identical platform
-  source/config receipts; product selection stays explicit and sequential.
+- This branch is F50 Pro / MU3356 only. Read docs/F50PRO-SLIM.zh-CN.md,
+  docs/F50PRO-PORTING.zh-CN.md and devices/f50pro/profile.json. The only
+  build profile is f50pro-6.12. Reusable UMS9632 sources and provenance live
+  under platforms/ums9632; product services live under devices/f50pro/overlay.
+  u30pro remains an existing platform/installer/cache ABI, not a product choice.
+  Do not restore retired screen, battery UI or MU5358 card mapping sources.
+  Preserve USB/Type-C/power/thermal dependencies and native transport ownership.
 
 - This repository is https://github.com/kanoqwq/u30pro_openwrt, maintained on
   main at D:/Git/u30pro_openwrt. Its starting branch was
@@ -16,7 +15,7 @@
 - Read docs/U30PRO-PORT.zh-CN.md. U30 Pro uses UMS9632, Linux 6.12.94,
   AIC8800 SDIO and its own native panel. Never assemble MU300 hardware images
   as a U30 Pro release or run the inherited MU300 platform services blindly.
-- devices/u30pro/native source provenance is in devices/u30pro/reference.json;
+- platforms/ums9632/native source provenance is in platforms/ums9632/reference.json;
   local adaptations must carry their original and current hashes and rationale.
 - Existing U30Pro, MU300 and E5 repositories and the user's clean reference
   checkout are read-only for this task. Do not change or push them.

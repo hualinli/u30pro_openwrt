@@ -92,16 +92,8 @@ expect_error '{"webhook_method":"DELETE"}'
 expect_error '{"webhook_body":"{broken}"}'
 expect_error '{"webhook_url":"https://{text}.example.com/hook"}'
 expect_error '{"profile":"../../etc"}'
-# A future battery device uses the shared profile even in independent mode.
-BATTERY=$MU300_FORWARD_BATTERY
-mkdir -p "$BATTERY"
-printf '1\n' > "$BATTERY/present"; printf '50\n' > "$BATTERY/capacity"; printf 'Discharging\n' > "$BATTERY/status"
-check_set '{"profile":"shared","mode":"per_sim","enabled":1,"method":"webhook","webhook_url":"https://power.example.com/hook","power_forward_enabled":1}'
-select_profile shared; load_config; load_state; read_result; process_power
-[ "$(wc -l < "$base/deliveries")" = 3 ]
-printf 'Charging\n' > "$BATTERY/status"
-process_power
-grep -q 'https://power.example.com/hook' "$base/deliveries"
+# A no-battery F50 must reject power notifications even with synthetic sysfs.
+expect_error '{"profile":"shared","power_forward_enabled":1}'
 # status/history never expose templates, headers, destinations or message text.
 status_only sim1 > "$base/status"
 ! grep -qE 'SECRET|quoted|example.com|TEST_ONLY' "$base/status"

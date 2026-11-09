@@ -23,7 +23,7 @@ class ForwardHistory(ShellTest):
             text[text.index('load_state() {'):text.index('save_config() {')],
             text[text.index('write_result() {'):text.index('read_result() {')],
             text[text.index('message_file() {'):text.index('template_strings() {')],
-            text[text.index('scts_epoch() {'):text.index('process_power() {')],
+            text[text.index('scts_epoch() {'):text.index('test_send() {')],
             'deliver() { printf "%s\\n" "$3" >> "$DELIVERIES"; DELIVER_RESULT=sent; }',
         ])
         self.barrier = epoch('2026-10-07T12:00:00+08:00')

@@ -136,19 +136,6 @@ class NativeSnapshot(unittest.TestCase):
         value=s.run()['temps']
         self.assertEqual((value['cpu'],value['modem'],value['board']),(35,34,31))
 
-    def test_u30pro_fgu_and_charger_have_distinct_roles(self):
-        s=self.snap;s.write('etc/mu300/platform','u30pro\n')
-        s.write('sys/class/power_supply/u30pro-battery/type','Battery')
-        s.write('sys/class/power_supply/u30pro-battery/capacity','76')
-        s.write('sys/class/power_supply/u30pro-battery/current_now','321000')
-        s.write('sys/class/power_supply/u30pro-charger-master/type','USB')
-        s.write('sys/class/power_supply/u30pro-charger-master/status','Charging')
-        s.write('sys/class/power_supply/u30pro-charger-master/online','1')
-        value=s.run('power')
-        self.assertEqual((value['capacity'],value['status'],value['ua'],value['usb']),(76,'Charging',321000,1))
-        s.write('etc/mu300/platform','mu300\n')
-        self.assertIsNone(s.run('power')['status'],'native charger selection must stay model-specific')
-
     def test_f50pro_ignores_stock_dummy_battery_but_keeps_usb_power(self):
         s=self.snap;s.write('etc/mu300/platform','u30pro\n')
         s.write('etc/mu300/model','f50pro\n')
@@ -158,8 +145,8 @@ class NativeSnapshot(unittest.TestCase):
                            'u30pro-charger-master/online':'1'}.items():
             s.write('sys/class/power_supply/'+path,value)
         value=s.run('power')
-        self.assertEqual(value['present'],0)
-        self.assertIsNone(value['capacity'])
+        self.assertNotIn('present',value)
+        self.assertNotIn('capacity',value)
         self.assertEqual(value['usb'],1)
 
     def test_status_recognizes_active_owner_arguments_after_nul(self):
@@ -214,14 +201,6 @@ class NativeSnapshot(unittest.TestCase):
         s.setup_config(" option sms_command '/usr/libexec/my-platform/sms'\n")
         self.assertEqual(s.run('sms_head','0'),{'adapter':True})
 
-    def test_live_device_tree_outweighs_stale_battery_board_label(self):
-        s=self.snap;s.write('sys/class/power_supply/sc27xx-fgu/capacity','63')
-        self.assertEqual(s.run('power')['present'],1)
-        (self.root/'proc/device-tree').mkdir()
-        self.assertEqual(s.run('power')['present'],0,'F50 DT must exclude a synthetic FGU despite a stale U30 label')
-        (self.root/'proc/device-tree/charger_policy_service').mkdir()
-        s.write('run/mu300/device','f50')
-        self.assertEqual(s.run('power')['present'],1,'actual U30 DT must retain its real battery')
 
     def test_dynamic_boot_slot_and_readback_artifacts(self):
         s=self.snap;s.write('etc/mu300/default-boot','linux\n');s.write('run/mu300/linux-slot','a\n')

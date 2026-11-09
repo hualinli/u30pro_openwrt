@@ -25,7 +25,7 @@ class RetainedRoot(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.work = Path(self.tmp.name)
+        self.work = Path(self.tmp.name).resolve()
         self.stage = self.work/'package-work/u30pro-release'
         self.root = self.stage/'root'
         (self.root/'etc/mu300').mkdir(parents=True)
