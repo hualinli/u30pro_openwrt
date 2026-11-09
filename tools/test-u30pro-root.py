@@ -55,6 +55,22 @@ def kernel_checks():
 def modem_checks(include_dashboard=True):
     if os.environ.get('U30PRO_BUILD_LOCKED')!='1':raise ValueError('Use build-release.py run')
     assert (ROOT/'etc/mu300/model').read_text().strip()==MODEL['id']
+    vif_patch='wifi-scripts-f50pro-vif.patch'
+    package=runpy.run_path(str(TOP/'tools/u30pro-package.py'))
+    patches=json.loads((ROOT.parent/'shared-patches.json').read_text())
+    common=ROOT/'usr/share/hostap/common.uc'
+    assert patches[vif_patch]=={'patch':package['digest'](TOP/'openwrt/patches'/vif_patch),
+                               'result':package['digest'](common)}, 'Stale F50 Pro VIF patch'
+    fixture=ROOT/'tmp/f50pro-wifi-vif.uc'
+    try:
+        source=common.read_text()
+        start=source.index('function find_reusable_wdev(')
+        end=source.index('\nfunction wdev_set_radio_mask(',start)
+        fixture.write_text((TOP/'tests/f50pro_wifi_vif.uc').read_text().replace(
+            '// INSERT_PREPARED_FUNCTION',source[start:end]))
+        print(run('chroot /target /usr/bin/ucode /tmp/f50pro-wifi-vif.uc'),end='')
+    finally:
+        fixture.unlink(missing_ok=True)
     iwinfo=runpy.run_path(str(TOP/'tools/u30pro-iwinfo.py'))
     iwinfo['verified_packages']()
     receipt=json.loads((ROOT/'usr/share/mu300/iwinfo-aic-build.json').read_text())

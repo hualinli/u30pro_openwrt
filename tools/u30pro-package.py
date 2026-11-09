@@ -488,7 +488,8 @@ def finish():
     runpy.run_path(str(TOP/'tools/stage-flow-offload.py'))['stage'](ROOT)
     if applied.pop('fw4-sipa-offload.patch', None) is not None:
         patched.write_text(json.dumps(applied,indent=2)+'\n')
-    for name, relative in (('wifi-scripts-no-dfs.patch','usr/share/ucode/wifi/hostapd.uc'),):
+    for name, relative in (('wifi-scripts-no-dfs.patch','usr/share/ucode/wifi/hostapd.uc'),
+                           ('wifi-scripts-f50pro-vif.patch','usr/share/hostap/common.uc')):
         source=TOP/'openwrt/patches'/name; file=ROOT/relative
         before=applied.get(name)
         if before:

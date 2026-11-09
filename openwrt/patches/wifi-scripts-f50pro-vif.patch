@@ -1,0 +1,28 @@
+--- a/usr/share/hostap/common.uc
++++ b/usr/share/hostap/common.uc
+@@ -59,8 +59,14 @@
+ 	return __phy_is_fullmac(phyidx);
+ }
+ 
+-function find_reusable_wdev(phyidx)
+-{
++function find_reusable_wdev(phyidx, phy)
++{
++	// F50 Pro AIC can create independent VIFs. A starting AP can still be
++	// DOWN; renaming that interface for a STA takes it away from hostapd.
++	if (trim(readfile("/etc/mu300/model") ?? "") == "f50pro" &&
++	    basename(readlink(`/sys/class/ieee80211/${phy}/device/driver`) ?? "") == "aicwf_sdio")
++		return null;
++
+ 	if (!__phy_is_fullmac(phyidx))
+ 		return null;
+ 
+@@ -108,7 +114,7 @@
+ 
+ 	nl80211.error();
+ 
+-	let reuse_ifname = find_reusable_wdev(phyidx);
++	let reuse_ifname = find_reusable_wdev(phyidx, phy);
+ 	if (reuse_ifname &&
+ 	    (reuse_ifname == name ||
+ 	     rtnl.request(rtnl.const.RTM_SETLINK, 0, { dev: reuse_ifname, ifname: name}) != false)) {
