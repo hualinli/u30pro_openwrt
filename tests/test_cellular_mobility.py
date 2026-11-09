@@ -94,6 +94,14 @@ printf 'rc=%s ip=%s/%s dns=%s,%s\n' "$rc" "$ip4" "$prefix4" "$dns1" "$dns2"
             self.assertIn('proto v6route :: 0 fe80::1 4096 100', calls)
             self.assertNotIn('CGACT=0', calls)
 
+    def test_address_update_preserves_configured_route_priority(self):
+        for shell in self.each_shell():
+            for metric in ('0', '100'):
+                _, calls = self.refresh(shell, extra=f'route_metric={metric}\n')
+                routes = [line for line in calls.splitlines() if line.startswith('ip -4 route replace default')]
+                self.assertEqual(routes, [f'ip -4 route replace default dev sipa_eth0 metric {metric}'])
+                self.assertNotIn('CGACT=0', calls)
+
     def test_empty_or_failed_at_keeps_old_snapshot(self):
         for shell in self.each_shell():
             for env in ({'AT_FAIL': '1'}, {'CGACT_REPLY': 'OK'}, {'CGACT_REPLY': '+CGACT:11,1'}):
@@ -200,18 +208,39 @@ printf '%s\\n' '{"mu300.modem.urc":{"channel":"stty_nr0","line":"+CGEV: NW PDN D
         (self.tmp / 'sim-env').write_text('mu300_sim_env() { MU300_SIM_SLOT=0; MU300_SIM_DEVICE=mob_sipa; }\n')
         self.stub('mobile-data', "printf '%s\\n' 'IP=10.0.0.2' 'IFACE=mob_sipa' 'PREFIX=8' 'DNS1=1.1.1.1' 'DNS2=8.8.8.8'")
         for shell in self.each_shell():
-            for family in ('IP', 'IPV4V6'):
+            for family, priority in (('IP',''), ('IPV4V6',''), ('IP','100'), ('IPV4V6','100')):
                 self.calls.unlink(missing_ok=True)
                 code = self.proto + setup + '''
 json_get_vars() { apn=internet; pdptype=$TEST_PDP_TYPE; peerdns=1; }
+config_load() { [ "$1" = network ]; }
+config_get() { metric=${TEST_METRIC:-0}; }
 proto_run_command() { echo "run $*" >>"$STUBLOG/calls"; }
 proto_mu300cell_setup wan
 '''
-                r = self.sh(shell, code, TEST_PDP_TYPE=family)
+                r = self.sh(shell, code, TEST_PDP_TYPE=family, TEST_METRIC=priority)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 commands = [line for line in self.calls.read_text().splitlines() if line.startswith('run ')]
                 self.assertEqual(len(commands), 1)
                 self.assertIn('mu300cell-v6.sh wan mob_sipa 10.0.0.2 8 1.1.1.1 8.8.8.8 1  0', commands[0])
+                self.assertTrue(commands[0].endswith(' '+(priority or '0')), commands[0])
+                self.assertIn('ip -4 route replace default dev mob_sipa metric '+(priority or '0'), self.calls.read_text())
+                self.assertEqual((self.tmp/'mu300cell-wan.sim').read_text(), '0\nmob_sipa\n'+(priority or '0')+'\n')
+
+    def test_teardown_removes_metric_owned_by_previous_setup(self):
+        proto = (MONITOR.parent/'mu300cell.sh').read_text()
+        teardown = proto[proto.index('proto_mu300cell_teardown() {'):proto.index('\n[ -n "$INCLUDE_ONLY" ] || add_protocol')]
+        teardown = teardown.replace('/run/',str(self.tmp)+'/')
+        teardown = teardown.replace('/opt/mu300/bin/mu300-sim-env',str(self.tmp/'sim-env'))
+        teardown = teardown.replace('/opt/mu300/bin/mobile-data',str(self.stubs/'mobile-data'))
+        (self.tmp/'sim-env').write_text('mu300_sim_env() { MU300_SIM_SLOT=0; MU300_SIM_DEVICE=sipa_eth0; }\n')
+        self.stub('mobile-data', ':')
+        for shell in self.each_shell():
+            for stored, expected in (('0\nsipa_eth0\n100\n','100'), ('0\nsipa_eth0\n','0')):
+                (self.tmp/'mu300cell-wan.sim').write_text(stored)
+                self.calls.unlink(missing_ok=True)
+                result=self.sh(shell,self.proto+teardown+'\nproto_kill_command() { :; }\nmetric=200; proto_mu300cell_teardown wan\n')
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertIn('ip -4 route del default dev sipa_eth0 metric '+expected,self.calls.read_text())
 
 
 class PendingEvent(ShellTest):

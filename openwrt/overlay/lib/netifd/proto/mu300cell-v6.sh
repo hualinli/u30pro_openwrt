@@ -34,6 +34,7 @@ prefix4=$4
 dns1=$5
 dns2=$6
 peerdns=$7
+route_metric=${11:-0}
 urclog=${MU300_URC_LOG:-${10:-${MU300_SIM_URC:-/run/mu300-at/urc/stty_nr0.log}}}
 sim_slot=${9:-${MU300_SIM_SLOT:-0}}
 case "$sim_slot" in 0|1) ;; *) exit 1 ;; esac
@@ -227,7 +228,7 @@ refresh_bearer() {
 		# packets during the carrier's own transition.
 		if ! { ip -4 addr add "$ip4/$prefix4" dev "$ifname" 2>/dev/null ||
 			ip -4 addr replace "$ip4/$prefix4" dev "$ifname"; } ||
-			! ip -4 route replace default dev "$ifname" || ! report; then
+			! ip -4 route replace default dev "$ifname" metric "${route_metric:-0}" || ! report; then
 			ip4=$old_ip4; prefix4=$old_prefix4
 			dns1=$old_dns1; dns2=$old_dns2
 			logger -t "$logtag" "$reason: update failed; keeping previous snapshot for retry"

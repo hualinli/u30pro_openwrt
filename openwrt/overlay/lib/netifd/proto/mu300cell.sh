@@ -34,15 +34,18 @@ proto_mu300cell_init_config() {
 
 proto_mu300cell_setup() {
 	local config="$1"
-	local apn pdptype peerdns out ifname ip prefix dns1 dns2 iid zone slot rc auth username password roaming attach
+	local apn pdptype peerdns out ifname ip prefix dns1 dns2 iid zone slot rc auth username password roaming attach metric
 	rm -f "/run/mu300cell-$config.registration-wait"
 	json_get_vars apn pdptype peerdns auth username password roaming attach
+	# netifd consumes the common metric option; protocol JSON omits it.
+	config_load network || return 1
+	config_get metric "$config" metric 0
 	. /opt/mu300/bin/mu300-sim-env
 	mu300_sim_env || { proto_notify_error "$config" INVALID_SIM; return 1; }
 	slot=$MU300_SIM_SLOT
 	# Teardown must address the old bearer even if a switch has already saved
 	# the next SIM. Keep this runtime ownership separate from persistent intent.
-	printf '%s\n%s\n' "$slot" "$MU300_SIM_DEVICE" > "/run/mu300cell-$config.sim"
+	printf '%s\n%s\n%s\n' "$slot" "$MU300_SIM_DEVICE" "$metric" > "/run/mu300cell-$config.sim"
 
 	printf '{"phase":"connecting"}\n' > "/run/unisoc-apn-dial-$slot.json"
 	out=$(MU300_NETIFD=1 MU300_PDP_TYPE="${pdptype:-IP}" MU300_AUTH="${auth:-none}" MU300_USERNAME="$username" MU300_PASSWORD="$password" MU300_ROAMING_PDP_TYPE="${roaming:-${pdptype:-IP}}" MU300_INITIAL_ATTACH="${attach:-0}" /opt/mu300/bin/mobile-data up "$apn" 2>/tmp/mu300cell.err)
@@ -129,7 +132,8 @@ proto_mu300cell_setup() {
 	for a in $(ip -4 -o addr show dev "$ifname" scope global | awk '{print $4}'); do
 		[ "$a" = "$ip/${prefix:-32}" ] || ip -4 addr del "$a" dev "$ifname" 2>/dev/null
 	done
-	ip -4 route replace default dev "$ifname"
+	# Addresses/routes are external: apply the same metric netifd displays.
+	ip -4 route replace default dev "$ifname" metric "$metric"
 
 	proto_init_update "$ifname" 1 1
 	proto_add_ipv4_address "$ip" "${prefix:-32}"
@@ -146,7 +150,7 @@ proto_mu300cell_setup() {
 	# same event owner for both PDP families; IPv6 monitoring blocks while idle.
 	proto_run_command "$config" \
 		/lib/netifd/proto/mu300cell-v6.sh "$config" "$ifname" "$ip" \
-		"${prefix:-32}" "$dns1" "$dns2" "${peerdns:-1}" "" "$slot" "$MU300_SIM_URC"
+		"${prefix:-32}" "$dns1" "$dns2" "${peerdns:-1}" "" "$slot" "$MU300_SIM_URC" "$metric"
 	[ "${pdptype:-IP}" = IP ] && [ -w "/proc/sys/net/ipv6/conf/$ifname/disable_ipv6" ] &&
 		echo 1 > "/proc/sys/net/ipv6/conf/$ifname/disable_ipv6"
 	logger -t mu300cell "connected: $ip/${prefix:-32} on $ifname"
@@ -160,10 +164,11 @@ proto_mu300cell_renew() {
 }
 
 proto_mu300cell_teardown() {
-	local config="$1" slot ifname
+	local config="$1" slot ifname metric
 	proto_kill_command "$config"
 	slot=$(sed -n '1p' "/run/mu300cell-$config.sim" 2>/dev/null)
 	ifname=$(sed -n '2p' "/run/mu300cell-$config.sim" 2>/dev/null)
+	metric=$(sed -n '3p' "/run/mu300cell-$config.sim" 2>/dev/null)
 	. /opt/mu300/bin/mu300-sim-env
 	mu300_sim_env "$slot" || return 1
 	[ -n "$ifname" ] || ifname=$MU300_SIM_DEVICE
@@ -174,7 +179,7 @@ proto_mu300cell_teardown() {
 	# INFINITE lifetimes, so an unflushed SLAAC address (and the default route
 	# an earlier report installed) would survive every redial and stack up.
 	ip -4 addr flush dev "$ifname" scope global 2>/dev/null
-	ip -4 route del default dev "$ifname" 2>/dev/null
+	ip -4 route del default dev "$ifname" metric "${metric:-0}" 2>/dev/null
 	ip -6 addr flush dev "$ifname" scope global 2>/dev/null
 	ip -6 route flush dev "$ifname" 2>/dev/null
 	rm -f "/run/mu300cell-$config.sim"

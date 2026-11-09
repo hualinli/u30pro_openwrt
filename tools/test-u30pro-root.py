@@ -79,6 +79,7 @@ def modem_checks(include_dashboard=True):
     assert not (ROOT/'usr/sbin/f50pro-sim-preinit').exists(), 'Retired duplicate pre-CP helper remains'
     run('chroot /target /bin/sh -n /usr/sbin/u30pro-sim-preinit')
     for target,source in {
+        'lib/netifd/proto/mu300cell.sh':'openwrt/overlay/lib/netifd/proto/mu300cell.sh',
         'opt/mu300/bin/mu300-modemd':'rootfs/overlay/opt/mu300/bin/mu300-modemd',
         'opt/mu300/lib/data-events.sh':'rootfs/overlay/opt/mu300/lib/data-events.sh',
         'opt/mu300/lib/sms-events.sh':'rootfs/overlay/opt/mu300/lib/sms-events.sh',
