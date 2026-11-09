@@ -69,8 +69,9 @@ IPv6 策略独立管理，不能把“Client 已取得地址”当作手机流�
 Wi-Fi 仍连接但不能上网时，用户自行断开 Client。手动断开后其路由撤销，
 新 IPv4 连接使用蜂窝；重新连接后新连接再优先 Wi-Fi。已有 TCP 会话不保证迁移。
 
-IPv6 按用户选择保留现有蜂窝路径，Wi-Fi 连接时也可能消耗蜂窝 IPv6 流量。
-没有增加 Wi-Fi IPv6 接管或自动探测；DNS 继续使用 netifd/dnsmasq 的原生管理。
+初版 IPv6 保留蜂窝路径；下述验收记录对应这一阶段。后续已加入
+[原生 IPv6 上游选择](F50PRO-IPV6-UPLINK.zh-CN.md)：Wi-Fi 获得可用默认路由时
+优先使用，否则使用蜂窝。DNS 继续使用 netifd/dnsmasq 的原生管理。
 
 蜂窝地址采用 external 所有权，故 `mu300cell.sh` 的内核默认路由必须显式使用
 公共 UCI `metric`，并将其传给同一所有者的 `mu300cell-v6.sh`，供 IPv4 地址

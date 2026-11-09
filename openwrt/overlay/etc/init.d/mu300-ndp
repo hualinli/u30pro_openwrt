@@ -4,8 +4,16 @@ START=99
 USE_PROCD=1
 
 start_service() {
+	# Server/NAT66 mode owns its LAN prefix and needs no bearer-prefix relay.
+	local mode
+	mode=$(uci -q get dhcp.lan.ra) || return 1
+	case "$mode" in relay|hybrid) ;; *) return 0 ;; esac
 	procd_open_instance
 	procd_set_param command /bin/sh /opt/mu300/bin/ndp-learn
 	procd_set_param respawn 3600 10 0
 	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger dhcp
 }

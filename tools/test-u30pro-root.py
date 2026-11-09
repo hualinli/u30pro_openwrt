@@ -8,6 +8,7 @@ import subprocess
 import sys
 import shutil
 import runpy
+import shlex
 
 TOP=Path(__file__).resolve().parents[1]
 _, WORK, LAYOUT=runpy.run_path(str(TOP/'tools/build-settings.py'))['settings']()
@@ -55,6 +56,33 @@ def kernel_checks():
 def modem_checks(include_dashboard=True):
     if os.environ.get('U30PRO_BUILD_LOCKED')!='1':raise ValueError('Use build-release.py run')
     assert (ROOT/'etc/mu300/model').read_text().strip()==MODEL['id']
+    if MODEL['id']=='f50pro':
+        commands=runpy.run_path(str(TOP/'tools/f50pro-ipv6-config.py'))['COMMANDS']
+        assert commands in (ROOT/'etc/uci-defaults/99-u30pro').read_text(), 'Stale IPv6 first-boot defaults'
+        fixture=ROOT/'tmp/f50-ipv6-config-test'
+        fixture.mkdir()
+        try:
+            for name in ('network','dhcp','firewall'):
+                shutil.copyfile(ROOT/'etc/config'/name,fixture/name)
+            shell='UCI_CONFIG_DIR=/tmp/f50-ipv6-config-test; export UCI_CONFIG_DIR; uci() { /sbin/uci -c "$UCI_CONFIG_DIR" "$@"; };\n'
+            shell+=commands+'\n'+commands+'\n'
+            shell+='''
+test "$(uci get network.wwan6.proto)" = dhcpv6
+test "$(uci get network.wwan6.device)" = @wwan
+test "$(uci get network.wwan6.sourcefilter)" = 0
+test "$(uci get network.wwan6.fakeroutes)" = 0
+test "$(uci get network.wwan6.metric)" = 40
+test "$(uci get network.lan.ip6assign)" = 64
+test "$(uci get dhcp.lan.ra)" = server
+test "$(uci get dhcp.lan.ra_flags)" = other-config
+test "$(uci get dhcp.wan.master)" = 0
+test "$(uci get firewall.$f50_ipv6_zone.masq6)" = 1
+test "$(uci get firewall.$f50_ipv6_zone.network | tr ' ' '\\n' | grep -cx wwan6)" = 1
+echo 'PASS native IPv6 UCI defaults, idempotence and NAT66 zone'
+'''
+            print(run('chroot /target /bin/sh -ec '+shlex.quote(shell)),end='')
+        finally:
+            shutil.rmtree(fixture)
     vif_patch='wifi-scripts-f50pro-vif.patch'
     package=runpy.run_path(str(TOP/'tools/u30pro-package.py'))
     patches=json.loads((ROOT.parent/'shared-patches.json').read_text())
@@ -79,6 +107,7 @@ def modem_checks(include_dashboard=True):
     assert not (ROOT/'usr/sbin/f50pro-sim-preinit').exists(), 'Retired duplicate pre-CP helper remains'
     run('chroot /target /bin/sh -n /usr/sbin/u30pro-sim-preinit')
     for target,source in {
+        'etc/init.d/mu300-ndp':'openwrt/overlay/etc/init.d/mu300-ndp',
         'lib/netifd/proto/mu300cell.sh':'openwrt/overlay/lib/netifd/proto/mu300cell.sh',
         'opt/mu300/bin/mu300-modemd':'rootfs/overlay/opt/mu300/bin/mu300-modemd',
         'opt/mu300/lib/data-events.sh':'rootfs/overlay/opt/mu300/lib/data-events.sh',
@@ -101,6 +130,7 @@ def modem_checks(include_dashboard=True):
                'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/apn.uc',
                'openwrt/luci-app-mu300/root/usr/share/rpcd/acl.d/luci-app-mu300.json']
         names += ['tests/test_cellular_mobility.py','tests/test_data_events.py',
+                  'tests/test_ndp_service_mode.py','openwrt/overlay/etc/init.d/mu300-ndp',
                   'tests/test_sms_events.py','tests/test_registration_scope.py',
                   'rootfs/overlay/opt/mu300/bin/mobile-data',
                   'rootfs/overlay/opt/mu300/bin/mu300-smsd',
@@ -125,7 +155,7 @@ def modem_checks(include_dashboard=True):
                   'test_modemd.ModemdUbus.test_full_round_publishes_serving_and_neighbors_while_identity_is_pending '
                   'test_modemd.ModemdUbus.test_unanswered_core_publishes_error_without_identity_or_number_reads '
                   'test_modemd.ModemdUbus.test_at_status_and_events '
-                  'test_cellular_mobility test_data_events test_sms_events test_registration_scope"',platform_fixture),end='')
+                  'test_cellular_mobility test_data_events test_sms_events test_registration_scope test_ndp_service_mode"',platform_fixture),end='')
         print(run('chroot /target /bin/sh -ec "mkdir -p /var/run/ubus; cd /tmp/u30pro-snapshot-test/tests; '
                   'MU300_TEST_SHELLS=sh MU300_TEST_UBUSD=/sbin/ubusd MU300_TEST_UBUS=/bin/ubus python3 -m unittest -v '
                   'test_modemd.ModemdUbus.test_pro_shared_pool_publishes_the_requested_card '

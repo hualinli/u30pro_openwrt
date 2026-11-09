@@ -438,7 +438,8 @@ def finish():
     if MODEL['id']=='f50pro':
         # Standard route priority only; no reachability monitor or Wi-Fi scanner.
         defaults.write_text(defaults.read_text().replace('exit 0\n',
-            "uci set network.wan.metric='100'\nuci commit network\nexit 0\n"))
+            "uci set network.wan.metric='100'\nuci commit network\n"+
+            runpy.run_path(str(TOP/'tools/f50pro-ipv6-config.py'))['COMMANDS']+'\nexit 0\n'))
     target("zone=$(uci -c /target/etc/config show firewall | sed -n \"s/^firewall\\.\\([^.=]*\\)\\.name='wan'$/\\1/p\"); "
            "[ -n \"$zone\" ]; uci -c /target/etc/config -q del_list firewall.$zone.network=wwan || true; "
            "uci -c /target/etc/config add_list firewall.$zone.network=wwan; uci -c /target/etc/config commit firewall")
