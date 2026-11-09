@@ -15,11 +15,19 @@ TOP = Path(__file__).resolve().parents[1]
 SOURCE = TOP/'devices/f50pro/system'
 RUNTIME = {'f50pro-system.py':'usr/libexec/f50pro-system.py',
            'command':'usr/sbin/f50pro-system','service':'etc/init.d/f50pro-system',
-           'firstboot':'sbin/firstboot'}
+           'firstboot':'sbin/firstboot','sysupgrade':'sbin/sysupgrade'}
 
 
 def install_runtime(root):
     root = Path(root)
+    path=root/'sbin/sysupgrade';saved=root/'usr/libexec/f50pro-legacy-sysupgrade'
+    if path.exists() and not saved.exists():
+        if path.read_bytes()==(SOURCE/'sysupgrade').read_bytes(): raise ValueError('Missing original backup helper')
+        saved.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(path,saved);saved.chmod(0o755)
+    inventory=root/'usr/share/f50pro-system/defaults.json'
+    inventory.parent.mkdir(parents=True,exist_ok=True)
+    inventory.write_text(json.dumps(sorted(p.name for p in (root/'etc/uci-defaults').glob('*') if p.is_file()))+'\n')
     for source, target in RUNTIME.items():
         dest = root/target;dest.parent.mkdir(parents=True,exist_ok=True)
         if dest.is_symlink(): dest.unlink()
@@ -31,19 +39,14 @@ def install_runtime(root):
     (root/'etc/f50pro-system-layout').write_text('F50PRO_ROOT_V1\n')
     (root/'etc/mu300').mkdir(parents=True,exist_ok=True)
     (root/'etc/mu300/default-boot').write_text('linux\n')
-    # Standard sysupgrade/OTA operate on a different storage contract. Preserve
-    # the legacy command for the transition stage; never let it flash this disk.
-    path=root/'sbin/sysupgrade';saved=root/'usr/libexec/f50pro-legacy-sysupgrade'
-    if path.exists() and not saved.exists(): shutil.copyfile(path,saved);saved.chmod(0o755)
-    path.write_text('#!/bin/sh\n[ ! -e /run/f50pro-system/active ] || { echo "Use f50pro-system for this layout" >&2; exit 1; }\nexec /usr/libexec/f50pro-legacy-sysupgrade "$@"\n');path.chmod(0o755)
+    # Both layouts reject the legacy file-patch OTA as well as disk flashing.
     rpc=root/'usr/libexec/rpcd/unisoc-ota'
     rpc.parent.mkdir(parents=True,exist_ok=True)
     rpc.write_text('''#!/bin/sh
-if [ -e /run/f50pro-system/active ]; then
-    case $1 in list) echo '{"status":{}}';; *) echo '{"error":"Immutable F50 Pro: use f50pro-system releases"}';; esac
-    exit 0
-fi
-exec sh /usr/lib/unisoc-ota/proxy.sh "$@"
+case $1 in
+    list) echo '{"status":{}}';;
+    *) echo '{"error":"F50 Pro: use f50pro-system releases"}';;
+esac
 ''');rpc.chmod(0o755)
 
 

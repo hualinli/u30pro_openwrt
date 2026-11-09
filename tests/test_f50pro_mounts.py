@@ -66,8 +66,8 @@ class MountedRoot(unittest.TestCase):
                 store.initialize()
                 source=p/'source';source.mkdir()
                 for path,data in {'etc/mu300/model':'f50pro\n','etc/mu300/platform':'u30pro\n',
-                     'etc/config/test':'factory\n','sbin/init':'#!/bin/sh\n',
-                     'bin/busybox':'fixture','usr/sbin/u30-modemd':'fixture','lib/modules/test/modem.ko':'fixture'}.items():
+                     'etc/config/test':'factory\n','etc/uci-defaults/90-mu300':'#!/bin/sh\nprintf overwritten > "$F50_TEST_ROOT/etc/config/test"\n','sbin/init':'#!/bin/sh\n',
+                     'sbin/sysupgrade':'#!/bin/sh\nexit 0\n','bin/busybox':'fixture','usr/sbin/u30-modemd':'fixture','lib/modules/test/modem.ko':'fixture'}.items():
                     dest=source/path;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(data);dest.chmod(0o755)
                 builder['install_runtime'](source)
                 first=p/'first';m=builder['build'](source,first,'test','a'*64)
@@ -123,6 +123,22 @@ class MountedRoot(unittest.TestCase):
                 (store.base/'data').rename(store.base/'reset-data')
                 loader();self.assertEqual((root/'newroot/etc/config/test').read_text(),'factory\n')
                 self.assertFalse((store.base/'reset-data').exists());unmount_root()
+                # Real overlay preservation: executed defaults must not overwrite
+                # retained settings; a new named migration must still execute.
+                loader()
+                (root/'newroot/etc/uci-defaults/90-mu300').unlink()
+                (root/'newroot/etc/config/test').write_text('retained custom config')
+                (source/'etc/uci-defaults/95-new-migration').write_text('printf migrated > "$F50_TEST_ROOT/etc/config/migration"\n')
+                builder['install_runtime'](source)
+                third=p/'third';builder['build'](source,third,os.uname().release,'a'*64)
+                rid3=store.stage(third,(os.uname().release,'a'*64))
+                store.activate(rid3,True,root/'newroot');unmount_root();loader()
+                for script in sorted((root/'newroot/etc/uci-defaults').iterdir()):
+                    subprocess.run(['sh',str(script)],env={**os.environ,'F50_TEST_ROOT':str(root/'newroot')},check=True)
+                    script.unlink()  # OpenWrt's boot hook creates the overlay whiteout.
+                self.assertEqual((root/'newroot/etc/config/test').read_text(),'retained custom config')
+                self.assertEqual((root/'newroot/etc/config/migration').read_text(),'migrated')
+                unmount_root()
             finally:
                 for d in mounted:subprocess.run(['umount',str(root/d)],capture_output=True)
                 for d in ('dev','proc','disk'):subprocess.run(['umount',str(root/d)],check=True,capture_output=True)

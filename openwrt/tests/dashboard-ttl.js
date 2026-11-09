@@ -24,20 +24,6 @@ const pageSource=fs.readFileSync(path.join(dir,'view/mu300/ttl.js'),'utf8');
             {declare:o=>{options.push(o);return ()=>Promise.resolve({});}}, {extend:o=>o},
             {env:{lang}}, {}, {}, {getItem(){return null;},setItem(){}});
         assert(options.find(o=>o.method==='ttl_set').nobatch);
-        assert.equal(M.fmtBatteryCurrent(60000),'+60mA');
-        assert.equal(M.fmtBatteryCurrent(-123456),'-123mA');
-        assert.equal(M.fmtBatteryCurrent(null),'--');
-        assert.equal(M.fmtBatteryCurrent(NaN),'--');
-        const home=fs.readFileSync(path.join(dir,'view/mu300/home.js'),'utf8');
-        const nodes={}, values={};
-        const power=new Function('i','M',home.slice(home.indexOf('var p = i.power || {};'),home.indexOf("M.set('model'",home.indexOf('var p = i.power || {};'))));
-        const powerM={...M,v:id=>nodes[id]||(nodes[id]={style:{}}),set:(id,value)=>values[id]=value};
-        power({power:{present:1,capacity:44,status:'Charging',volt:3.7999999999999998,ua:12000,usb:1}},powerM);
-        assert.equal(values.batt,'44%');assert(values['batt-l'].includes('3.80V'));
-        assert(values['batt-l'].includes('0.01A'));assert.equal(nodes['batt-bar'].style.width,'44%');
-        assert.equal(nodes['batt-meter'].hidden,false);
-        power({power:{present:0,usb:1}},powerM);
-        assert.equal(values.batt,'USB');assert.equal(nodes['batt-meter'].hidden,true);
         let writes=[],finish,toast=[];
         Object.assign(M,{injectCss(){},busy(){},toast:(msg,opts)=>toast.push([msg,opts]),
             callTtlGet:()=>Promise.resolve({ok:1,enabled:1,value:64,backend:'nft',offload:0}),
@@ -62,5 +48,5 @@ const pageSource=fs.readFileSync(path.join(dir,'view/mu300/ttl.js'),'utf8');
         page.paint({ok:0,error:'无法读取 TTL 设置'});
         assert(!lookup(root,'mud-ttl-custom'));
     }
-    console.log('TTL page zh/en/tr: validation, serialization, errors, save/refresh and battery current passed');
+    console.log('TTL page zh/en/tr: validation, serialization, errors, save/refresh passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

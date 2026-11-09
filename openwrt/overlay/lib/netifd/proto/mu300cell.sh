@@ -40,6 +40,10 @@ proto_mu300cell_setup() {
 	# netifd consumes the common metric option; protocol JSON omits it.
 	config_load network || return 1
 	config_get metric "$config" metric 0
+	case "$metric" in ''|*[!0-9]*) proto_notify_error "$config" INVALID_METRIC; return 1 ;; esac
+	[ "${#metric}" -le 10 ] && [ "$metric" -le 4294967295 ] || {
+		proto_notify_error "$config" INVALID_METRIC; return 1;
+	}
 	. /opt/mu300/bin/mu300-sim-env
 	mu300_sim_env || { proto_notify_error "$config" INVALID_SIM; return 1; }
 	slot=$MU300_SIM_SLOT
@@ -133,7 +137,13 @@ proto_mu300cell_setup() {
 		[ "$a" = "$ip/${prefix:-32}" ] || ip -4 addr del "$a" dev "$ifname" 2>/dev/null
 	done
 	# Addresses/routes are external: apply the same metric netifd displays.
-	ip -4 route replace default dev "$ifname" metric "$metric"
+	ip -4 route replace default dev "$ifname" metric "$metric" || {
+		proto_notify_error "$config" ROUTE_FAILED
+		printf '{"phase":"failed"}\n' > "/run/unisoc-apn-dial-$slot.json"
+		proto_mu300cell_teardown "$config"
+		proto_setup_failed "$config"
+		return 1
+	}
 
 	proto_init_update "$ifname" 1 1
 	proto_add_ipv4_address "$ip" "${prefix:-32}"
@@ -170,10 +180,17 @@ proto_mu300cell_teardown() {
 	ifname=$(sed -n '2p' "/run/mu300cell-$config.sim" 2>/dev/null)
 	metric=$(sed -n '3p' "/run/mu300cell-$config.sim" 2>/dev/null)
 	. /opt/mu300/bin/mu300-sim-env
-	mu300_sim_env "$slot" || return 1
-	[ -n "$ifname" ] || ifname=$MU300_SIM_DEVICE
-	case "$ifname" in *[!a-zA-Z0-9_.:-]*) return 1 ;; esac
-	MU300_NETIFD=1 MU300_SIM_SLOT=$MU300_SIM_SLOT /opt/mu300/bin/mobile-data down >/dev/null 2>&1
+	# Ownership is saved at setup; current UCI may already name a different SIM.
+	case "$slot" in 0|1) ;; *) return 1 ;; esac
+	if [ -z "$ifname" ]; then
+		mu300_sim_env "$slot" || return 1
+		ifname=$MU300_SIM_DEVICE
+	fi
+	case "$ifname" in ''|*[!a-zA-Z0-9_.:-]*) return 1 ;; esac
+	[ "${#ifname}" -le 15 ] || return 1
+	case "${metric:-0}" in *[!0-9]*) return 1 ;; esac
+	[ "${#metric}" -le 10 ] && [ "${metric:-0}" -le 4294967295 ] || return 1
+	MU300_NETIFD=1 MU300_SIM_SLOT=$slot MU300_SIM_OWNER_DEVICE=$ifname /opt/mu300/bin/mobile-data down >/dev/null 2>&1
 	# External state is not removed by netifd on ifdown, so clean the bearer
 	# ourselves - both families. v6 must go too: this carrier's RAs carry
 	# INFINITE lifetimes, so an unflushed SLAAC address (and the default route

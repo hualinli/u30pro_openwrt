@@ -18,12 +18,15 @@ PAYLOAD=runpy.run_path(str(TOP/'tools/product-payload.py'))
 
 
 def run(command, platform_fixture=None):
-    # A chroot is not booted: expose only entropy/null, not host hardware.
+    # A chroot is not booted: expose only entropy/null/zero, not host hardware.
     uptime=ROOT/'proc/uptime'
     created_uptime=not uptime.exists()
     if created_uptime:uptime.touch()
+    zero=ROOT/'dev/zero';created_zero=not zero.exists()
+    if created_zero:zero.touch()
     mounts=['--mount','type=bind,source=/dev/urandom,target=/target/dev/urandom,readonly',
             '--mount','type=bind,source=/dev/null,target=/target/dev/null',
+            '--mount','type=bind,source=/dev/zero,target=/target/dev/zero,readonly',
             '--mount','type=bind,source=/proc/uptime,target=/target/proc/uptime,readonly']
     if platform_fixture:
         mounts+=['--mount','type=bind,source='+str(platform_fixture)+',target=/target/etc/mu300/platform,readonly']
@@ -33,6 +36,7 @@ def run(command, platform_fixture=None):
             '-ec',command],text=True)
     finally:
         if created_uptime:uptime.unlink(missing_ok=True)
+        if created_zero:zero.unlink(missing_ok=True)
 
 
 def kernel_checks():
@@ -264,6 +268,22 @@ def main():
         for source,destination in runtime['RUNTIME'].items():
             assert (ROOT/destination).read_bytes()==(runtime['SOURCE']/source).read_bytes(), 'Stale F50 root runtime: '+destination
         assert (ROOT/'etc/rc.d/S99f50pro-system').is_symlink()
+        inventory=json.loads((ROOT/'usr/share/f50pro-system/defaults.json').read_text())
+        assert {'90-mu300','99-u30pro'}.issubset(inventory), 'Missing product defaults inventory'
+        backup=ROOT/'tmp/f50pro-offline-config-backup.tar.gz'
+        try:
+            shell='''sysupgrade -l > /tmp/f50pro-backup-list
+sysupgrade -b /tmp/f50pro-offline-config-backup.tar.gz
+tar tzf /tmp/f50pro-offline-config-backup.tar.gz | grep -q etc/config/network
+if sysupgrade -F /tmp/not-an-image; then exit 1; fi
+if firstboot -y; then exit 1; fi
+test ! -e /mnt/mu300-disk/f50pro-system/state
+echo 'PASS config backup, disk-flash rejection and legacy reset rejection'
+'''
+            print(run('chroot /target /bin/sh -ec '+shlex.quote(shell)),end='')
+        finally:
+            backup.unlink(missing_ok=True)
+            (ROOT/'tmp/f50pro-backup-list').unlink(missing_ok=True)
         assert json.loads((ROOT/'usr/share/f50pro/component-audit.json').read_text())==PAYLOAD['audit'](ROOT,MODEL)
     for relative in absent:
         inputs.pop(relative,None)

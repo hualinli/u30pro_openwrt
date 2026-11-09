@@ -17,16 +17,35 @@ DEST = TOP / 'platforms/ums9632/native'
 PREVIOUS_REVISION = '7bcb40ac769ebcdeae0fd550c7a637d3d6dae5fc'
 REVISION = 'df3b44fce648105aa785204571f8ad6317a95959'
 UPSTREAM = 'https://github.com/33333s/U30pro-openwrt.git'
+def reviewed_names(destination=DEST):
+    return set(json.loads((destination.parent/'reference.json').read_text())['files'])
+
+
 def selected(name):
-    manifest = json.loads((DEST.parent/'reference.json').read_text())
-    return name in manifest['files']
+    # Compatibility for source-boundary audits; imports load their receipt once.
+    return name in reviewed_names()
+
+
+def extension_names(paths):
+    result=set(paths)
+    for name in result:
+        path=PurePosixPath(name)
+        if (not name or str(path)!=name or path.is_absolute() or '..' in path.parts or
+                not name.startswith(('kernel/ums9632/','boot/')) or
+                any(token in name.lower() for token in ('drm/','fbdev/','backlight','panel/','touchscreen','fgu','battery','display'))):
+            raise ValueError('Extension is not an eligible reviewed hardware source: '+name)
+    return result
 
 
 def git(source, *args):
     return subprocess.check_output(['git', '-C', str(source), *args])
 
 
-def import_sources(source, destination=DEST, revision=REVISION, extend=False, update=False):
+def import_sources(source, destination=DEST, revision=REVISION, extend=False, update=False, include=()):
+    destination=Path(destination)
+    additions=extension_names(include)
+    if bool(additions) != bool(extend): raise ValueError('--extend requires explicit --include paths')
+    if extend and update: raise ValueError('Extend and update must be reviewed separately')
     # Read committed blobs, never uncommitted files from the reference checkout.
     commit = git(source, 'rev-parse', revision + '^{commit}').decode().strip()
     if commit != REVISION:
@@ -35,6 +54,10 @@ def import_sources(source, destination=DEST, revision=REVISION, extend=False, up
     adaptations = json.loads(adaptation_path.read_text(encoding='utf-8')) if adaptation_path.exists() else {}
     manifest_path = destination.parent / 'reference.json'
     previous = json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.exists() else None
+    names=set(previous['files']) if previous else reviewed_names()
+    names |= additions
+    if extend and (not previous or previous.get('revision') != REVISION):
+        raise ValueError('Extension requires a receipt at the same pinned revision')
     if update:
         if not previous or previous.get('revision') != PREVIOUS_REVISION:
             raise ValueError('Source update requires the reviewed previous revision')
@@ -45,7 +68,7 @@ def import_sources(source, destination=DEST, revision=REVISION, extend=False, up
             continue
         meta, raw_name = entry.split(b'\t', 1)
         name = raw_name.decode('utf-8')
-        if not selected(name):
+        if name not in names:
             continue
         mode, kind, blob = meta.decode().split()
         if kind != 'blob' or mode not in {'100644', '100755'}:
@@ -94,6 +117,7 @@ def import_sources(source, destination=DEST, revision=REVISION, extend=False, up
         pending.append((target, data, mode))
         records[name] = {'sha256': hashlib.sha256(data).hexdigest(),
                          'git_blob': blob, 'mode': mode}
+    if names-set(records): raise ValueError('Reviewed paths missing from pinned tree: '+', '.join(sorted(names-set(records))))
     if not records:
         raise ValueError('No reviewed hardware sources found')
     manifest = {'format': 1, 'repository': UPSTREAM, 'revision': commit,
@@ -116,7 +140,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--extend', action='store_true', help='add newly reviewed source paths at the same pinned revision')
+    parser.add_argument('--include',action='append',default=[],help='exact additional source path reviewed for --extend (repeatable)')
     parser.add_argument('--update',action='store_true',help='advance reviewed hardware sources and merge recorded local adaptations')
     args = parser.parse_args()
-    result = import_sources(args.source, extend=args.extend,update=args.update)
+    result = import_sources(args.source, extend=args.extend,update=args.update,include=args.include)
     print(f"Imported {len(result['files'])} reviewed sources at {result['revision']}")

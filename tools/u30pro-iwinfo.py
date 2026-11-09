@@ -96,11 +96,11 @@ def build():
         raise ValueError('Expected one original iwinfo APK')
     OUT.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(rollback[0], OUT/'libiwinfo-original.apk')
-    makefile.write_text(original.replace('PKG_RELEASE:=1\n', 'PKG_RELEASE:=100\n'))
+    makefile.write_text(original.replace('PKG_RELEASE:=1\n', 'PKG_RELEASE:=101\n'))
     shutil.copyfile(PATCH, owned_patch)
     call('make', 'package/iwinfo/clean')
     call('make', '-j4', 'package/iwinfo/compile', 'V=s')
-    packages = list((sdk/'bin').rglob('libiwinfo20230701-*-r100.apk'))
+    packages = list((sdk/'bin').rglob('libiwinfo20230701-*-r101.apk'))
     if len(packages) != 1:
         raise ValueError('Expected one patched iwinfo library APK: '+str(packages))
     OUT.mkdir(parents=True, exist_ok=True)

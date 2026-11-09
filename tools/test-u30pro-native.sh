@@ -28,3 +28,14 @@ python3 -m unittest discover -s "$top/tests" -p test_f50pro_cards.py
 PYTHONPATH="$top/tests" python3 -m unittest test_sim_radio test_u30_dsds test_data_sim test_dual_radio
 python3 -m unittest discover -s "$top/tests" -p test_f50pro_hardware.py
 python3 -m unittest discover -s "$top/tests" -p test_product_payload.py
+
+PYTHONPATH="$top/tests" python3 -m unittest test_cellular_mobility
+python3 -m unittest discover -s "$top/tests" -p test_f50pro_system.py
+python3 -m unittest discover -s "$top/tests" -p test_f50pro_upgrade.py
+python3 -m unittest discover -s "$top/tests" -p test_reference_import.py
+python3 -m unittest discover -s "$top/tests" -p test_iwinfo_aic_alias.py
+if command -v node >/dev/null 2>&1; then
+    node "$top/openwrt/tests/dashboard-ttl.js"
+else
+    echo 'TTL JavaScript test requires Node.js; run node openwrt/tests/dashboard-ttl.js on the host.'
+fi

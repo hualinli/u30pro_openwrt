@@ -1,12 +1,14 @@
 --- a/iwinfo_nl80211.c
 +++ b/iwinfo_nl80211.c
-@@ -1415,10 +1415,88 @@
+@@ -1415,10 +1415,131 @@
  	return (sb.ssid[0] == 0) ? -1 : 0;
  }
  
 +/* AIC FullMAC supports a peer GET_STATION but does not enumerate STA peers.
 + * Keep all other drivers and AP enumeration on the standard iwinfo path. */
-+static int nl80211_is_aic_station(const char *ifname)
++static const char *nl80211_aic_ifname(const char *ifname);
++
++static int nl80211_is_aic_netdev(const char *ifname)
 +{
 +	int mode;
 +	char path[PATH_MAX], resolved[PATH_MAX];
@@ -54,6 +56,45 @@
 +	return sb->bssid[0] ? 0 : -ENOTCONN;
 +}
 +
++/* A phy/radio alias is ambiguous on AP+STA FullMAC. For station statistics,
++ * prefer its associated AIC client, while explicit AP netdevs stay untouched. */
++static const char *nl80211_aic_ifname(const char *ifname)
++{
++	static char selected[IFNAMSIZ];
++	char path[PATH_MAX];
++	struct nl80211_ssid_bssid sb;
++	struct dirent *de;
++	DIR *dir;
++	int phyidx = nl80211_phy_idx_from_phy(ifname);
++
++	if (phyidx < 0)
++		phyidx = nl80211_phy_idx_from_uci(ifname);
++	if (phyidx < 0)
++		return nl80211_is_aic_netdev(ifname) ? ifname : NULL;
++	selected[0] = 0;
++	dir = opendir("/sys/class/net");
++	if (!dir)
++		return NULL;
++	while ((de = readdir(dir)) != NULL) {
++		snprintf(path, sizeof(path), "/sys/class/net/%s/phy80211/index", de->d_name);
++		if (nl80211_readint(path) != phyidx || !nl80211_is_aic_netdev(de->d_name) ||
++		    nl80211_aic_peer(de->d_name, &sb))
++			continue;
++		/* Stable selection if a future driver exposes multiple clients. */
++		if (!selected[0] || strcmp(de->d_name, selected) < 0) {
++			strncpy(selected, de->d_name, sizeof(selected) - 1);
++			selected[sizeof(selected) - 1] = 0;
++		}
++	}
++	closedir(dir);
++	return selected[0] ? selected : NULL;
++}
++
++static int nl80211_is_aic_station(const char *ifname)
++{
++	return nl80211_aic_ifname(ifname) != NULL;
++}
++
 +static int nl80211_aic_station(const char *ifname,
 +                              int (*cb)(struct nl_msg *, void *), void *arg)
 +{
@@ -61,11 +102,13 @@
 +	struct nl80211_msg_conveyor *req;
 +	int ret;
 +
-+	ret = nl80211_aic_peer(ifname, &sb);
++	const char *station = nl80211_aic_ifname(ifname);
++	if (!station)
++		return -ENOTCONN;
++	ret = nl80211_aic_peer(station, &sb);
 +	if (ret)
 +		return ret;
-+	const char *res = nl80211_phy2ifname(ifname);
-+	req = nl80211_msg(res ? res : ifname, NL80211_CMD_GET_STATION, 0);
++	req = nl80211_msg(station, NL80211_CMD_GET_STATION, 0);
 +	if (!req)
 +		return -ENOMEM;
 +	NLA_PUT(req->msg, NL80211_ATTR_MAC, 6, sb.bssid + 1);
@@ -82,14 +125,14 @@
  	struct nl80211_ssid_bssid sb = { };
 +
 +	if (nl80211_is_aic_station(ifname)) {
-+		if (nl80211_aic_peer(ifname, &sb))
++		if (nl80211_aic_peer(nl80211_aic_ifname(ifname), &sb))
 +			return -1;
 +		goto found;
 +	}
  
  	res = nl80211_phy2ifname(ifname);
  
-@@ -1445,6 +1523,7 @@
+@@ -1445,6 +1566,7 @@
  		sb.bssid[6] = strtol(&bssid[15], NULL, 16);
  	}
  
@@ -97,7 +140,7 @@
  	if (sb.bssid[0])
  	{
  		sprintf(buf, "%02X:%02X:%02X:%02X:%02X:%02X",
-@@ -1701,6 +1780,11 @@
+@@ -1701,6 +1823,11 @@
  	struct dirent *de;
  
  	memset(r, 0, sizeof(*r));
@@ -109,7 +152,7 @@
  
  	if ((d = opendir("/sys/class/net")) != NULL)
  	{
-@@ -2499,6 +2583,14 @@
+@@ -2499,6 +2626,14 @@
  	struct dirent *de;
  	struct nl80211_array_buf arr = { .buf = buf, .count = 0 };
  	struct iwinfo_assoclist_entry *e;

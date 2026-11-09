@@ -35,6 +35,8 @@ dns1=$5
 dns2=$6
 peerdns=$7
 route_metric=${11:-0}
+case "$route_metric" in ''|*[!0-9]*) exit 2 ;; esac
+[ "${#route_metric}" -le 10 ] && [ "$route_metric" -le 4294967295 ] || exit 2
 urclog=${MU300_URC_LOG:-${10:-${MU300_SIM_URC:-/run/mu300-at/urc/stty_nr0.log}}}
 sim_slot=${9:-${MU300_SIM_SLOT:-0}}
 case "$sim_slot" in 0|1) ;; *) exit 1 ;; esac

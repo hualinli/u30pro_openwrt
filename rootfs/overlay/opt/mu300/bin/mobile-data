@@ -9,7 +9,9 @@ DEV=${MU300_AT_DEV:-/dev/stty_nr1}
 CID=1
 IFACE=sipa_eth$((CID - 1))
 . /opt/mu300/bin/mu300-sim-env
-mu300_sim_env "${MU300_SIM_SLOT:-}" || { echo 'Invalid SIM configuration' >&2; exit 2; }
+owner_device=
+[ "${1:-}" != down ] || owner_device=${MU300_SIM_OWNER_DEVICE:-}
+mu300_sim_env "${MU300_SIM_SLOT:-}" "$owner_device" || { echo 'Invalid SIM configuration' >&2; exit 2; }
 IFACE=$MU300_SIM_DEVICE
 DEVICE=$(/opt/mu300/bin/mu300-device 2>/dev/null || echo f50)
 REGISTRATION_LIB=${MU300_REGISTRATION_LIB:-/opt/mu300/lib/registration.sh}

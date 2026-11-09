@@ -129,7 +129,11 @@ SPACTCARD 选卡、射频互斥、配置回放和失败恢复；不另起抢占 
 `work/f50pro-stock-reference/`；不收入包含设备身份、NV 或整机镜像的文件，
 也不把这些调查缓存作为正式编译输入。
 
-## 独立产品接入（2026-11-05）
+## 独立产品接入（2026-11-05，历史记录）
+
+当前分支已于 2026-11-09 改为 F50 Pro 专用，唯一默认构建入口为
+`--profiles f50pro-6.12`。下述双产品说明仅记录当时实现，现状见
+[F50PRO-SLIM.zh-CN.md](F50PRO-SLIM.zh-CN.md)。
 
 `devices/f50pro/profile.json` 是无屏、无电池的独立产品入口。
 构建选择 `--profiles f50pro-6.12`，原 U30 Pro 仍使用默认的

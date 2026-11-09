@@ -65,6 +65,97 @@ class State(unittest.TestCase):
             del m['files']['../../etc/passwd'];(p/'manifest.json').write_text(json.dumps(m));image.write_bytes(b'y'*8192)
             with self.assertRaises(ValueError):api['manifest'](p)
 
+    def test_reset_journal_blocks_all_selection_changes(self):
+        for marker in ('reset','reset-in-progress','reset-data'):
+            with tempfile.TemporaryDirectory() as d:
+                store=Store(d);store.base.mkdir()
+                store.save([FORMAT,RID,GID,'legacy','legacy','0','0'])
+                (store.base/marker).touch();before=store.state()
+                for operation in (store.rollback,lambda:store.activate(RID)):
+                    with self.assertRaisesRegex(ValueError,'reset'): operation()
+                    self.assertEqual(store.state(),before)
+
+    def test_keep_config_skips_executed_defaults_and_allows_new_migrations(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/'running';root.mkdir()
+            for path,body in {'etc/config/network':'custom LAN','etc/config/wireless':'custom AP',
+                              'etc/uci-defaults/still-pending':'exit 1',
+                              'usr/share/f50pro-system/defaults.json':json.dumps(['90-mu300','99-u30pro','still-pending'])}.items():
+                dest=root/path;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(body)
+            store=Store(Path(d)/'disk');store.base.mkdir(parents=True);(store.base/'data').mkdir()
+            store.save([FORMAT,'legacy','legacy','-','-','0','0'])
+            with patch.dict(Store.activate.__globals__,trial_mount=lambda _:DummyMount()):store.activate(RID,True,root)
+            upper=store.base/'data'/store.state()[2]/'upper'
+            self.assertEqual((upper/'etc/config/wireless').read_text(),'custom AP')
+            self.assertIn('exit 0',(upper/'etc/uci-defaults/99-u30pro').read_text())
+            self.assertFalse((upper/'etc/uci-defaults/still-pending').exists())
+            self.assertFalse((upper/'etc/uci-defaults/new-migration').exists())
+
+    def test_health_uses_configured_ports_and_https_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/'etc/rc.d').mkdir(parents=True)
+            for name in ('S50dropbear','S50uhttpd'):(root/'etc/rc.d'/name).touch()
+            def output(args,**kwargs):
+                if args[2]=='network.interface.lan':return json.dumps({'up':True,'ipv4-address':[{'address':'192.0.2.1'}]})
+                name=json.loads(args[-1])['config']
+                return json.dumps({'values':{'main':{'.type':name,**({'Port':'2222'} if name=='dropbear' else {'listen_https':['0.0.0.0:8443']})}}})
+            with patch('subprocess.run'),patch('subprocess.check_output',side_effect=output),patch('socket.create_connection') as connect:
+                api['management_ready'](root)
+                self.assertEqual([c.args[0] for c in connect.call_args_list],[('192.0.2.1',2222),('192.0.2.1',8443)])
+            # Intentionally disabled management daemons do not impose default ports.
+            for path in (root/'etc/rc.d').iterdir():path.unlink()
+            with patch('subprocess.run'),patch('subprocess.check_output',side_effect=output),patch('socket.create_connection') as connect:
+                api['management_ready'](root);connect.assert_not_called()
+
+    def test_ipv6_only_https_listener_and_failed_listener_health(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/'etc/rc.d').mkdir(parents=True);(root/'etc/rc.d/S50uhttpd').touch()
+            def output(args,**kwargs):
+                if args[2]=='network.interface.lan':
+                    return json.dumps({'up':True,'ipv4-address':[{'address':'192.0.2.1'}],'ipv6-prefix-assignment':[{'local-address':{'address':'fd00::1'}}]})
+                return json.dumps({'values':{'main':{'.type':'uhttpd','listen_https':['[::]:8443']}}})
+            with patch('subprocess.run'),patch('subprocess.check_output',side_effect=output),patch('socket.create_connection') as connect:
+                api['management_ready'](root);self.assertEqual(connect.call_args.args[0],('fd00::1',8443))
+            with patch('subprocess.run'),patch('subprocess.check_output',side_effect=output),patch('socket.create_connection',side_effect=OSError('not listening')),self.assertRaisesRegex(ValueError,'uhttpd'):
+                api['management_ready'](root)
+
+    def test_confirmation_retries_but_has_a_deadline(self):
+        from unittest.mock import Mock
+        store=Mock();store.commit.side_effect=[ValueError('LAN not ready'),OSError('not listening'),None]
+        with patch('time.sleep') as sleep,patch('time.monotonic',side_effect=[0,1,1,2,2]):
+            api['commit_with_retry'](store,10,1)
+        self.assertEqual(store.commit.call_count,3);self.assertEqual(sleep.call_count,2)
+        store.commit.side_effect=ValueError('not ready')
+        with patch('time.monotonic',side_effect=[0,10]),self.assertRaises(ValueError):api['commit_with_retry'](store,10)
+
+    def test_recovery_commands_do_not_read_boot_or_initialize_legacy(self):
+        # Exercise CLI dispatch with inaccessible boot identity; no device needed.
+        from contextlib import nullcontext
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as d:
+            store=Mock();store.base=Path(d);(store.base/'state').touch();store.lock.return_value=nullcontext()
+            store.state.return_value=[FORMAT,RID,GID,'legacy','legacy','0','0']
+            for command in ('rollback','reset','commit'):
+                with patch.dict(api['main'].__globals__,Store=lambda _:store,runtime_identity=Mock(side_effect=AssertionError('boot read')),commit_with_retry=Mock(),publish=Mock()),patch('os.geteuid',return_value=0),patch.object(Path,'exists',return_value=True),patch('sys.argv',['f50pro-system',command,'--confirm']):
+                    api['main']()
+                store.initialize.assert_not_called()
+            (store.base/'state').unlink();store.reset_mock()
+            with patch.dict(api['main'].__globals__,Store=lambda _:store),patch('os.geteuid',return_value=0),patch('sys.argv',['f50pro-system','reset','--confirm']),self.assertRaisesRegex(ValueError,'not installed'):
+                api['main']()
+            store.lock.assert_not_called();store.initialize.assert_not_called()
+
+    def test_malformed_manifest_types_are_controlled_errors(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d);(folder/'system.squashfs').write_bytes(b'x'*8192)
+            h=hashlib.sha256(b'x'*8192).hexdigest()
+            valid={'format':1,'product':'f50pro','id':'s-'+h,'sha256':h,'bytes':8192,'kernel_release':'test','kernel_sha256':'b'*64,
+                   'files':{k:'c'*64 for k in ('etc/mu300/model','etc/mu300/platform','etc/f50pro-system-layout','usr/libexec/f50pro-system.py','bin/busybox','usr/sbin/u30-modemd','lib/modules/test/a.ko')}}
+            cases=[[],None,1]+[{**valid,k:v} for k in ('id','sha256','kernel_sha256','kernel_release','bytes','files','format') for v in (None,1,[],True) if not (k=='format' and type(v) is int and v==1)]
+            cases += [{**valid,'files':{**valid['files'],'bad':1}}]
+            for value in cases:
+                (folder/'manifest.json').write_text(json.dumps(value))
+                with self.subTest(value=value),self.assertRaises(ValueError):api['manifest'](folder)
+
 
 class DummyMount:
     def __enter__(self):return {}

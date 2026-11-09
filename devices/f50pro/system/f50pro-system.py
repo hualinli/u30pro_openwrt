@@ -19,6 +19,7 @@ import struct
 import subprocess
 import tempfile
 import uuid
+import time
 
 FORMAT = 'F50PRO_ROOT_V1'
 ID = re.compile(r's-[0-9a-f]{64}\Z')
@@ -86,7 +87,10 @@ def manifest(folder):
     folder = Path(folder)
     regular(folder/'manifest.json'); regular(folder/'system.squashfs')
     m = json.loads((folder/'manifest.json').read_text())
-    if (m.get('format') != 1 or m.get('product') != 'f50pro' or
+    if not isinstance(m, dict): raise ValueError('Manifest must be an object')
+    for key in ('id','sha256','kernel_sha256','kernel_release'):
+        if not isinstance(m.get(key), str): raise ValueError('Invalid manifest field: '+key)
+    if (type(m.get('format')) is not int or m.get('format') != 1 or m.get('product') != 'f50pro' or
             not ID.fullmatch(m.get('id','')) or m['id'] != 's-'+m.get('sha256','') or
             not re.fullmatch(r'[0-9a-f]{64}', m.get('kernel_sha256','')) or
             not re.fullmatch(r'[A-Za-z0-9._+-]+', m.get('kernel_release','')) or
@@ -97,6 +101,8 @@ def manifest(folder):
     files = m.get('files', {})
     required = {'etc/mu300/model','etc/mu300/platform','etc/f50pro-system-layout',
                 'usr/libexec/f50pro-system.py','bin/busybox','usr/sbin/u30-modemd'}
+    if not isinstance(files, dict) or any(not isinstance(p,str) or not isinstance(h,str) for p,h in files.items()):
+        raise ValueError('Release proof must map paths to checksum strings')
     if not required.issubset(files) or not any(p.startswith('lib/modules/'+m['kernel_release']+'/') for p in files):
         raise ValueError('Incomplete release proof')
     for p, h in files.items():
@@ -230,16 +236,21 @@ class Store:
             Path(temp).mkdir()
         return m['id']
 
-    def activate(self, release, keep_config=False):
+    def idle(self):
+        if any((self.base/name).exists() for name in ('reset','reset-in-progress','reset-data')):
+            raise ValueError('Pending reset must finish first')
+
+    def activate(self, release, keep_config=False, root=Path('/')):
         s = self.state()
-        if s[5] != '0' or (self.base/'reset').exists(): raise ValueError('Pending boot/reset must finish first')
+        self.idle()
+        if s[5] != '0': raise ValueError('Pending boot must finish first')
         if not ID.fullmatch(release): raise ValueError('Invalid release ID')
         with trial_mount(self.base/'releases'/release): pass
         data = self.generation()
         if keep_config:
             upper = self.base/'data'/data/'upper'
             for p in KEEP:
-                src, dst = Path('/')/p, upper/p
+                src, dst = root/p, upper/p
                 if not src.exists(): continue
                 # Do not import links to outside the allowlisted subtree.
                 if src.is_symlink() or any(q.is_symlink() for q in src.rglob('*')):
@@ -247,11 +258,28 @@ class Store:
                 dst.parent.mkdir(parents=True,exist_ok=True)
                 if src.is_dir(): shutil.copytree(src,dst)
                 else: shutil.copy2(src,dst)
+            # Preserve executed defaults by name; new migration names still run.
+            inventory = root/'usr/share/f50pro-system/defaults.json'
+            if inventory.is_file(): names = json.loads(inventory.read_text())
+            elif (root/'rom/etc/uci-defaults').is_dir():
+                names = [p.name for p in (root/'rom/etc/uci-defaults').iterdir() if p.is_file()]
+            else:
+                # Pre-inventory legacy F50 roots shipped these two product defaults.
+                names = ['90-mu300','99-u30pro']
+            if not isinstance(names,list) or any(not isinstance(n,str) or not re.fullmatch(r'[A-Za-z0-9_.+-]+',n) for n in names):
+                raise ValueError('Invalid defaults inventory')
+            for name in names:
+                if not (root/'etc/uci-defaults'/name).exists():
+                    dst=upper/'etc/uci-defaults'/name
+                    dst.parent.mkdir(parents=True,exist_ok=True)
+                    dst.write_text('#!/bin/sh\n# Already applied in the retained configuration.\nexit 0\n')
+                    dst.chmod(0o755)
         os.sync()
         self.save([FORMAT,release,data,s[1],s[2],'1','0'])
 
     def rollback(self):
         s = self.state()
+        self.idle()
         if s[5] != '0' or s[3] == '-': raise ValueError('No confirmed rollback target')
         if s[3] != 'legacy':
             with trial_mount(self.base/'releases'/s[3]): pass
@@ -261,15 +289,62 @@ class Store:
         s = self.state()
         selected = (runtime/'active').read_text().split()
         if selected != s[1:3] or not ID.fullmatch(s[1]): raise ValueError('Running release differs from selection')
-        # Health is local management readiness, never Internet reachability.
-        subprocess.run(['ubus','call','system','board'],check=True,stdout=subprocess.DEVNULL)
-        link = json.loads(subprocess.check_output(['ubus','call','network.interface.lan','status'],text=True))
-        if not link.get('up') or not link.get('ipv4-address'): raise ValueError('LAN not ready')
-        address = link['ipv4-address'][0]['address']
-        for port in (22,80):
-            with socket.create_connection((address,port),timeout=2): pass
         if not (runtime/'mounted').exists(): raise ValueError('Overlay mount not confirmed')
+        management_ready()
         s[5:] = ['0','0']; self.save(s)
+
+
+def management_ready(root=Path('/')):
+    # Only services enabled at boot are required. Honour their configured ports,
+    # including HTTPS-only uhttpd; no Internet or modem dependency.
+    subprocess.run(['ubus','call','system','board'],check=True,stdout=subprocess.DEVNULL)
+    link = json.loads(subprocess.check_output(['ubus','call','network.interface.lan','status'],text=True))
+    if not link.get('up') or not link.get('ipv4-address'): raise ValueError('LAN not ready')
+    address = link['ipv4-address'][0]['address']
+    ipv6=[a['address'] for a in link.get('ipv6-address',[])]
+    ipv6 += [a['local-address']['address'] for a in link.get('ipv6-prefix-assignment',[]) if a.get('local-address')]
+    ipv6=ipv6 or ['::1']
+    for service in ('dropbear','uhttpd'):
+        if not any((root/'etc/rc.d').glob('S*'+service)): continue
+        result = json.loads(subprocess.check_output(
+            ['ubus','call','uci','get',json.dumps({'config':service})],text=True))
+        endpoints=[]
+        for section in result.get('values',{}).values():
+            if section.get('.type') != service or str(section.get('enable',section.get('enabled','1'))).lower() in ('0','off','false','no'): continue
+            if service == 'dropbear':
+                interface=section.get('Interface','lan')
+                if isinstance(interface,str): interface=interface.split()
+                if 'lan' not in interface: continue
+                addresses=ipv6 if section.get('AddressFamily')=='ipv6' else [address]
+                endpoints.extend((a,int(section.get('Port','22'))) for a in addresses)
+            else:
+                for key in ('listen_http','listen_https'):
+                    listeners=section.get(key,[])
+                    if isinstance(listeners,str): listeners=[listeners]
+                    for listener in listeners:
+                        host,port=listener.rsplit(':',1)
+                        host=host.strip('[]')
+                        if host in ('0.0.0.0',address): endpoints.append((address,int(port)))
+                        elif host=='::': endpoints.extend((a,int(port)) for a in ipv6)
+                        elif host in ipv6: endpoints.append((host,int(port)))
+        if not endpoints: continue  # Explicitly disabled/unbound management service.
+        errors=[]
+        for host,port in endpoints:
+            try:
+                with socket.create_connection((host,port),timeout=2): pass
+                break  # A configured listener for this service is sufficient.
+            except OSError as e: errors.append(e)
+        else: raise ValueError('Management service not ready: '+service) from errors[-1]
+
+
+def commit_with_retry(store, timeout=180, interval=5):
+    deadline=time.monotonic()+timeout
+    while True:
+        try:
+            store.commit(); return
+        except (ValueError,OSError,subprocess.CalledProcessError):
+            if time.monotonic() >= deadline: raise
+            time.sleep(min(interval,max(0,deadline-time.monotonic())))
 
 
 def main():
@@ -291,13 +366,17 @@ def main():
     if a.command == 'verify':
         with trial_mount(a.target) as m: print(json.dumps(m))
         return
-    identity = runtime_identity()
+    # Recovery and confirmation use the loader's verified selection; they must
+    # remain available when the Android boot device is temporarily unavailable.
+    identity = runtime_identity() if a.command in ('stage','activate') else None
+    if a.command in ('reset','rollback','commit') and not (store.base/'state').is_file():
+        raise ValueError('Immutable layout is not installed; stage and activate a release first')
     if not Path('/run/mu300/f50pro-root-abi').exists():
         raise ValueError('Install the F50 Pro root-v1 boot adapter first; nothing changed')
     with store.lock():
-        store.initialize()
+        if a.command in ('stage','activate'): store.initialize()
         if a.command == 'stage': print(store.stage(a.target,identity))
-        elif a.command == 'commit': store.commit()
+        elif a.command == 'commit': commit_with_retry(store)
         else:
             if a.command == 'activate':
                 m = manifest(store.base/'releases'/a.target)
@@ -305,6 +384,7 @@ def main():
                 store.activate(a.target,a.keep_config)
             elif a.command == 'rollback': store.rollback()
             elif a.command == 'reset':
+                store.idle()
                 s = store.state()
                 if s[5] != '0' or s[1] == 'legacy': raise ValueError('Confirmed immutable system required')
                 publish(store.base/'reset',s[1]+'\n')

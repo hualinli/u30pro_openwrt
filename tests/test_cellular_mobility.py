@@ -34,6 +34,7 @@ case "$*" in
   '-4 -o addr show'*) [ "${KERNEL_MISSING:-0}" = 1 ] || echo '1: sipa_eth0 inet 10.0.0.1/8 scope global sipa_eth0' ;;
   '-6 addr show'*) printf '%s\n' 'inet6 2408:1::2/64 scope global' 'valid_lft 60sec preferred_lft 30sec' ;;
   '-6 route show'*) echo 'default via fe80::1 dev sipa_eth0 proto ra expires 100sec' ;;
+  '-4 route replace default'*) [ "${ROUTE_FAIL:-0}" = 0 ] || exit 1 ;;
   '-4 addr add'*|'-4 addr replace'*) [ "${ADD_FAIL:-0}" = 0 ] || exit 1 ;;
 esac
 ''')
@@ -241,6 +242,62 @@ proto_mu300cell_setup wan
                 result=self.sh(shell,self.proto+teardown+'\nproto_kill_command() { :; }\nmetric=200; proto_mu300cell_teardown wan\n')
                 self.assertEqual(result.returncode,0,result.stderr)
                 self.assertIn('ip -4 route del default dev sipa_eth0 metric '+expected,self.calls.read_text())
+
+    def test_setup_rejects_invalid_metric_before_dial_and_reports_route_failure(self):
+        proto=(MONITOR.parent/'mu300cell.sh').read_text()
+        code=proto[proto.index('proto_mu300cell_setup() {'):proto.index('\n[ -n "$INCLUDE_ONLY" ] || add_protocol')]
+        for original,replacement in (('/run/',str(self.tmp)+'/'),('/proc/sys/',str(self.tmp/'sys')+'/'),('/tmp/mu300cell.err',str(self.tmp/'error')),('/opt/mu300/bin/mobile-data',str(self.stubs/'mobile-data')),('/opt/mu300/bin/mu300-sim-env',str(self.tmp/'sim-env'))):
+            code=code.replace(original,replacement)
+        (self.tmp/'sim-env').write_text('mu300_sim_env() { MU300_SIM_SLOT=0; MU300_SIM_DEVICE=sipa_eth0; }\n')
+        self.stub('mobile-data', 'echo "dial $*" >>"$STUBLOG/calls"; [ "$1" != up ] || printf "IP=10.0.0.2\\nIFACE=sipa_eth0\\nPREFIX=8\\n"')
+        context=self.proto+code+'''
+json_get_vars() { apn=internet; pdptype=IP; }
+config_load() { :; }
+config_get() { metric=$TEST_METRIC; }
+proto_notify_error() { echo "error $*" >>"$STUBLOG/calls"; }
+proto_setup_failed() { echo failed >>"$STUBLOG/calls"; }
+proto_kill_command() { :; }
+proto_run_command() { echo monitor >>"$STUBLOG/calls"; }
+proto_mu300cell_setup wan
+'''
+        for shell in self.each_shell():
+            for metric in ('-1','abc','1;true','4294967296','99999999999999999999'):
+                self.calls.unlink(missing_ok=True)
+                result=self.sh(shell,context,TEST_METRIC=metric)
+                self.assertNotEqual(result.returncode,0)
+                calls=self.calls.read_text();self.assertIn('INVALID_METRIC',calls);self.assertNotIn('dial ',calls)
+            self.calls.unlink(missing_ok=True)
+            result=self.sh(shell,context,TEST_METRIC='100',ROUTE_FAIL='1')
+            self.assertNotEqual(result.returncode,0,result.stderr)
+            calls=self.calls.read_text();self.assertIn('ROUTE_FAILED',calls);self.assertIn('dial down',calls)
+            self.assertNotIn('proto update',calls);self.assertNotIn('monitor',calls)
+            self.assertFalse((self.tmp/'mu300cell-wan.sim').exists())
+
+    def test_saved_owner_cleanup_survives_changed_or_invalid_sim_configuration(self):
+        proto=(MONITOR.parent/'mu300cell.sh').read_text()
+        code=proto[proto.index('proto_mu300cell_teardown() {'):proto.index('\n[ -n "$INCLUDE_ONLY" ] || add_protocol')]
+        code=code.replace('/run/',str(self.tmp)+'/').replace('/opt/mu300/bin/mu300-sim-env',str(self.tmp/'sim-env')).replace('/opt/mu300/bin/mobile-data',str(self.stubs/'mobile-data'))
+        (self.tmp/'sim-env').write_text('mu300_sim_env() { return 1; }\n')
+        self.stub('mobile-data','echo "down-owner $MU300_SIM_SLOT $MU300_SIM_OWNER_DEVICE" >>"$STUBLOG/calls"; exit 1')
+        for shell in self.each_shell():
+            (self.tmp/'mu300cell-wan.sim').write_text('1\nsipa_eth8\n100\n')
+            self.calls.unlink(missing_ok=True)
+            result=self.sh(shell,self.proto+code+'\nproto_kill_command() { :; }; proto_mu300cell_teardown wan')
+            self.assertEqual(result.returncode,0,result.stderr)
+            calls=self.calls.read_text();self.assertIn('down-owner 1 sipa_eth8',calls)
+            self.assertIn('ip -4 addr flush dev sipa_eth8',calls);self.assertIn('ip -6 route flush dev sipa_eth8',calls)
+            self.assertFalse((self.tmp/'mu300cell-wan.sim').exists())
+
+    def test_saved_owner_mapping_ignores_new_profile_but_setup_stays_strict(self):
+        code=(BIN/'mu300-sim-env').read_text()+'''
+uci() { case "$*" in *sim_slots) echo 1;; *sim1_device) echo 'bad device';; esac; }
+mu300_sim_env 1 && exit 99
+mu300_sim_env 1 sipa_eth8 || exit 98
+printf '%s %s %s' "$MU300_SIM_SLOT" "$MU300_SIM_DEVICE" "$MU300_SIM_DIAL"
+'''
+        for shell in self.each_shell():
+            result=self.sh(shell,code)
+            self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(result.stdout,'1 sipa_eth8 /run/mu300-at5')
 
 
 class PendingEvent(ShellTest):

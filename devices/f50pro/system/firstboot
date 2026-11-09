@@ -5,5 +5,6 @@ for arg in "$@"; do
     case $arg in -y) yes=1;; -r) restart=1;; *) echo 'Usage: firstboot -y [-r]' >&2; exit 2;; esac
 done
 [ "$yes" = 1 ] || { echo 'Explicit firstboot -y confirmation required' >&2; exit 1; }
+[ -e /run/f50pro-system/active ] || { echo 'Data-only reset requires an active immutable release. Stage and activate a release first.' >&2; exit 1; }
 /usr/sbin/f50pro-system reset --confirm || exit 1
 [ "$restart" = 0 ] || reboot
