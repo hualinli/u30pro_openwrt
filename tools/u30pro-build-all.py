@@ -55,7 +55,7 @@ def main():
     if os.geteuid() != 0:
         raise ValueError('Rootfs assembly needs root ownership and permissions; run sudo python3 '
                          'tools/build-release.py build --workspace '+str(work)+' --jobs '+str(args.jobs))
-    required = ('docker', 'git', 'make', 'gcc', 'cmake', 'clang', 'ld.lld',
+    required = ('node', 'docker', 'git', 'make', 'gcc', 'cmake', 'clang', 'ld.lld',
                 'llvm-ar', 'llvm-nm', 'llvm-objcopy', 'llvm-objdump', 'llvm-readelf',
                 'llvm-size', 'llvm-strip', 'zstd', 'xz', 'lz4', 'patch', 'cpio',
                 'openssl', 'depmod', 'readelf')
@@ -69,6 +69,7 @@ def main():
         raise ValueError('Initialize the pinned installer submodule before building')
     load('u30pro-bootstrap.py')['provision'](layout, work)
     root_image(work, layout)
+    call('sh', TOP/'openwrt/build-lpac.sh', layout['lpac_apks'])
     package = load('u30pro-package.py')
     if not package['STAGE'].exists():
         package['bootstrap']()

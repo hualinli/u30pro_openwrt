@@ -39,3 +39,12 @@ if command -v node >/dev/null 2>&1; then
 else
     echo 'TTL JavaScript test requires Node.js; run node openwrt/tests/dashboard-ttl.js on the host.'
 fi
+
+python3 -m unittest discover -s "$top/tests" -p test_wifi_config_preserve.py
+python3 -m unittest discover -s "$top/tests" -p test_wifi_patch_layout.py
+python3 -m unittest discover -s "$top/tests" -p test_shell_thermal_logging.py
+python3 "$top/openwrt/tests/call-notify.py"
+python3 "$top/openwrt/tests/euicc-build.py"
+python3 "$top/openwrt/tests/flow-offload-settings.py"
+test_root=$(python3 -c 'import runpy,sys; p=runpy.run_path(sys.argv[1]);print(p["ROOT"])' "$top/tools/u30pro-package.py")
+UNISOC_WIFI_TEST_IMAGE="${FLOW_TEST_IMAGE:-u30pro-rootfs:25.12.5}" UNISOC_WIFI_TEST_WIRELESS="$test_root/www/luci-static/resources/view/network/wireless.js" python3 "$top/openwrt/tests/wifi-widths.py"

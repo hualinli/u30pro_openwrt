@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 
 SCREEN = (
+    'usr/libexec/unisoc-modem/euicc-screen',
     'etc/init.d/u30pro-panel', 'opt/u30pro/bin/u30pro-panel',
     'usr/sbin/u30pro-panel-control', 'usr/sbin/u30pro-ui-feed',
     'usr/share/luci/menu.d/u30pro-wallpaper.json',
@@ -39,6 +40,8 @@ BATTERY = (
 )
 MENU = 'usr/share/luci/menu.d/luci-app-mu300.json'
 COMPONENTS = {
+    'product_form': {'files': ('usr/libexec/unisoc-modem/product-form','usr/libexec/rpcd/unisoc-product-form','usr/share/rpcd/acl.d/unisoc-product-form.json','www/luci-static/resources/mu300/product-form.js'),
+                     'services': (), 'references': ('unisoc-product-form','mu300.product-form','f50pro_board_override'), 'menus': (), 'rpc': ('unisoc-product-form',)},
     'legacy_sim': {'files': ('opt/mu300/lib/u30pro-card.sh','usr/sbin/u30pro-celld',
                                    'etc/apk/repositories.d/u30pro.list','etc/apk/keys/u30pro-feed.pem'), 'services': (),
                    'references': ('u30pro-card.sh','u30pro_boot_cards'),
@@ -92,7 +95,7 @@ def audit(root, model):
 
 def excluded(model):
     return tuple((() if model['screen'] else SCREEN) +
-                 (() if model['battery'] else BATTERY) + COMPONENTS['legacy_sim']['files'])
+                 (() if model['battery'] else BATTERY) + COMPONENTS['legacy_sim']['files'] + COMPONENTS['product_form']['files'])
 
 
 def menu_for_product(menu, model):

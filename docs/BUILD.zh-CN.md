@@ -14,7 +14,7 @@ Ubuntu 22.04 / 24.04 安装依赖：
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y git python3 build-essential clang llvm lld cmake ninja-build \
+sudo apt-get install -y git python3 nodejs build-essential clang llvm lld cmake ninja-build \
   pkg-config bc bison flex libelf-dev libssl-dev libncurses-dev rsync cpio \
   xz-utils zstd lz4 patch curl ca-certificates openssl file kmod gawk unzip wget \
   docker.io qemu-user-static binfmt-support

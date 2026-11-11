@@ -36,9 +36,14 @@ class PublicInputs(unittest.TestCase):
         with mock.patch.dict(os.environ,{variable:str(roots[name]) for name,variable in fields.items()}):
             self.assertEqual(build['installer_paths']({'installer_artifacts':self.root/'unused'}),roots)
             for path in roots.values():path.mkdir()
+            lpac=self.root/'lpac';lpac.mkdir()
+            artifact=lpac/'lpac-2.3.0-r1001.apk';artifact.write_bytes(b'TEST ONLY')
+            receipt=runpy.run_path(str(TOP/'openwrt/lpac-state.py'))
+            (lpac/'build-id').write_text(receipt['fingerprint']())
+            (lpac/'SHA256SUMS').write_text(hashlib.sha256(artifact.read_bytes()).hexdigest()+'  ./'+artifact.name+'\n')
             # The unused default must not reject otherwise selected inputs.
             with self.assertRaisesRegex(FileNotFoundError,'Makefile'):
-                build['check_inputs']({'installer_artifacts':self.root/'unused','kernel_source':self.root})
+                build['check_inputs']({'installer_artifacts':self.root/'unused','kernel_source':self.root,'lpac_apks':lpac})
 
     def test_missing_explicit_native_input_cannot_use_an_available_default(self):
         build=runpy.run_path(str(TOP/'tools/u30pro-build.py'))

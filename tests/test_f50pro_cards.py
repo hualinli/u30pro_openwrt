@@ -256,6 +256,20 @@ class F50ProCards(fixtures.PhysicalCardsFixture):
         env.update(extra)
         return self.script(shell,script,'apply',str(first),str(second),**env)
 
+    def test_euicc_job_blocks_pair_change_before_any_modem_or_configuration_write(self):
+        import fcntl
+        directory=self.tmp/'euicc-run';directory.mkdir()
+        before=self.state.read_bytes()
+        with (directory/'operation.lock').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            for shell in self.each_shell():
+                (self.tmp/'commands').unlink(missing_ok=True)
+                result=self.pair(shell,3,4)
+                self.assertEqual(result.returncode,75,result.stderr)
+                self.assertIn('eUICC operation is running',result.stderr)
+                self.assertEqual(self.state.read_bytes(),before)
+                self.assertFalse((self.tmp/'commands').exists())
+
     def test_pair_external_sources_only_changes_the_peer_without_restarting_data(self):
         for shell in self.each_shell():
             state=dict(self.initial);state.update(data_sim=1,radio=[0,1],f50pro_card=4)

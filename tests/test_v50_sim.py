@@ -1,6 +1,7 @@
 """Stock board variants, physical-vs-logical slots and broker-only mux changes."""
 import json
 import os
+import sys
 from helpers import BIN, TOP, ShellTest
 
 LIB = TOP/'rootfs/overlay/opt/mu300/lib/v50-card.sh'
@@ -87,8 +88,12 @@ else:sys.exit(2)
         shims='\n'.join(n+'() { "$STUBLOG/stubs/'+n+'" "$@"; }' for n in ['ifdown','ifup','sleep'])
         self.controller.write_text(CONTROL.read_text().replace('#!/bin/sh\n','#!/bin/sh\n'+shims+'\n',1))
         self.stub('mu300-v50-sim',f'exec /bin/sh "{self.controller}" "$@"')
+        euicc=self.tmp/'euicc'
+        source=(TOP/'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/euicc').read_text()
+        source=source.replace('#!/usr/bin/python3','#!'+sys.executable,1).replace("RUN = Path('/run/unisoc-euicc')",'RUN = Path('+repr(str(self.tmp/'euicc-run'))+')')
+        euicc.write_text(source);euicc.chmod(0o755)
         self.extra=dict(MU300_SYSROOT=self.root,MU300_BIN=self.stubs,MU300_V50_CARD_LIB=LIB,
-                        MU300_V50_RUN=self.run,MU300_V50_MUX=self.hw,MU300_DASH_CACHE_ROOT=self.tmp/'cache',MU300_DASH_BIN=self.dash)
+                        MU300_EUICC_TOOL=euicc,MU300_V50_RUN=self.run,MU300_V50_MUX=self.hw,MU300_DASH_CACHE_ROOT=self.tmp/'cache',MU300_DASH_BIN=self.dash)
 
     def call(self,shell,*args,**env):
         return self.script(shell,self.controller,*args,**dict(self.extra,**env))

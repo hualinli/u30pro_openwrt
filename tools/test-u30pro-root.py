@@ -41,8 +41,11 @@ def run(command, platform_fixture=None):
 
 def kernel_checks():
     """A refreshed root must contain the exact reviewed kernel's modules."""
+    runpy.run_path(str(TOP/'openwrt/stage-lpac.py'))['audit'](ROOT)
     package=runpy.run_path(str(TOP/'tools/u30pro-package.py'))
     report=package['verified_kernel']()
+    abi=runpy.run_path(str(TOP/'tools/kernel-abi.py'))['receipt'](Path(LAYOUT['kernel_source']),Path(LAYOUT['kernel_objects']))
+    assert json.loads((ROOT/'usr/share/mu300/kernel-abi.json').read_text())==abi, 'Stale module ABI receipt'
     objects=Path(LAYOUT['kernel_objects'])
     module_root=ROOT/'lib/modules'/report['version']
     count=0
@@ -55,6 +58,22 @@ def kernel_checks():
             'Prepared kernel module differs from the current build: '+name
         count+=1
     print(f'Matched Image/config/source receipt and {count} installed modules')
+
+
+def wifi_checks():
+    """Check already-staged output without patching or refreshing receipts."""
+    scope=runpy.run_path(str(TOP/'tools/stage-wifi-patches.py'))
+    target=ROOT/scope['RELATIVE']
+    records=json.loads((ROOT.parent/'shared-patches.json').read_text())
+    for name in scope['PATCHES']:
+        assert records.get(name)=={'patch':scope['digest'](TOP/'openwrt/patches'/name),
+                                   'result':scope['digest'](target)}, 'Stale composed Wi-Fi policy: '+name
+    text=target.read_text()
+    for function in ('device_no_dfs','device_chanlist_band'):
+        assert text.count(function+'(config);')==1, 'Missing or duplicate Wi-Fi policy: '+function
+    view=(ROOT/'www/luci-static/resources/view/network/wireless.js').read_text()
+    assert 'unisoc-wifi-width-options:v1' in view, 'Missing unsupported-width UI policy'
+    print('Matched shared DFS/band-list source receipts and composed hostapd generator')
 
 
 def modem_checks(include_dashboard=True):
@@ -125,7 +144,7 @@ echo 'PASS native IPv6 UCI defaults, idempotence and NAT66 zone'
     snapshot=ROOT/'tmp/u30pro-snapshot-test'
     snapshot.mkdir(exist_ok=False)
     try:
-        names=['tests/helpers.py','tests/native_dashboard_fixture.py','tests/test_native_dashboard.py','tests/test_modemd.py',
+        names=['tests/test_sms_slot_receive.py','rootfs/overlay/opt/mu300/bin/mu300-sms','rootfs/overlay/opt/mu300/bin/mu300-cmt-spool','rootfs/overlay/opt/mu300/lib/sms-pdu.awk','openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/call-notify','tests/helpers.py','tests/native_dashboard_fixture.py','tests/test_native_dashboard.py','tests/test_modemd.py',
                'rootfs/overlay/opt/mu300/bin/mu300-modemd',
                'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/cell',
                'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/dashboard-network.sh',
@@ -148,6 +167,7 @@ echo 'PASS native IPv6 UCI defaults, idempotence and NAT66 zone'
         for name in names:
             dest=snapshot/name;dest.parent.mkdir(parents=True,exist_ok=True)
             dest.write_bytes((TOP/name).read_bytes())
+            if name.startswith('rootfs/overlay/opt/mu300/bin/'):dest.chmod(0o755)
         if include_dashboard:
             print(run('chroot /target /bin/sh -ec "cd /tmp/u30pro-snapshot-test/tests; '
                       'python3 -m unittest test_native_dashboard.NativeSnapshot"'),end='')
@@ -159,11 +179,12 @@ echo 'PASS native IPv6 UCI defaults, idempotence and NAT66 zone'
                   'test_modemd.ModemdUbus.test_full_round_publishes_serving_and_neighbors_while_identity_is_pending '
                   'test_modemd.ModemdUbus.test_unanswered_core_publishes_error_without_identity_or_number_reads '
                   'test_modemd.ModemdUbus.test_at_status_and_events '
-                  'test_cellular_mobility test_data_events test_sms_events test_registration_scope test_ndp_service_mode"',platform_fixture),end='')
+                  'test_cellular_mobility test_data_events test_sms_events test_sms_slot_receive test_registration_scope test_ndp_service_mode"',platform_fixture),end='')
         print(run('chroot /target /bin/sh -ec "mkdir -p /var/run/ubus; cd /tmp/u30pro-snapshot-test/tests; '
                   'MU300_TEST_SHELLS=sh MU300_TEST_UBUSD=/sbin/ubusd MU300_TEST_UBUS=/bin/ubus python3 -m unittest -v '
                   'test_modemd.ModemdUbus.test_pro_shared_pool_publishes_the_requested_card '
-                  'test_modemd.ModemdUbus.test_pro_bearer_events_during_commands_and_idle"'),end='')
+                  'test_modemd.ModemdUbus.test_pro_bearer_events_during_commands_and_idle '
+                  'test_modemd.ModemdUbus.test_pro_nr0_voice_reaches_forwarding_and_screen_through_owner"'),end='')
     finally:
         shutil.rmtree(snapshot)
         # These unbooted-test directories are empty; never remove live files.
@@ -171,14 +192,34 @@ echo 'PASS native IPv6 UCI defaults, idempotence and NAT66 zone'
             try:path.rmdir()
             except OSError:pass
 
+def euicc_checks():
+    """Run the installed ARM64 lpac against synthetic cards, never a modem."""
+    fixture=ROOT/'tmp/f50pro-euicc-test';fixture.mkdir(exist_ok=False)
+    names=('openwrt/tests/euicc.py',
+           'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/euicc',
+           'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/euicc-progress.py',
+           'openwrt/luci-app-mu300/root/usr/share/unisoc-euicc/ca/gsma-rsp2-root-ci1.pem')
+    try:
+        for name in names:
+            dest=fixture/name;dest.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(TOP/name,dest)
+        print(run('chroot /target /bin/sh -ec '+shlex.quote(
+            'UNISOC_LPAC_REFERENCE=/usr/lib/lpac PYTHONDONTWRITEBYTECODE=1 python3 /tmp/f50pro-euicc-test/openwrt/tests/euicc.py')),end='')
+    finally:shutil.rmtree(fixture)
+    print('PASS installed ARM64 lpac, mock eUICC read/write and routing locks; no card access')
+
+
 def main():
     if os.environ.get('U30PRO_BUILD_LOCKED')!='1':raise ValueError('Use build-release.py run')
     kernel_checks()
+    wifi_checks()
+    euicc_checks()
     flow=runpy.run_path(str(TOP/'tools/stage-flow-offload.py'))
     assert flow['FIXED'] in (ROOT/'usr/share/ucode/fw4.uc').read_text(), 'Stale fw4 topology discovery in prepared root'
     # These are production inputs, never files recovered from a hotfixed device.
     # Compare the assembled root too: source-only syntax tests miss stale staging.
     inputs={
+        **{name:'openwrt/luci-app-mu300/root/'+name for name in ('usr/libexec/unisoc-modem/call-notify','usr/libexec/unisoc-modem/call-notify-events.uc','usr/libexec/unisoc-modem/sms-forward','usr/libexec/unisoc-modem/flow-offload.uc','usr/libexec/unisoc-modem/limit-wifi-widths')},
         'usr/libexec/unisoc-modem/ttl-engine':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/ttl-engine',
         'usr/libexec/unisoc-modem/ttl':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/ttl',
         'etc/hotplug.d/net/92-unisoc-ttl':'openwrt/luci-app-mu300/root/etc/hotplug.d/net/92-unisoc-ttl',
@@ -446,7 +487,8 @@ echo 'PASS config backup, disk-flash rejection and legacy reset rejection'
 
 
 if __name__=='__main__':
-    if sys.argv[1:]==['--modem-only']:modem_checks(include_dashboard=False)
+    if sys.argv[1:]==['--euicc-only']:euicc_checks()
+    elif sys.argv[1:]==['--modem-only']:modem_checks(include_dashboard=False)
     elif sys.argv[1:]==['--kernel-only']:kernel_checks()
     elif len(sys.argv)==1:main()
-    else:raise SystemExit('Usage: test-u30pro-root.py [--modem-only|--kernel-only]')
+    else:raise SystemExit('Usage: test-u30pro-root.py [--euicc-only|--modem-only|--kernel-only]')

@@ -20,5 +20,6 @@
   "compiler": {
     "kind": "toolchain",
     "directory": "{workspace}/toolchains/openwrt-25.12.5"
-  }
+  },
+  "lpac_apks": "{workspace}/artifacts/lpac"
 }

@@ -13,3 +13,5 @@
 kernel/patches/*.patch whitespace=-blank-at-eol,-space-before-tab,-blank-at-eof
 upstream/patches/*.patch whitespace=-blank-at-eol,-space-before-tab,-blank-at-eof
 platforms/ums9632/overlay/** text eol=lf
+openwrt/*.patch whitespace=-blank-at-eol,-space-before-tab,-blank-at-eof
+openwrt/patches/*.patch whitespace=-blank-at-eol,-space-before-tab,-blank-at-eof

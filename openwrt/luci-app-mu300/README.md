@@ -61,17 +61,13 @@ channel change it records the current pool ID before accepting new messages.
 It stores each message's progress before delivery, so a restart or failed
 delivery cannot replay old SMS. Blocked SMS are marked processed as well.
 
-The adapter records `source: direct` for live `+CMT` delivery and `source: sim`
-for SIM imports. `received` is the local insertion time, not proof of a new SMS.
-SIM imports (including legacy records without `source`) are forwarded only if
-their original `scts` is at or after the enable/channel-change barrier. This
-retains delayed synchronization of new messages without mailing pre-enable
-SIM history. SCTS must include its UTC offset: AT `yy/mm/dd,hh:mm:ss+qq`
-(quarter-hours), or PDU `YYYY-MM-DD hh:mm:ss+hh:mm`. Unknown dates and undecoded
-SIM PDUs remain in the inbox but are not automatically forwarded. Direct
-delivery uses its local insertion time, allowing delayed SMSC delivery.
-This does not change transport failures: failed SMTP/webhook submissions are
-reported but are not automatically retried.
+Native F50 Pro reception uses explicit per-slot PDU storage reads. NR0
+notifications wake the receivers but never identify the receiving SIM. Initial
+SIM imports are historical; later verified arrivals use `source: stored-live`
+and their local reception time. Multipart messages containing a historical part
+remain historical. Unassigned direct PDUs stay quarantined and are never guessed
+into an inbox or acknowledged by ingress port. Failed SMTP/webhook submissions
+are reported and are not automatically retried.
 
 The template language (Chinese, English or Turkish) is saved independently of
 the browser session and used for message subjects, generated text, device-info
@@ -89,11 +85,16 @@ a persistent `msg/` pool with the `next_id` and message-header format used by
 `mu300-sms`; a different firmware can supply that adapter via
 `unisoc_modem.main.sms_pool` and `sms_command`.
 
-Power notifications are selectable only if a real `battery` power-supply
-reports presence, capacity and charge state. Battery-less F50 builds leave
-this option unavailable rather than forwarding the SC27xx fuel gauge's
-unreliable phantom reading. The local SMS path is limited to one 70-unit
-UCS-2 part by the existing MU300 adapter. There is no daily forwarding quota.
+This F50 Pro build has no battery notifications. Incoming-call alerts are
+optional, default off, use the existing forwarding profiles and deduplicate each
+call lifetime. They query CLCC through the existing owner with explicit SIM
+selection, never through another serial reader. There is no screen or hangup API.
+The local SMS delivery channel retains its existing carrier-cost confirmation.
+
+The eSIM page manages an actual eUICC in the selected card source using the
+patched lpac 2.3.0-r1001. Profile writes require explicit confirmation; downloads
+do not auto-enable a profile. Physical card routing and eUICC jobs share an
+inherited lock. See docs/EUICC.zh-CN.md for build and acceptance boundaries.
 
 Network interface and state paths are also configured in the same UCI section;
 none of the web code requires `sipa_eth0`, `wan`, `br-lan` or `/opt/mu300` from

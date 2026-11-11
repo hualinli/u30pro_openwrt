@@ -55,6 +55,14 @@ def digest(path):
     return h.hexdigest()
 
 
+def normalize_zip_timestamp(path):
+    """Clamp archive-inherited dates in owned package staging, not input caches."""
+    saved = path.stat()
+    if not 1980 <= time.localtime(saved.st_mtime).tm_year <= 2107:
+        stamp = time.mktime((1980, 1, 1, 0, 0, 0, 0, 1, -1))
+        os.utime(path, (saved.st_atime, stamp))
+
+
 def verified_kernel():
     report = json.loads((KERNEL/'u30pro-build.json').read_text())
     overlay = NATIVE/'kernel/ums9632/overlay'
@@ -136,6 +144,10 @@ def bootstrap():
     print('Official OpenWrt root prepared: ' + str(ROOT))
 
 
+def install_lpac():
+    runpy.run_path(str(TOP/'openwrt/stage-lpac.py'))['install'](ROOT, LAYOUT['lpac_apks'], ROOT_IMAGE)
+
+
 def dependencies():
     owned()
     command = ['docker', 'run', '--rm', '--platform', 'linux/arm64',
@@ -143,6 +155,7 @@ def dependencies():
                ROOT_IMAGE, '--root', '/target', '--timeout', '60']
     subprocess.run(command + ['update'], check=True)
     subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', *PACKAGES], check=True)
+    install_lpac()
     # Materialize only package user declarations; never start target services.
     subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/arm64',
                     '-v', str(ROOT) + ':/target', '--entrypoint', '/bin/sh',
@@ -191,6 +204,7 @@ def sources(refresh=False):
     if state['step'] in ('root-ready', 'packaged'):
         if (ROOT/'etc/mu300/platform').read_text().strip()!='u30pro':
             raise ValueError('Retained root is not the registered U30 Pro profile')
+    install_lpac()
     # The prepared root belongs to this workspace, not to the previous ZIP's
     # checkout location. Archives may be moved/deleted after publication.
     # Reapply current sources, then verify kernel/runtime and the resulting root
@@ -273,6 +287,9 @@ def sources(refresh=False):
     (ROOT / 'usr/sbin/u30pro-usb').chmod(0o755)
     # Install exactly the modules selected by this kernel's modules.order.
     report = verified_kernel()
+    abi = runpy.run_path(str(TOP/'tools/kernel-abi.py'))['receipt'](Path(LAYOUT['kernel_source']), KERNEL)
+    (ROOT/'usr/share/mu300').mkdir(parents=True,exist_ok=True)
+    (ROOT/'usr/share/mu300/kernel-abi.json').write_text(json.dumps(abi,sort_keys=True)+'\n')
     module_root = ROOT / 'lib/modules' / report['version']
     module_root.mkdir(parents=True, exist_ok=True)
     old_order=set((module_root/'modules.order').read_text().splitlines()) if (module_root/'modules.order').is_file() else set()
@@ -461,14 +478,16 @@ def finish():
         '--scripts=no','--commit-hooks=no','/theme.apk'],check=True)
     defaults.write_text(defaults.read_text().replace('exit 0\n',
         "uci set luci.main.mediaurlbase='/luci-static/aurora'\nuci commit luci\nexit 0\n"))
+    target('ucode /target/usr/libexec/unisoc-modem/limit-wifi-widths /target')
     patched=STAGE/'shared-patches.json'
     applied=json.loads(patched.read_text()) if patched.is_file() else {}
     # Migrate the previous fixed-SIPA patch through the reviewed source transform.
     runpy.run_path(str(TOP/'tools/stage-flow-offload.py'))['stage'](ROOT)
     if applied.pop('fw4-sipa-offload.patch', None) is not None:
         patched.write_text(json.dumps(applied,indent=2)+'\n')
-    for name, relative in (('wifi-scripts-no-dfs.patch','usr/share/ucode/wifi/hostapd.uc'),
-                           ('wifi-scripts-f50pro-vif.patch','usr/share/hostap/common.uc')):
+    runpy.run_path(str(TOP/'tools/stage-wifi-patches.py'))['stage'](ROOT,TOP/'openwrt/patches',patched)
+    applied=json.loads(patched.read_text())
+    for name, relative in (('wifi-scripts-f50pro-vif.patch','usr/share/hostap/common.uc'),):
         source=TOP/'openwrt/patches'/name; file=ROOT/relative
         before=applied.get(name)
         if before:
@@ -677,6 +696,8 @@ def package():
                     package_root/'docs/U30PRO-NFC-20261103.zh-CN.md')
     shutil.copyfile(TOP/'docs/DATA-ROAMING-20261103.zh-CN.md',
                     package_root/'docs/DATA-ROAMING-20261103.zh-CN.md')
+    for name in ('EUICC.zh-CN.md','INCOMING-CALL-ALERTS.zh-CN.md','FLOW-OFFLOAD-SWITCH.zh-CN.md','EXTERNAL-MODULE-ABI.zh-CN.md'):
+        shutil.copyfile(TOP/'docs'/name,package_root/'docs'/name)
     shutil.copyfile(STAGE/'Image.manifest.json',package_root/'docs/KERNEL-WRAPPER.json')
     shutil.copyfile(KERNEL/'u30pro-build.json',package_root/'docs/KERNEL-BUILD.json')
     shutil.copyfile(RUNTIME/'runtime.json',package_root/'docs/HARDWARE-RUNTIME.json')
@@ -700,7 +721,9 @@ def package():
     candidate=output.with_suffix('.zip.pending')
     with zipfile.ZipFile(candidate,'x',zipfile.ZIP_DEFLATED,compresslevel=3) as archive:
         for path in sorted(package_root.rglob('*')):
-            if path.is_file(): write_member(archive,path,path.relative_to(package_root).as_posix())
+            if path.is_file():
+                normalize_zip_timestamp(path)
+                write_member(archive,path,path.relative_to(package_root).as_posix())
     runpy.run_path(str(TOP/'tools/build-release.py'))['verify_archive'](
         candidate,require_diff=True,require_android=True)
     candidate.rename(output)

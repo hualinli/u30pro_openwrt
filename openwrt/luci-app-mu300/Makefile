@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-mu300
 PKG_VERSION:=1.2.0
-PKG_RELEASE:=25
+PKG_RELEASE:=28
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=MU300 Linux contributors
 PKGARCH:=all
@@ -14,7 +14,7 @@ define Package/luci-app-mu300
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=Unisoc modem control center
-  DEPENDS:=+luci-base +firewall4 +nftables-json +flock +rpcd +rpcd-mod-ucode +jsonfilter +curl +ca-bundle +openssl-util +msmtp +ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop +ucode-mod-nl80211 +ucode-mod-rtnl
+  DEPENDS:=+python3 +python3-openssl +lpac +luci-base +firewall4 +nftables-json +flock +rpcd +rpcd-mod-ucode +jsonfilter +curl +ca-bundle +openssl-util +msmtp +ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop +ucode-mod-nl80211 +ucode-mod-rtnl
 endef
 
 define Package/luci-app-mu300/description
@@ -49,9 +49,9 @@ define Package/luci-app-mu300/install
 	chmod 0755 $(1)/etc/init.d/unisoc-cpu-idle $(1)/usr/libexec/rpcd/unisoc-cpu-idle $(1)/usr/libexec/unisoc-modem/cpu-idle
 	chmod 0755 $(1)/etc/init.d/unisoc-network-performance $(1)/usr/libexec/rpcd/unisoc-network-performance $(1)/usr/libexec/unisoc-modem/network-performance
 	chmod 0755 $(1)/usr/libexec/rpcd/unisoc-nfc
-	chmod 0755 $(1)/usr/libexec/rpcd/unisoc-roaming
+	chmod 0755 $(1)/usr/libexec/rpcd/unisoc-roaming $(1)/usr/libexec/rpcd/unisoc-euicc
 	chmod 0600 $(1)/etc/config/unisoc_apn
-	chmod 0755 $(1)/etc/uci-defaults/97-unisoc-upgrade-policy
+	chmod 0755 $(1)/etc/uci-defaults/97-unisoc-upgrade-policy $(1)/etc/uci-defaults/99-unisoc-wifi-widths
 	chmod 0755 $(1)/etc/init.d/unisoc-cpu
 	chmod 0755 $(1)/etc/init.d/unisoc-modem-ui $(1)/etc/init.d/unisoc-sms-forward $(1)/etc/init.d/unisoc-traffic $(1)/etc/hotplug.d/net/90-unisoc-usb-host $(1)/etc/hotplug.d/iface/90-unisoc-usb-host $(1)/usr/libexec/rpcd/mu300dash $(1)/usr/libexec/unisoc-modem/*
 	chmod 0755 $(1)/etc/init.d/unisoc-ttl $(1)/etc/hotplug.d/iface/92-unisoc-ttl $(1)/etc/hotplug.d/net/92-unisoc-ttl $(1)/etc/uci-defaults/98-unisoc-ttl
@@ -73,6 +73,7 @@ define Package/luci-app-mu300/postinst
 		cp -a "$$old"/. "$$state"/
 	fi
 	ucode /usr/libexec/unisoc-modem/disable-channel-analysis || exit 1
+	ucode /usr/libexec/unisoc-modem/limit-wifi-widths || exit 1
 	ucode /usr/libexec/unisoc-modem/disable-stock-upgrade || exit 1
 	ucode /usr/libexec/unisoc-modem/filter-wifi-ciphers || exit 1
 	rm -f /tmp/luci-indexcache /tmp/luci-modulecache/* 2>/dev/null
