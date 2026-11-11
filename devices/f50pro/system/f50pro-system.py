@@ -28,6 +28,24 @@ KEEP = ('etc/config', 'etc/dropbear', 'etc/shadow', 'etc/passwd', 'etc/group',
         'etc/mu300/hotspot.conf', 'etc/unisoc-modem')
 
 
+# Only audited initialization whose persistent results live in KEEP may be
+# suppressed. Rootfs policies, service links, key cleanup and unknown/new
+# defaults must run again on each fresh overlay, even with --keep-config.
+CONFIG_DEFAULTS = frozenset({
+    '00_uhttpd_ubus', '05-migrate-ten64-gpio', '10_migrate-shadow',
+    '11_network-migrate-bridges', '12_network-generate-ula',
+    '14_migrate-dhcp-release', '14_network-generate-duid',
+    '15_migrate-time-zonename', '15_odhcpd',
+    '30_luci-theme-aurora', '30_luci-theme-bootstrap', '50-attendedsysupgrade',
+    '50-dnsmasq-migrate-ipset.sh', '50-dnsmasq-migrate-resolv-conf-auto.sh',
+    '50-dropbear', '50-migrate-rpcd-ubus-sock.sh', '50-root-passwd',
+    '50_luci-mod-admin-full', '51-attendedsysupgrade-owut', '90-mu300',
+    '95-disable-ap-uapsd', '95-luci-app-attendedsysupgrade-housekeeping',
+    '99-u30pro', 'luci-i18n-base-zh-cn', 'luci-i18n-firewall-zh-cn',
+    'luci-i18n-package-manager-zh-cn', 'luci-i18n-ttyd-zh-cn',
+})
+
+
 def sha(path):
     h = hashlib.sha256()
     with Path(path).open('rb') as stream:
@@ -258,7 +276,7 @@ class Store:
                 dst.parent.mkdir(parents=True,exist_ok=True)
                 if src.is_dir(): shutil.copytree(src,dst)
                 else: shutil.copy2(src,dst)
-            # Preserve executed defaults by name; new migration names still run.
+            # Preserve only audited configuration defaults; rootfs policies rerun.
             inventory = root/'usr/share/f50pro-system/defaults.json'
             if inventory.is_file(): names = json.loads(inventory.read_text())
             elif (root/'rom/etc/uci-defaults').is_dir():
@@ -269,7 +287,7 @@ class Store:
             if not isinstance(names,list) or any(not isinstance(n,str) or not re.fullmatch(r'[A-Za-z0-9_.+-]+',n) for n in names):
                 raise ValueError('Invalid defaults inventory')
             for name in names:
-                if not (root/'etc/uci-defaults'/name).exists():
+                if name in CONFIG_DEFAULTS and not (root/'etc/uci-defaults'/name).exists():
                     dst=upper/'etc/uci-defaults'/name
                     dst.parent.mkdir(parents=True,exist_ok=True)
                     dst.write_text('#!/bin/sh\n# Already applied in the retained configuration.\nexit 0\n')
@@ -294,6 +312,20 @@ class Store:
         s[5:] = ['0','0']; self.save(s)
 
 
+def uci_list(value):
+    if isinstance(value, str): return value.split()
+    if isinstance(value, list) and all(isinstance(v, str) for v in value): return value
+    raise ValueError('Expected UCI string or string list')
+
+
+def management_port(value):
+    if not isinstance(value, str) or not value.isascii() or not value.isdecimal():
+        raise ValueError('Invalid management port')
+    port = int(value)
+    if not 1 <= port <= 65535: raise ValueError('Invalid management port')
+    return port
+
+
 def management_ready(root=Path('/')):
     # Only services enabled at boot are required. Honour their configured ports,
     # including HTTPS-only uhttpd; no Internet or modem dependency.
@@ -316,17 +348,17 @@ def management_ready(root=Path('/')):
                 if isinstance(interface,str): interface=interface.split()
                 if 'lan' not in interface: continue
                 addresses=ipv6 if section.get('AddressFamily')=='ipv6' else [address]
-                endpoints.extend((a,int(section.get('Port','22'))) for a in addresses)
+                for port in uci_list(section.get('Port','22')):
+                    endpoints.extend((a,management_port(port)) for a in addresses)
             else:
                 for key in ('listen_http','listen_https'):
-                    listeners=section.get(key,[])
-                    if isinstance(listeners,str): listeners=[listeners]
-                    for listener in listeners:
-                        host,port=listener.rsplit(':',1)
+                    for listener in uci_list(section.get(key,[])):
+                        host,port=listener.rsplit(':',1) if ':' in listener else ('0.0.0.0',listener)
+                        port=management_port(port)
                         host=host.strip('[]')
-                        if host in ('0.0.0.0',address): endpoints.append((address,int(port)))
-                        elif host=='::': endpoints.extend((a,int(port)) for a in ipv6)
-                        elif host in ipv6: endpoints.append((host,int(port)))
+                        if host in ('0.0.0.0',address): endpoints.append((address,port))
+                        elif host=='::': endpoints.extend((a,port) for a in ipv6)
+                        elif host in ipv6: endpoints.append((host,port))
         if not endpoints: continue  # Explicitly disabled/unbound management service.
         errors=[]
         for host,port in endpoints:

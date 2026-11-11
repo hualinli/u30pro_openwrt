@@ -91,6 +91,64 @@ class State(unittest.TestCase):
             self.assertFalse((upper/'etc/uci-defaults/still-pending').exists())
             self.assertFalse((upper/'etc/uci-defaults/new-migration').exists())
 
+    def test_keep_config_replays_rootfs_policies_and_unknown_defaults(self):
+        policies = ('96-mu300-wifi-ciphers', '97-unisoc-upgrade-policy',
+                    '99-disable-channel-analysis', '99-unisoc-wifi-widths',
+                    '98-unisoc-ttl', '92-mu300-uhttpd-key', 'new-rootfs-policy')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/'running';lower=Path(d)/'new-root'
+            inventory=root/'usr/share/f50pro-system/defaults.json'
+            inventory.parent.mkdir(parents=True)
+            inventory.write_text(json.dumps(['90-mu300','99-u30pro',*policies]))
+            config=root/'etc/config/wireless';config.parent.mkdir(parents=True)
+            config.write_text('user AP and STA')
+            # These scripts succeeded and were removed in the old generation.
+            # Their old rootfs changes are outside KEEP and must be recreated.
+            for name in policies:
+                script=lower/'etc/uci-defaults'/name
+                script.parent.mkdir(parents=True,exist_ok=True)
+                script.write_text('printf "%s\\n" "'+name+'" >> "$RECEIPT"\n')
+            store=Store(Path(d)/'disk');store.base.mkdir(parents=True);(store.base/'data').mkdir()
+            store.save([FORMAT,'legacy','legacy','-','-','0','0'])
+            with patch.dict(Store.activate.__globals__,trial_mount=lambda _:DummyMount()):
+                store.activate(RID,True,root)
+            upper=store.base/'data'/store.state()[2]/'upper'
+            self.assertEqual((upper/'etc/config/wireless').read_text(),'user AP and STA')
+            self.assertTrue((upper/'etc/uci-defaults/90-mu300').is_file())
+            import os, subprocess
+            receipt=Path(d)/'replayed'
+            for name in policies:
+                script=upper/'etc/uci-defaults'/name
+                self.assertFalse(script.exists(),name)
+                subprocess.run(['sh',str(lower/'etc/uci-defaults'/name)],
+                               env=dict(os.environ,RECEIPT=str(receipt)),check=True)
+            self.assertEqual(receipt.read_text().splitlines(),list(policies))
+
+    def test_health_accepts_bare_ports_and_uci_port_lists(self):
+        cases = [('uhttpd', {'listen_http':'80'}, [('192.0.2.1',80)]),
+                 ('uhttpd', {'listen_https':['443','[::]:8443']}, [('192.0.2.1',443)]),
+                 ('dropbear', {'Port':['22']}, [('192.0.2.1',22)]),
+                 ('dropbear', {'Port':['2222','22']}, [('192.0.2.1',2222),('192.0.2.1',22)])]
+        for service,config,expected in cases:
+            with self.subTest(service=service,config=config),tempfile.TemporaryDirectory() as d:
+                root=Path(d);(root/'etc/rc.d').mkdir(parents=True)
+                (root/('etc/rc.d/S50'+service)).touch()
+                def output(args,**kwargs):
+                    if args[2]=='network.interface.lan':
+                        return json.dumps({'up':True,'ipv4-address':[{'address':'192.0.2.1'}]})
+                    return json.dumps({'values':{'main':{'.type':service,**config}}})
+                from unittest.mock import MagicMock
+                effects=[OSError('not listening'),MagicMock()] if len(expected)>1 else None
+                with patch('subprocess.run'),patch('subprocess.check_output',side_effect=output),patch('socket.create_connection',side_effect=effects) as connect:
+                    api['management_ready'](root)
+                    self.assertEqual([c.args[0] for c in connect.call_args_list],expected)
+
+    def test_bad_management_values_raise_controlled_errors(self):
+        for value in (None,22,{},['22',None]):
+            with self.subTest(value=value),self.assertRaises(ValueError):api['uci_list'](value)
+        for value in ('0','65536','-1','abc',None,['22']):
+            with self.subTest(value=value),self.assertRaises(ValueError):api['management_port'](value)
+
     def test_health_uses_configured_ports_and_https_only(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);(root/'etc/rc.d').mkdir(parents=True)

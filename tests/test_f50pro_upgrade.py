@@ -9,17 +9,20 @@ TOP=Path(__file__).resolve().parents[1]
 
 
 class Upgrade(unittest.TestCase):
-    def test_only_backup_operations_can_reach_original_command(self):
+    def test_only_backup_list_and_restore_can_reach_original_command(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);helper=root/'stock';helper.write_text('#!/bin/sh\nprintf "backup:%s\\n" "$*"\n');helper.chmod(0o755)
             script=root/'sysupgrade'
             script.write_text((TOP/'devices/f50pro/system/sysupgrade').read_text().replace('/usr/libexec/f50pro-legacy-sysupgrade',str(helper)))
-            for args in ([],['image.bin'],['-F','image.bin'],['-b','backup','image'],['-l','image'],['-r','backup']):
+            for args in ([],['image.bin'],['-F','image.bin'],['-b','backup','image'],['-l','image'],['-r'],['--restore-backup',''],['-r','--force'],
+                         ['-r','backup','image.bin'],['--restore-backup','backup','--force'],
+                         ['-b','one','-r','two']):
                 result=subprocess.run(['sh',str(script),*args],capture_output=True,text=True)
                 self.assertNotEqual(result.returncode,0,args);self.assertNotIn('backup:',result.stdout)
-            for args in (['-b','archive'],['-b','-'],['-l'],['--list-backup'],['--create-backup','archive']):
+            for args in (['-b','archive'],['-b','-'],['-l'],['--list-backup'],['--create-backup','archive'],
+                         ['-r','archive'],['--restore-backup','/tmp/backup.tar.gz']):
                 result=subprocess.run(['sh',str(script),*args],capture_output=True,text=True)
-                self.assertEqual(result.returncode,0,result.stderr);self.assertIn('backup:',result.stdout)
+                self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(result.stdout,'backup:'+' '.join(args)+'\n')
 
     def test_install_is_idempotent_and_preserves_stock_backup_helper(self):
         api=runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))

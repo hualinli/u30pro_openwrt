@@ -69,6 +69,13 @@ class MountedRoot(unittest.TestCase):
                      'etc/config/test':'factory\n','etc/uci-defaults/90-mu300':'#!/bin/sh\nprintf overwritten > "$F50_TEST_ROOT/etc/config/test"\n','sbin/init':'#!/bin/sh\n',
                      'sbin/sysupgrade':'#!/bin/sh\nexit 0\n','bin/busybox':'fixture','usr/sbin/u30-modemd':'fixture','lib/modules/test/modem.ko':'fixture'}.items():
                     dest=source/path;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(data);dest.chmod(0o755)
+                policies = ('96-mu300-wifi-ciphers', '97-unisoc-upgrade-policy',
+                            '99-disable-channel-analysis', '99-unisoc-wifi-widths')
+                (source/'www').mkdir()
+                for name in policies:
+                    (source/'www'/name).write_text('upstream view')
+                    (source/'etc/uci-defaults'/name).write_text(
+                        'printf patched > "$F50_TEST_ROOT/www/'+name+'"\n')
                 builder['install_runtime'](source)
                 first=p/'first';m=builder['build'](source,first,'test','a'*64)
                 # Loader uses the running kernel release; production manifests
@@ -127,17 +134,24 @@ class MountedRoot(unittest.TestCase):
                 # retained settings; a new named migration must still execute.
                 loader()
                 (root/'newroot/etc/uci-defaults/90-mu300').unlink()
+                for name in policies:
+                    (root/'newroot/www'/name).write_text('old overlay policy')
+                    (root/'newroot/etc/uci-defaults'/name).unlink()
                 (root/'newroot/etc/config/test').write_text('retained custom config')
                 (source/'etc/uci-defaults/95-new-migration').write_text('printf migrated > "$F50_TEST_ROOT/etc/config/migration"\n')
                 builder['install_runtime'](source)
                 third=p/'third';builder['build'](source,third,os.uname().release,'a'*64)
                 rid3=store.stage(third,(os.uname().release,'a'*64))
                 store.activate(rid3,True,root/'newroot');unmount_root();loader()
+                for name in policies:
+                    self.assertEqual((root/'newroot/www'/name).read_text(),'upstream view')
                 for script in sorted((root/'newroot/etc/uci-defaults').iterdir()):
                     subprocess.run(['sh',str(script)],env={**os.environ,'F50_TEST_ROOT':str(root/'newroot')},check=True)
                     script.unlink()  # OpenWrt's boot hook creates the overlay whiteout.
                 self.assertEqual((root/'newroot/etc/config/test').read_text(),'retained custom config')
                 self.assertEqual((root/'newroot/etc/config/migration').read_text(),'migrated')
+                for name in policies:
+                    self.assertEqual((root/'newroot/www'/name).read_text(),'patched')
                 unmount_root()
             finally:
                 for d in mounted:subprocess.run(['umount',str(root/d)],capture_output=True)
