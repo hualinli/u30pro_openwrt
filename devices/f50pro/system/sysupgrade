@@ -5,7 +5,7 @@ case "$#:$1" in
     1:-l|1:--list-backup) ;;
     2:-b|2:--create-backup) [ -n "$2" ] || { echo 'Backup archive path required' >&2; exit 2; } ;;
     2:-r|2:--restore-backup)
-        case "$2" in ''|-*) echo 'Backup archive path required' >&2; exit 2 ;; esac ;;
+        case "$2" in -) ;; ''|-*) echo 'Backup archive path required' >&2; exit 2 ;; esac ;;
     *) echo 'Firmware flashing is disabled: use f50pro-system stage/activate. Backup: sysupgrade -b FILE or -l. Restore: sysupgrade -r FILE.' >&2; exit 1 ;;
 esac
 exec /usr/libexec/f50pro-legacy-sysupgrade "$@"

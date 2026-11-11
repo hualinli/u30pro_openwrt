@@ -1,5 +1,7 @@
 #!/bin/sh
-# Build everything install.sh --build and tools/make-release.sh need from public sources, in one step:
+# Historical MU300/UMS9620 kernel builder; not a F50 Pro build entry.
+# F50 Pro: python3 tools/build-release.py build --profiles f50pro-6.12
+# The historical output layout is:
 #   kernel/build-all.sh            -> out/Image, out/modules/*.ko, out/modules.builtin*, out/modules-u30air/*.ko
 # Sources (pinned commits, downloaded into the docker volume $MU300_KBUILD_VOLUME on first run):
 #   ZTE UMS9620 MiFi 5.4.254 kernel (GPL release published by Enceka)

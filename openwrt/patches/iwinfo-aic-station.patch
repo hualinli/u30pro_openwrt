@@ -1,6 +1,6 @@
 --- a/iwinfo_nl80211.c
 +++ b/iwinfo_nl80211.c
-@@ -1415,10 +1415,131 @@
+@@ -1415,10 +1415,132 @@
  	return (sb.ssid[0] == 0) ? -1 : 0;
  }
  
@@ -124,15 +124,16 @@
  	char *res, bssid[sizeof("FF:FF:FF:FF:FF:FF\0")];
  	struct nl80211_ssid_bssid sb = { };
 +
-+	if (nl80211_is_aic_station(ifname)) {
-+		if (nl80211_aic_peer(nl80211_aic_ifname(ifname), &sb))
++	const char *station = nl80211_aic_ifname(ifname);
++	if (station) {
++		if (nl80211_aic_peer(station, &sb))
 +			return -1;
 +		goto found;
 +	}
  
  	res = nl80211_phy2ifname(ifname);
  
-@@ -1445,6 +1566,7 @@
+@@ -1445,6 +1567,7 @@
  		sb.bssid[6] = strtol(&bssid[15], NULL, 16);
  	}
  
@@ -140,7 +141,7 @@
  	if (sb.bssid[0])
  	{
  		sprintf(buf, "%02X:%02X:%02X:%02X:%02X:%02X",
-@@ -1701,6 +1823,11 @@
+@@ -1701,6 +1824,11 @@
  	struct dirent *de;
  
  	memset(r, 0, sizeof(*r));
@@ -152,7 +153,7 @@
  
  	if ((d = opendir("/sys/class/net")) != NULL)
  	{
-@@ -2499,6 +2626,14 @@
+@@ -2499,6 +2627,14 @@
  	struct dirent *de;
  	struct nl80211_array_buf arr = { .buf = buf, .count = 0 };
  	struct iwinfo_assoclist_entry *e;

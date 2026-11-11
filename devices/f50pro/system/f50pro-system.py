@@ -319,9 +319,13 @@ def uci_list(value):
 
 
 def management_port(value):
-    if not isinstance(value, str) or not value.isascii() or not value.isdecimal():
+    if not isinstance(value, str) or not value or not value.isascii():
         raise ValueError('Invalid management port')
-    port = int(value)
+    if value.isdecimal():
+        port = int(value)
+    else:
+        try: port = socket.getservbyname(value, 'tcp')
+        except OSError as error: raise ValueError('Invalid management service') from error
     if not 1 <= port <= 65535: raise ValueError('Invalid management port')
     return port
 

@@ -75,6 +75,8 @@ class DropShipped(ShellTest):
                          '    *) exit 1 ;;\n'
                          'esac')
         self.stub('logger', 'echo "$*" >> "$STUBLOG/logger.log"')
+        # macOS does not ship sha256sum; use a real portable digest for fixtures.
+        self.stub('sha256sum', "exec python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],\"rb\").read()).hexdigest()+\"  \"+sys.argv[1])' \"$1\"")
 
     def pair(self, name, key, crt=b'certificate\n'):
         (self.etc / f'{name}.key').write_bytes(key)

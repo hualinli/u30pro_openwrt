@@ -126,6 +126,8 @@ class State(unittest.TestCase):
 
     def test_health_accepts_bare_ports_and_uci_port_lists(self):
         cases = [('uhttpd', {'listen_http':'80'}, [('192.0.2.1',80)]),
+                 ('uhttpd', {'listen_http':'http'}, [('192.0.2.1',80)]),
+                 ('dropbear', {'Port':['ssh']}, [('192.0.2.1',22)]),
                  ('uhttpd', {'listen_https':['443','[::]:8443']}, [('192.0.2.1',443)]),
                  ('dropbear', {'Port':['22']}, [('192.0.2.1',22)]),
                  ('dropbear', {'Port':['2222','22']}, [('192.0.2.1',2222),('192.0.2.1',22)])]
@@ -142,6 +144,13 @@ class State(unittest.TestCase):
                 with patch('subprocess.run'),patch('subprocess.check_output',side_effect=output),patch('socket.create_connection',side_effect=effects) as connect:
                     api['management_ready'](root)
                     self.assertEqual([c.args[0] for c in connect.call_args_list],expected)
+
+    def test_management_service_names_use_tcp_and_fail_as_controlled_errors(self):
+        with patch('socket.getservbyname',return_value=8443) as resolve:
+            self.assertEqual(api['management_port']('https-alt'),8443)
+            resolve.assert_called_once_with('https-alt','tcp')
+        with patch('socket.getservbyname',side_effect=OSError('unknown service')):
+            with self.assertRaises(ValueError):api['management_port']('missing-service')
 
     def test_bad_management_values_raise_controlled_errors(self):
         for value in (None,22,{},['22',None]):

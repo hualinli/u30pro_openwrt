@@ -37,7 +37,7 @@ class PublicInputs(unittest.TestCase):
             self.assertEqual(build['installer_paths']({'installer_artifacts':self.root/'unused'}),roots)
             for path in roots.values():path.mkdir()
             lpac=self.root/'lpac';lpac.mkdir()
-            artifact=lpac/'lpac-2.3.0-r1001.apk';artifact.write_bytes(b'TEST ONLY')
+            artifact=lpac/'lpac-2.3.0-r1002.apk';artifact.write_bytes(b'TEST ONLY')
             receipt=runpy.run_path(str(TOP/'openwrt/lpac-state.py'))
             (lpac/'build-id').write_text(receipt['fingerprint']())
             (lpac/'SHA256SUMS').write_text(hashlib.sha256(artifact.read_bytes()).hexdigest()+'  ./'+artifact.name+'\n')

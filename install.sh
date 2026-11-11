@@ -1,5 +1,5 @@
 #!/bin/sh
-# MU300 / ZTE F50 Linux installer. Run on a macOS/Linux host with the device booted in rooted Android (adb + su).
+# Historical MU300 / ZTE F50 installer (not F50 Pro). Run on a macOS/Linux host with the device booted in rooted Android (adb + su).
 #
 #   ./install.sh --check         only inspect the device: is the free eMMC region there and empty? (writes nothing)
 #
@@ -7,7 +7,8 @@
 # to shrink userdata to make one - EXPERIMENTAL, it rewrites the partition table and erases everything in
 # Android, so take a full backup with tools/backup-device.sh first.
 #   ./install.sh                 install Ubuntu, OpenWrt or both from the prebuilt release images
-#   ./install.sh --build         build kernel outputs/root filesystems locally instead (see README "Build and run")
+# F50 Pro builds: python3 tools/build-release.py build --profiles f50pro-6.12
+# --build is retired in this branch; use the F50 Pro build and shared installer.
 # It first brings this copy of the project up to date with GitHub (MU300_NO_SELF_UPDATE=1 skips that), and asks for
 # the language (MU300_LANG=en|tr|zh skips that).
 #
@@ -17,6 +18,13 @@
 # The published images contain no proprietary files: Wi-Fi/Bluetooth firmware and the Android modem/GPU userspace are
 # pulled from *your* device into $MU300_WORK (default: work/), never leave the host except to your device.
 set -eu
+# Reject the retired mode before language prompts, self-update or device access.
+for option in "$@"; do
+    if [ "$option" = --build ]; then
+        echo 'Retired MU300 build mode. Use python3 tools/build-release.py build --profiles f50pro-6.12 and the shared F50 Pro installer.' >&2
+        exit 2
+    fi
+done
 TOP=$(cd "$(dirname "$0")" && pwd)
 KOUT=${MU300_KERNEL_OUT:-$TOP/out}
 WORK=${MU300_WORK:-$TOP/work}
@@ -30,7 +38,7 @@ MODE=prebuilt; CHECK_ONLY=0
 for a in "$@"; do
     case $a in
         --check) CHECK_ONLY=1 ;;
-        --build) MODE=build ;;
+        --build) exit 2 ;;
         --prebuilt) MODE=prebuilt ;;
         -h|--help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) echo "unknown option $a (see --help)" >&2; exit 2 ;;
@@ -548,9 +556,7 @@ case " $OSES " in *" ubuntu "*) reuse ubuntu || {
 esac
 case " $OSES " in *" openwrt "*) reuse openwrt || {
     say "$(t 'Building the OpenWrt root filesystem')"
-    MU300_INPUTS="$WORK" MU300_LUCI_PLUGIN_SRC="$TOP/openwrt/luci-app-mu300" \
-      sh "$TOP/openwrt/build-rootfs.sh" mu300-openwrt-rootfs.tar.gz >/dev/null
-    mv "$TOP/openwrt/mu300-openwrt-rootfs.tar.gz" "$WORK/mu300-openwrt.tar.gz"; } ;;
+    die 'Retired MU300 OpenWrt builder; use tools/build-release.py with f50pro-6.12'; } ;;
 esac
 BUSYBOX=$WORK/busybox; LOGDW=$WORK/tools/logdw/logdw
 PWHASH=$(printf '%s' "$pw1" | docker run --rm -i mu300-ubuntu:24.04 openssl passwd -6 -stdin)

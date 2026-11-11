@@ -1,3 +1,7 @@
+> Historical MU300 reference only. In this F50 Pro branch, use
+> [the maintained F50 Pro build guide](BUILD.zh-CN.md). `install.sh --build`
+> and the old generic OpenWrt builders are retired.
+
 # Building everything yourself
 
 `./install.sh` (prebuilt) needs none of this. Follow this page only if you want to compile the kernel and the root

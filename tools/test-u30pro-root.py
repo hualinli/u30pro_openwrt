@@ -316,14 +316,21 @@ def main():
             shell='''sysupgrade -l > /tmp/f50pro-backup-list
 sysupgrade -b /tmp/f50pro-offline-config-backup.tar.gz
 tar tzf /tmp/f50pro-offline-config-backup.tar.gz | grep -q etc/config/network
+printf synthetic-restore-proof > /tmp/f50pro-stdin-restore-proof
+tar czf /tmp/f50pro-stdin-restore.tar.gz -C / tmp/f50pro-stdin-restore-proof
+rm /tmp/f50pro-stdin-restore-proof
+sysupgrade --restore-backup - < /tmp/f50pro-stdin-restore.tar.gz
+test "$(cat /tmp/f50pro-stdin-restore-proof)" = synthetic-restore-proof
 if sysupgrade -F /tmp/not-an-image; then exit 1; fi
 if firstboot -y; then exit 1; fi
 test ! -e /mnt/mu300-disk/f50pro-system/state
-echo 'PASS config backup, disk-flash rejection and legacy reset rejection'
+echo 'PASS config backup/stdin restore, disk-flash rejection and legacy reset rejection'
 '''
             print(run('chroot /target /bin/sh -ec '+shlex.quote(shell)),end='')
         finally:
             backup.unlink(missing_ok=True)
+            for name in ('f50pro-stdin-restore-proof','f50pro-stdin-restore.tar.gz'):
+                (ROOT/'tmp'/name).unlink(missing_ok=True)
             (ROOT/'tmp/f50pro-backup-list').unlink(missing_ok=True)
         assert json.loads((ROOT/'usr/share/f50pro/component-audit.json').read_text())==PAYLOAD['audit'](ROOT,MODEL)
     for relative in absent:

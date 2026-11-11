@@ -187,6 +187,17 @@ network reload. The action is idempotent and only available in host mode.
 
 ## Build
 
+This F50 Pro branch is supported as a complete firmware build through
+`tools/build-release.py` (see [the firmware build guide](../../docs/BUILD.zh-CN.md)).
+Copying this directory alone does **not** provide the patched eUICC client:
+eSIM downloads require our lpac 2.3.0-r1002, including its `profile download -S`
+credential handshake from [lpac-stdio.patch](../lpac-stdio.patch). The ordinary
+`+lpac` package dependency may install stock lpac and does not satisfy that
+protocol. If adapting the standalone package, you must also port and build that
+patch; copying the panel or installing stock lpac alone is insufficient.
+
+The generic package layout can still be built as follows:
+
 Copy this directory alone to `package/luci-app-mu300` in any compatible OpenWrt
 buildroot, select `LuCI -> Applications -> luci-app-mu300`, and build normally.
 No file outside this directory is copied into the package; platform-specific AT

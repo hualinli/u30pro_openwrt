@@ -38,7 +38,7 @@ python3 tools/build-release.py run --workspace /path/to/openwrt-build \
 输出在 `{workspace}/artifacts/u30pro-iwinfo/`：补丁 APK、从同一公开版本源码
 构建的原版回退 APK、从补丁 APK 实际解出的库及输入/文件摘要回执。
 APK 打包会精简 ELF，因此核对最终安装文件，不使用 staging_dir 中未精简
-的开发库作运行产物回执。包名/ABI 保持 libiwinfo20230701，补丁修订号 r100。
+的开发库作运行产物回执。包名/ABI 保持 libiwinfo20230701，补丁修订号 r102（此前为 r101；本次修正 BSSID 别名重复解析）。
 
 `tools/u30pro-build-all.py` 编译该组件；`tools/u30pro-package.py sources`
 通过 apk 安装已验证的本地包并写入构建回执。原版回退包不装进固件。
