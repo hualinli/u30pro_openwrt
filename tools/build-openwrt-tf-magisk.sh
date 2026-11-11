@@ -1,4 +1,7 @@
 #!/bin/sh
+# This F50 Pro branch has one reviewed native build/assembly path.
+echo 'Retired MU300/TF build entry point. Use python3 tools/build-release.py for f50pro-6.12.' >&2
+exit 2
 # Build a Magisk-installable OpenWrt-on-TF package with Linux 6.18 or 7.2.
 # Usage: MU300_KERNEL=6.18|7.2 MU300_INPUTS=work tools/build-openwrt-tf-magisk.sh [OUT.zip]
 # The TF image includes the standalone LuCI package from openwrt/luci-app-mu300.

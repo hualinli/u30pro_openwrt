@@ -1,4 +1,7 @@
 #!/bin/sh
+# This F50 Pro branch has one reviewed native build/assembly path.
+echo 'Retired MU300/TF build entry point. Use python3 tools/build-release.py for f50pro-6.12.' >&2
+exit 2
 # Maintainer: build the generic release assets used by ./install.sh (prebuilt mode) and optionally publish them.
 #   tools/make-release.sh TAG             build into release/TAG and audit the contents
 #   tools/make-release.sh TAG --publish   also create/update the GitHub release (gh)

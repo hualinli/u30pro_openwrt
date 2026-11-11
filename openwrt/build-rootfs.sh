@@ -1,4 +1,7 @@
 #!/bin/sh
+# This F50 Pro branch has one reviewed native build/assembly path.
+echo 'Retired MU300/TF build entry point. Use python3 tools/build-release.py for f50pro-6.12.' >&2
+exit 2
 # Build the MU300 OpenWrt (or ImmortalWrt) rootfs tarball (runs on the host; needs Docker with arm64 support).
 #   openwrt/build-rootfs.sh OUT.tar.gz
 #   MU300_FLAVOUR=immortalwrt openwrt/build-rootfs.sh OUT.tar.gz

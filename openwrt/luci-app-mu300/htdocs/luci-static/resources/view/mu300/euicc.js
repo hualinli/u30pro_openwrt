@@ -78,6 +78,9 @@ Object.assign(words,{
  '安全元件':['Secure element','Güvenli öğe'],
  '默认':['Default','Varsayılan'],
  '安装预览':['Installation preview','Yükleme önizlemesi'],
+ '请在 3 分钟内确认，超时将自动取消安装':['Confirm within 3 minutes; installation is cancelled when time expires','3 dakika içinde onaylayın; süre dolunca kurulum iptal edilir'],
+ '预览已超时，正在取消…':['Preview expired; cancelling…','Önizleme süresi doldu; iptal ediliyor…'],
+ '安装预览已超时，未安装配置，请重新发起下载':['Installation preview expired; no profile was installed. Start the download again','Kurulum önizlemesinin süresi doldu; profil yüklenmedi. İndirmeyi yeniden başlatın'],
  '运营商':['Provider','Sağlayıcı'],
  '配置名称':['Profile name','Profil adı'],
  '确认安装此配置？':['Install this profile?','Bu profil yüklensin mi?'],
@@ -155,7 +158,7 @@ function t(s){var lang=M.uiLanguage();return lang==='zh'?s:(words[s]||[s,s])[lan
 function el(tag,text,cls){var n=document.createElement(tag);if(text!=null)n.textContent=t(text);if(cls)n.className=cls;return n;}
 function button(text,click,cls){var b=el('button',text,'mud-btn '+(cls||''));b.type='button';b.onclick=click;return b;}
 var errorText={no_sim:'未插卡',not_euicc:'当前卡不是 eUICC，或无法选择其管理应用',apdu_select:'当前卡不是 eUICC，或无法选择其管理应用',modem_unavailable:'模组暂不可用',modem_busy:'模组正忙，请稍后重试',at_rejected:'模组拒绝了 APDU 请求，请核对接口设置',at_timeout:'AT 请求超时，请重新读取确认卡片状态',card_changed:'卡槽已改变，请重新读取',operation_busy:'已有 eUICC 操作正在执行',operation_interrupted:'操作中断，请重新读取卡片确认结果，不要直接重复下载或删除',operation_timeout:'操作超时，请重新读取卡片确认结果',profile_enabled:'请先停用此配置再删除',profile_missing:'配置已不存在，请重新读取',lpac_missing:'系统未安装 lpac，请更新完整固件',activation_invalid:'激活码格式无效'};
-Object.assign(errorText,{server_ca:'eSIM 信任证书缺失或损坏，请更新完整固件',server_tls:'服务器证书校验失败，请核对设备时间和 CA 证书',server_timeout:'运营商服务器连接超时',server_unavailable:'无法连接运营商服务器，请检查设备网络',request_changed:'任务参数已改变，请重新读取卡片',cancelled:'操作已取消，请重新读取卡片确认状态',readback_failed:'操作已提交，但回读未确认，请重新读取卡片，不要重复执行',apdu_channel:'此模组暂未提供可用的逻辑通道',apdu_reply:'eUICC 返回的数据不完整，请重新读取'});
+Object.assign(errorText,{preview_expired:'安装预览已超时，未安装配置，请重新发起下载',server_ca:'eSIM 信任证书缺失或损坏，请更新完整固件',server_tls:'服务器证书校验失败，请核对设备时间和 CA 证书',server_timeout:'运营商服务器连接超时',server_unavailable:'无法连接运营商服务器，请检查设备网络',request_changed:'任务参数已改变，请重新读取卡片',cancelled:'操作已取消，请重新读取卡片确认状态',readback_failed:'操作已提交，但回读未确认，请重新读取卡片，不要重复执行',apdu_channel:'此模组暂未提供可用的逻辑通道',apdu_reply:'eUICC 返回的数据不完整，请重新读取'});
 var CSS=`
 .mud.mud-euicc{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:1200px;margin:0 auto}.mud-euicc .eu-heading h2{margin:0;padding:0;border:0}.mud-euicc .eu-heading p{margin:8px 0 0;max-width:64ch;font-size:.78rem;color:var(--text-muted,var(--text-light,#888))}
 .mud-euicc .eu-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -300,7 +303,16 @@ return view.extend({
   var self=this;if(self.disposed)return;if(!self.root.isConnected){self.unload();return;}self.busy=true;self.controls();if(!self.mask)self.overlay(true);
   try{var r=await status(self.job);if(self.disposed)return;if(!r.ok)throw Error(r.error);self.action=r.action;if(r.slot!==self.slot.value)throw Error('card_changed');
    if(r.state==='running'){
-    if(r.preview){self.overlay(false);var box=el('div',null,'eu-confirm');[['运营商',(r.metadata||{}).serviceProviderName],['配置名称',(r.metadata||{}).profileName],['ICCID',(r.metadata||{}).iccid]].forEach(function(v){box.append(el('strong',v[0]),el('span',v[1]||'—'));});box.append(el('p','确认安装此配置？'));var accepted=await M.confirmBox(t('安装预览'),null,{content:box,okText:t('确认')});if(self.disposed||!self.root.isConnected)return;var reply=await answer(self.job,!!accepted);if(!reply.ok)throw Error(reply.error);self.overlay(true);}
+    if(r.preview){
+     var remaining=Number(r.preview_remaining);if(!Number.isFinite(remaining)||remaining<0)throw Error('operation_interrupted');
+     var deadline=Date.now()+remaining*1000;
+     if(deadline<=Date.now()){self.progress.textContent=t('预览已超时，正在取消…');self.timer=window.setTimeout(function(){self.watch();},500);return;}
+     self.overlay(false);var box=el('div',null,'eu-confirm');[['运营商',(r.metadata||{}).serviceProviderName],['配置名称',(r.metadata||{}).profileName],['ICCID',(r.metadata||{}).iccid]].forEach(function(v){box.append(el('strong',v[0]),el('span',v[1]||'—'));});box.append(el('p','确认安装此配置？'),el('p','请在 3 分钟内确认，超时将自动取消安装'));
+     var accepted=await M.confirmBox(t('安装预览'),null,{content:box,okText:t('确认'),timeout:Math.max(1,deadline-Date.now())});
+     if(self.disposed||!self.root.isConnected)return;
+     if(Date.now()<deadline){var reply=await answer(self.job,!!accepted);if(!reply.ok){if(reply.error!=='invalid_request'&&reply.error!=='operation_interrupted')throw Error(reply.error);self.overlay(true);self.timer=window.setTimeout(function(){self.watch();},500);return;}}
+     self.overlay(true);
+    }
     if(r.write&&r.write.total>0)self.progress.textContent=t('正在安装配置…')+' '+r.write.percent+'% · '+r.write.written+' / '+r.write.total+' B';else self.progress.textContent=t(self.stage(r.stage));self.timer=window.setTimeout(function(){self.watch();},1000);return;}
    sessionStorage.removeItem('unisoc-euicc-job');self.job=null;self.busy=false;self.overlay(false);if(r.state!=='done')throw Error(r.submitted?'readback_failed':r.error);self.data=r.result;self.paint();self.state.textContent=t('已识别 eUICC')+' · '+t('操作完成');
   }catch(e){self.fail(e);}

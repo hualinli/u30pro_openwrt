@@ -92,7 +92,7 @@ selection, never through another serial reader. There is no screen or hangup API
 The local SMS delivery channel retains its existing carrier-cost confirmation.
 
 The eSIM page manages an actual eUICC in the selected card source using the
-patched lpac 2.3.0-r1001. Profile writes require explicit confirmation; downloads
+patched lpac 2.3.0-r1002. Profile writes require explicit confirmation; downloads
 do not auto-enable a profile. Physical card routing and eUICC jobs share an
 inherited lock. See docs/EUICC.zh-CN.md for build and acceptance boundaries.
 

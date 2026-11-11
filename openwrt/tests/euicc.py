@@ -254,7 +254,9 @@ class Workflow(unittest.TestCase):
         with patch.object(e,'lpac',side_effect=[self.info(),[],None,[],[]]) as run:
             e.perform(r,Card(),lambda _:None)
         commands=[c.args[0] for c in run.call_args_list]
-        self.assertEqual(commands[2],['profile','download','-p','-a',r['activation'],'-c','1234'])
+        self.assertEqual(commands[2],['profile','download','-p','-S'])
+        self.assertEqual(run.call_args_list[2].kwargs['credentials'],{'activation':r['activation'],'confirmation':'1234'})
+        self.assertNotIn(r['activation'],str(commands))
         self.assertFalse(any('enable' in c or '-i' in c for c in commands))
 
     def test_notification_batch_keeps_failed_entries_and_verifies_selected_card(self):
@@ -282,6 +284,33 @@ class Workflow(unittest.TestCase):
 
 
 class Preview(unittest.TestCase):
+    def test_preview_expiry_retires_fifo_and_publishes_a_deadline(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(e,'RUN',Path(d)):
+            records=[];state={'state':'running'};key='a'*32
+            with patch.object(e,'atom',side_effect=lambda _p,v:records.append(dict(v))),patch.object(e.select,'select',return_value=([],[],[])):
+                with self.assertRaisesRegex(e.Failure,'preview_expired'):e.preview_confirmation(key,state)
+            self.assertTrue(records[0]['preview'])
+            self.assertGreater(records[0]['preview_deadline'],0)
+            self.assertFalse(records[-1]['preview'])
+            self.assertNotIn('preview_deadline',records[-1])
+            self.assertFalse((Path(d)/('answer-'+key)).exists())
+            self.assertIsNone(e.CONTROL['preview_fd'])
+
+    def test_credentials_use_the_pipe_without_corrupting_following_protocol(self):
+        script='''import json,sys,os
+print(json.dumps({'type':'input','payload':{'func':'download_credentials'}}),flush=True)
+codes=json.loads(sys.stdin.readline())
+assert codes=={'activation':'LPA:1$rsp.example$synthetic-token','confirmation':'synthetic-confirm'}
+assert codes['activation'] not in str(sys.argv)
+assert codes['confirmation'] not in str(os.environ)
+print(json.dumps({'type':'apdu','payload':{'func':'connect','param':None}}),flush=True)
+assert json.loads(sys.stdin.readline())=={'type':'apdu','payload':{'ecode':0}}
+print(json.dumps({'type':'lpa','payload':{'code':0,'data':None}}),flush=True)
+'''
+        with patch.object(e,'LPAC',sys.executable),patch.dict(e.CONTROL,cancelled=False):
+            e.lpac(['-u','-c',script],e.APDU(Card(),'csim'),lambda _:None,
+                   credentials={'activation':'LPA:1$rsp.example$synthetic-token','confirmation':'synthetic-confirm'})
+
     def test_real_child_process_waits_for_preview_and_drops_the_profile_icon(self):
         for accepted in (True,False):
             script='''import json,sys
@@ -323,6 +352,18 @@ class Jobs(unittest.TestCase):
                    request_hash=hashlib.sha256(e.dump(dict(sorted(req.items()))).encode()).hexdigest())
         state.update(extra);e.atom(e.job_path(req['job']),state)
         return state
+
+    def test_expired_preview_answer_is_rejected_before_opening_fifo(self):
+        state={'ok':1,'state':'running','preview':True,'preview_deadline':0}
+        with patch.object(e,'status',return_value=state),patch.object(e.os,'open') as open_fifo:
+            with self.assertRaisesRegex(e.Failure,'invalid_request'):
+                e.control({'job':'a'*32,'accept':True},'answer')
+            open_fifo.assert_not_called()
+
+    def test_preview_remaining_uses_server_time_without_client_clock_dependency(self):
+        self.state(preview=True,preview_deadline=200)
+        with patch.object(e.time,'time',return_value=180):
+            self.assertEqual(e.status('1'*32)['preview_remaining'],20)
 
     def test_same_job_retry_returns_original_result_without_spawning(self):
         self.state()
@@ -381,6 +422,41 @@ class NativeLPAC(unittest.TestCase):
     def setUp(self):
         binary=os.environ['UNISOC_LPAC_REFERENCE'];self.assertTrue(Path(binary).is_file())
         change=patch.object(e,'LPAC',binary);change.start();self.addCleanup(change.stop)
+
+    def test_native_stdin_credentials_reject_malformed_or_unbounded_input(self):
+        cases=[{}, {'activation':'LPA:1$rsp.example$id$$1','confirmation':''}, {'activation':'LPA:1$rsp.example$id','confirmation':[]},
+               {'activation':'LPA:1$rsp.example$id','confirmation':'','extra':1},
+               {'activation':'x'*17000,'confirmation':''}]
+        for credentials in cases:
+            with self.subTest(size=len(str(credentials))):
+                stages=[]
+                with patch.object(e,'http_request',side_effect=AssertionError('unexpected carrier traffic')):
+                    with self.assertRaises(e.Failure):
+                        e.lpac(['profile','download','-S'],e.APDU(Card(),'csim'),stages.append,credentials=credentials)
+                self.assertNotIn('es10b_get_euicc_challenge_and_info',stages)
+                self.assertNotIn('es10a_get_euicc_configured_addresses',stages)
+
+    def test_native_download_handshake_reads_codes_before_download(self):
+        credentials={'activation':'LPA:1$rsp.example$synthetic-token','confirmation':'synthetic-confirm'}
+        original=subprocess.Popen;seen=[]
+        def launch(args,**kwargs):
+            self.assertNotIn(credentials['activation'],str(args))
+            self.assertNotIn(credentials['confirmation'],str(kwargs.get('env',{})))
+            proc=original(args,**kwargs)
+            if Path('/proc',str(proc.pid),'cmdline').is_file():
+                self.assertNotIn(credentials['activation'].encode(),Path('/proc',str(proc.pid),'cmdline').read_bytes())
+            seen.append(args)
+            return proc
+        card=Card();stages=[]
+        # The synthetic card intentionally rejects the download-only command.
+        # Reaching it proves -S parsed the valid code; no carrier is contacted.
+        with patch.object(e.subprocess,'Popen',side_effect=launch),patch.object(e,'http_request',side_effect=AssertionError('unexpected carrier traffic')):
+            with self.assertRaises(e.Failure):
+                e.lpac(['profile','download','-p','-S'],e.APDU(card,'csim'),stages.append,credentials=credentials)
+        self.assertTrue(card.commands)
+        self.assertIn('es10b_get_euicc_challenge_and_info',stages)
+        self.assertNotIn('es10a_get_euicc_configured_addresses',stages)
+        self.assertEqual(seen[0][1:],['profile','download','-p','-S'])
 
     def test_official_lpac_chip_profiles_and_notifications_with_both_at_adapters(self):
         for transport in ('csim','logical'):

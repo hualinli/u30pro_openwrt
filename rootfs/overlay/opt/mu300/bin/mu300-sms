@@ -473,7 +473,10 @@ sim_list() {
 cmd_sync() {
     # Scoped native reception and legacy direct mode are PDU-only. Manual
     # refresh must use the same importer so multipart identity is retained.
-    if [ -n "${MU300_SIM_SLOT:-}" ] || [ -f "$DIRECT_FLAG" ]; then
+    if [ -n "${MU300_SIM_SLOT:-}" ]; then
+        cmd_archive_sim incoming
+        return $?
+    elif [ -f "$DIRECT_FLAG" ]; then
         cmd_archive_sim
         return $?
     fi
@@ -685,17 +688,36 @@ EOF
 cmd_archive_sim() {
     sms_op_lock
     pool_init
+    local reply store=SM
+    if [ "${1:-}" = incoming ]; then
+        # mem3 names the incoming store. Query through the existing scoped AT
+        # owner while holding the SMS operation lock; never infer it from NR0.
+        reply=$(at 'AT+CPMS?' 6) || die "cannot query incoming SMS storage"
+        printf '%s\n' "$reply" | grep -q '^OK' || die "incoming storage query was refused"
+        store=$(printf '%s\n' "$reply" | awk -F'"' '/^\+CPMS:/ && NF == 7 { print $6; exit }')
+        case $store in SM|ME) ;; *) die "unsupported incoming SMS storage" ;; esac
+    fi
+    archive_store "$store" || { sms_op_unlock; return 1; }
+    # Class-2/SIM-resident messages and pre-existing SM originals can coexist
+    # with an ME incoming target. Drain both through the same scoped owner,
+    # without releasing the operation lock or issuing any bulk deletion.
+    if [ "${1:-}" = incoming ] && [ "$store" = ME ]; then
+        archive_store SM || { sms_op_unlock; return 1; }
+    fi
+    sms_op_unlock
+}
+
+archive_store() {
     local reply tmp sorted idx stat pdu check hash archive part count=0 planned used
-    local receive_source=${MU300_SMS_IMPORT_SOURCE:-sim}
+    local store=$1 receive_source=${MU300_SMS_IMPORT_SOURCE:-sim}
     case $receive_source in sim|stored-live) ;; *) die "invalid archive receive source" ;; esac
-    reply=$(at 'AT+CPMS="SM"' 6) || die "cannot select SIM storage"
+    reply=$(at "AT+CPMS=\"$store\"" 6) || die "cannot select SMS storage"
     printf '%s\n' "$reply" | grep -q '^OK' || die "SIM storage was refused"
     used=$(printf '%s\n' "$reply" | awk -F'[,:]' '/^\+CPMS:/ { gsub(/ /,"",$2); print $2; exit }')
     case $used in ''|*[!0-9]*) die "SIM capacity response was invalid" ;; esac
-    record_storage SM "$reply"
+    record_storage "$store" "$reply"
     if [ "$used" -eq 0 ]; then
         echo "SIM archive: no stored messages"
-        sms_op_unlock
         return 0
     fi
     reply=$(at 'AT+CMGF=0' 6) || die "cannot select PDU mode"
@@ -738,10 +760,9 @@ cmd_archive_sim() {
         count=$((count + 1))
     done < "$sorted"
     rm -f "$tmp" "$sorted"
-    reply=$(at 'AT+CPMS="SM"' 6 2>/dev/null || true)
-    record_storage SM "$reply"
+    reply=$(at "AT+CPMS=\"$store\"" 6 2>/dev/null || true)
+    record_storage "$store" "$reply"
     echo "SIM archive: $count slot(s) freed; original PDUs retained in $POOL/archive"
-    sms_op_unlock
     [ "$count" -eq "$planned" ] || return 1
 }
 
@@ -1006,6 +1027,7 @@ usage: mu300-sms list [PAGE]     paged inbox, newest first (MU300_SMS_PAGE per p
        mu300-sms sync            pull everything AT+CMGL lists into the pool
        mu300-sms import-pdu FILE  save a persisted +CMT PDU before acknowledging it
        mu300-sms archive-sim      verify local PDU copies, then free SIM slots
+       mu300-sms archive-received archive the scoped incoming SM/ME store
 pool: $POOL (MU300_SMS_POOL to move it)
 EOF
 }
@@ -1020,6 +1042,7 @@ case ${1:-list} in
     sync)   cmd_sync ;;
     import-pdu) shift; cmd_import_pdu "$@" ;;
     archive-sim) cmd_archive_sim ;;
+    archive-received) cmd_archive_sim incoming ;;
     -h|--help|help) usage ;;
     *) usage; exit 2 ;;
 esac

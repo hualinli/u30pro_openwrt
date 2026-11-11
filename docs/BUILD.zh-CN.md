@@ -99,3 +99,8 @@ Android 槽的 boot / vendor_boot / init_boot / dtbo，保留其 DTB、启动容
 刷新已经打过包的根文件系统不依赖旧 ZIP 是否还在；仍核对工作区归属、系统基底、
 机型、当前源码、Image/模块及原生运行程序。失败的下载或组包现场保留供排查，
 不自动清理用户备份、历史包或编译缓存。
+
+
+本 F50 Pro 专属分支已停用 `openwrt/build-rootfs.sh`、`tools/make-release.sh` 和
+`tools/build-openwrt-tf-magisk.sh` 三个旧 MU300／TF 入口；调用会在任何下载、删除
+或组装前退出并指向 `tools/build-release.py`。不要通过设置构建锁变量绕过入口。

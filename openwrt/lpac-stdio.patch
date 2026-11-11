@@ -37,3 +37,68 @@
          return -1;
      }
  
+--- a/src/applet/profile/download.c
++++ b/src/applet/profile/download.c
+@@ -17,7 +17,7 @@
+ #include <string.h>
+ #include <unistd.h>
+ 
+-static const char *opt_string = "s:m:i:c:a:ph?";
++static const char *opt_string = "s:m:i:c:a:pSh?";
+ 
+ static volatile int cancelled = 0;
+ 
+@@ -78,6 +78,7 @@
+     char *confirmation_code = NULL;
+     char *activation_code = NULL;
+     int interactive_preview = 0;
++    int stdin_codes = 0;
+ 
+     _cleanup_(es10a_euicc_configured_addresses_free) struct es10a_euicc_configured_addresses configured_addresses = {0};
+     struct es10b_load_bound_profile_package_result download_result = {0};
+@@ -104,6 +105,9 @@
+             if (strncmp(activation_code, "LPA:", 4) == 0) {
+                 activation_code += 4; // ignore uri scheme
+             }
++            break;
++        case 'S':
++            stdin_codes = 1;
+             break;
+         case 'p':
+             interactive_preview = 1;
+@@ -124,6 +128,35 @@
+         }
+     }
+ 
++    if (stdin_codes) {
++        char input[16384];
++        if (fputs("{\"type\":\"input\",\"payload\":{\"func\":\"download_credentials\"}}\n", stdout) < 0 || fflush(stdout)) return -1;
++        if (activation_code || confirmation_code || smdp || matchingId || imei ||
++            !fgets(input, sizeof(input), stdin) || !strchr(input, '\n')) {
++            return -1;
++        }
++        cJSON *codes = cJSON_Parse(input);
++        memset(input, 0, sizeof(input));
++        cJSON *activation = cJSON_GetObjectItemCaseSensitive(codes, "activation");
++        cJSON *confirmation = cJSON_GetObjectItemCaseSensitive(codes, "confirmation");
++        if (!cJSON_IsObject(codes) || cJSON_GetArraySize(codes) != 2 ||
++            !cJSON_IsString(activation) || !cJSON_IsString(confirmation) ||
++            !activation->valuestring[0] || strlen(activation->valuestring) > 8192 ||
++            strlen(confirmation->valuestring) > 512) {
++            cJSON_Delete(codes);
++            return -1;
++        }
++        activation_code = strdup(activation->valuestring);
++        confirmation_code = strdup(confirmation->valuestring);
++        cJSON_Delete(codes);
++        if (!activation_code || !confirmation_code) return -1;
++        if (!confirmation_code[0]) {
++            free(confirmation_code);
++            confirmation_code = NULL;
++        }
++        if (strncmp(activation_code, "LPA:", 4) == 0) activation_code += 4;
++    }
++
+     if (activation_code != NULL) {
+         // SGP.22 v2.2.2; Page 111
+         // Section: 4.1 (Activation Code)

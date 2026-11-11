@@ -92,11 +92,10 @@ setup_sms() {
     # Some firmware rejects service selection but supports stored SMS. Its
     # optional CSMS result must not prevent a verified stored-mode receive.
     at_ok 'AT+CSMS=1' || echo 'mu300-smsd: SMS service selection refused; checking stored reception' >&2
-    # CPMS mem3 is the incoming store; selecting mem1 alone would leave a
-    # stock ME target while our scoped archiver reads SM. Set all three.
-    at_ok 'AT+CPMS="SM","SM","SM"' || return 1
+    # Keep the firmware's incoming store. The scoped archiver queries mem3
+    # and reads that exact SM/ME store using the supported one-argument form.
     at_ok 'AT+CNMI=2,1,0,0,0' || return 1
-    MU300_SMS_IMPORT_SOURCE=sim "$SMS" archive-sim || return 1
+    MU300_SMS_IMPORT_SOURCE=sim "$SMS" archive-received || return 1
     echo "mu300-smsd: slot-scoped stored PDU reception enabled" >&2
 }
 # Subscribe before changing CNMI/scanning storage, so an arrival between
@@ -108,7 +107,7 @@ if ! sim_absent && setup_sms; then sim_configured=1; fi
 sync_fallback() {
     # PDU archival keeps CMGF=0 and validates each exact storage index before
     # deletion. No ambiguous direct-PDU import or duplicate CNMA is involved.
-    MU300_SMS_IMPORT_SOURCE=stored-live "$SMS" archive-sim
+    MU300_SMS_IMPORT_SOURCE=stored-live "$SMS" archive-received
 }
 
 signature() {

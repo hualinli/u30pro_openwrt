@@ -41,7 +41,8 @@ try {
     if(!state.supported)die('offload_unsupported');
     // A pending firewall edit must stay pending, rather than being silently
     // applied or left ready to overwrite this setting on the next LuCI save.
-    for(let path in [ROOT+'/tmp/.uci/firewall',ROOT+'/var/run/uci/firewall'])
+    for(let path in [ROOT+'/tmp/.uci/firewall',ROOT+'/var/run/uci/firewall',
+                     ...(fs.glob(ROOT+'/var/run/rpcd/uci-*/firewall') || [])])
         if((fs.stat(path)?.size || 0)>0)die('offload_pending_changes');
     let id=section(), old=cfg.get('firewall',id,'flow_offloading');
     let saved=fs.readfile(MARK), updated=saved;

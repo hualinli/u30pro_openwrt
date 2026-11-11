@@ -67,6 +67,7 @@ pdu=os.environ['TEST_PDU']
 if cmd=='+CSMS=1' and int(os.environ['TARGET_SLOT'])==1:
     print('ERROR');raise SystemExit(0)
 elif cmd=='+CPIN?':print('+CPIN: READY')
+elif cmd=='+CPMS?':print('+CPMS: "SM",0,50,"SM",0,50,"SM",0,50')
 elif cmd=='+CPMS="SM"':print('+CPMS: %d,50,0,50,0,50'%int(active))
 elif cmd=='+CMGL=4' and active:print('+CMGL: 7,0,,20\\n'+pdu)
 elif cmd=='+CMGR=7' and active:print('+CMGR: 0,,20\\n'+pdu)
@@ -105,8 +106,9 @@ print('OK')
                     queries=[json.loads(line) for line in (base/'commands').read_text().splitlines()]
                     for slot in (0,1):
                         setup=[cmd for owner,cmd in queries if owner==slot]
-                        self.assertIn('+CPMS="SM","SM","SM"',setup)
-                        self.assertLess(setup.index('+CPMS="SM","SM","SM"'),setup.index('+CMGL=4') if '+CMGL=4' in setup else len(setup))
+                        self.assertNotIn('+CPMS="SM","SM","SM"',setup)
+                        self.assertIn('+CPMS?',setup)
+                        self.assertLess(setup.index('+CPMS?'),setup.index('+CMGL=4') if '+CMGL=4' in setup else len(setup))
                     self.assertTrue(all(slot==target or target==2 for slot,cmd in queries if cmd.startswith(('+CMGR=','+CMGD='))))
                     # The two pools retain identical SMS content independently.
                     target=0 if target==2 else target

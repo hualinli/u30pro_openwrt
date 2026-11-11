@@ -314,7 +314,7 @@ def http_request(req):
         connection.close()
 
 
-def lpac(args, adapter, progress):
+def lpac(args, adapter, progress, credentials=None):
     if CONTROL['cancelled']:
         raise Failure('cancelled')
     # Drivers selected explicitly: OpenWrt's UCI wrapper must not choose uqmi.
@@ -354,6 +354,7 @@ def lpac(args, adapter, progress):
         thread.start()
     deadline = time.monotonic() + 600
     try:
+        credentials_sent = False
         ended = set()
         while len(ended) != 2:
             left = deadline - time.monotonic()
@@ -386,6 +387,12 @@ def lpac(args, adapter, progress):
                 answer = adapter.request(payload) if kind == 'apdu' else http_request(payload)
                 proc.stdin.write((dump({'type': kind, 'payload': answer}) + '\n').encode())
                 proc.stdin.flush()
+            elif kind == 'input':
+                if credentials is None or credentials_sent or payload != {'func': 'download_credentials'}:
+                    raise Failure('lpac_reply')
+                proc.stdin.write((dump(credentials) + '\n').encode())
+                proc.stdin.flush()
+                credentials_sent = True
             elif kind == 'progress':
                 stage = payload.get('message', '')
                 if writer:
@@ -412,6 +419,8 @@ def lpac(args, adapter, progress):
                 raise Failure('lpac_reply')
         if proc.wait(timeout=3) or not final or final.get('code') != 0:
             raise Failure('cancelled' if CONTROL['cancelled'] else 'lpac_failed')
+        if credentials is not None and not credentials_sent:
+            raise Failure('lpac_reply')
         return final.get('data')
     except (json.JSONDecodeError, UnicodeError, BrokenPipeError):
         raise Failure('lpac_reply')
@@ -573,10 +582,8 @@ def perform(data, owner, progress):
             info['diagnostic'] = 'delete_response_lost_verified_absent'
         progress('command_completed')
     elif action == 'download':
-        args = ['profile', 'download', '-p', '-a', data['activation']]
-        if data.get('confirmation'):
-            args.extend(['-c', data['confirmation']])
-        lpac(args, adapter, progress)
+        lpac(['profile', 'download', '-p', '-S'], adapter, progress,
+             credentials={'activation': data['activation'], 'confirmation': data.get('confirmation', '')})
         progress('command_completed')
     elif action == 'notifications':
         notifications = lpac(['notification', 'list'], adapter, progress)
@@ -644,7 +651,10 @@ def status(key):
         raise Failure('invalid_job')
     if state.get('state') == 'running' and (not state.get('ticks') or process_ticks(state.get('pid')) != state.get('ticks')):
         state.update(state='failed', error='operation_interrupted')
-    return {k: v for k, v in state.items() if k != 'request_hash'}
+    result = {k: v for k, v in state.items() if k != 'request_hash'}
+    if state.get('preview'):
+        result['preview_remaining'] = max(0, state.get('preview_deadline', 0)-time.time())
+    return result
 
 
 def start(data):
@@ -699,6 +709,27 @@ def start(data):
         os.close(fd)  # child holds the same flock; never explicitly unlock here.
 
 
+def preview_confirmation(key, state):
+    path = RUN / ('answer-' + key)
+    os.mkfifo(path, 0o600)
+    answer_fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+    CONTROL['preview_fd'] = answer_fd
+    try:
+        state.update(stage='preview', preview=True, preview_deadline=time.time()+180)
+        atom(job_path(key), state)
+        ready = select.select([answer_fd], [], [], 180)[0]
+        if not ready:
+            raise Failure('preview_expired')
+        return os.read(answer_fd, 1) == b'y' and not CONTROL['cancelled']
+    finally:
+        CONTROL['preview_fd'] = None
+        os.close(answer_fd)
+        path.unlink(missing_ok=True)
+        state['preview'] = False
+        state.pop('preview_deadline', None)
+        atom(job_path(key), state)
+
+
 def worker(key, fd):
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(Failure('operation_interrupted')))
     def cancel(*_):
@@ -723,21 +754,7 @@ def worker(key, fd):
             if stage in ('metadata', 'writing'):
                 state['metadata' if stage == 'metadata' else 'write'] = detail
             if stage == 'preview':
-                path = RUN / ('answer-' + key)
-                os.mkfifo(path, 0o600)
-                answer_fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
-                CONTROL['preview_fd'] = answer_fd
-                try:
-                    state.update(stage='preview', preview=True)
-                    atom(job_path(key), state)
-                    ready = select.select([answer_fd], [], [], 180)[0]
-                    return bool(ready) and os.read(answer_fd, 1) == b'y' and not CONTROL['cancelled']
-                finally:
-                    CONTROL['preview_fd'] = None
-                    os.close(answer_fd)
-                    path.unlink(missing_ok=True)
-                    state['preview'] = False
-                    atom(job_path(key), state)
+                return preview_confirmation(key, state)
             if state.get('stage') != stage:
                 state.update(stage=stage)
                 atom(job_path(key), state)
@@ -767,7 +784,8 @@ def control(data, method):
     if state.get('state') != 'running':
         raise Failure('operation_interrupted')
     if method == 'answer':
-        if type(data.get('accept')) is not bool or not state.get('preview'):
+        if (type(data.get('accept')) is not bool or not state.get('preview')
+                or time.time() >= state.get('preview_deadline', 0)):
             raise Failure('invalid_request')
         fd = os.open(RUN/('answer-'+data['job']), os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         try:

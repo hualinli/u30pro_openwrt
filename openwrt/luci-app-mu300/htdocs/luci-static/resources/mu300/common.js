@@ -1896,7 +1896,11 @@ function dialog(opts) {
 		var btns = wrap.querySelectorAll('.mud-dlg-btns .mud-btn');
 		btns[btns.length - 1].textContent = translate(opts.okText || '确定');
 		if (withCancel) btns[0].textContent = translate(opts.cancelText || '取消');
+		var timer = null, settled = false;
 		var done = function(r) {
+			if (settled) return;
+			settled = true;
+			if (timer !== null) clearTimeout(timer);
 			document.removeEventListener('keydown', onKey, true);
 			wrap.remove();
 			resolve(r);
@@ -1912,6 +1916,8 @@ function dialog(opts) {
 		});
 		document.addEventListener('keydown', onKey, true);
 		document.body.appendChild(wrap);
+		if (Number.isFinite(opts.timeout) && opts.timeout > 0)
+			timer = setTimeout(function() { done(false); }, opts.timeout);
 		/* 危险操作默认焦点给取消，防手滑回车 */
 		(withCancel && opts.danger ? btns[0] : btns[btns.length - 1]).focus();
 	});

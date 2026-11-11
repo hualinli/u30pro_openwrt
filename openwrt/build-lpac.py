@@ -42,7 +42,7 @@ def build(output):
     if 'PKG_VERSION:=2.3.0\n' not in content or 'PKG_HASH:=661dffbd1e9e5732dab4a0bb0a9837d4906c8c66bd748bda262fe3e8d3e420f6\n' not in content:
         raise ValueError('Shared SDK lpac recipe differs from reviewed 2.3.0')
     call('./scripts/feeds','install','-p','packages','lpac')
-    content,count=re.subn(r'^PKG_RELEASE:=.*$', 'PKG_RELEASE:=1001',content,flags=re.M)
+    content,count=re.subn(r'^PKG_RELEASE:=.*$', 'PKG_RELEASE:=1002',content,flags=re.M)
     if count!=1:raise ValueError('Unknown lpac recipe release')
     (recipe/'Makefile').write_text(content)
     (recipe/'patches').mkdir(exist_ok=True)
@@ -58,7 +58,7 @@ def build(output):
         call(sys.executable,TOP/'openwrt/patch-lpac.py','--verify',sources[0])
         call('make','-j4','CONFIG_AUTOREMOVE=','package/feeds/packages/lpac/compile','V=s')
         call(sys.executable,TOP/'openwrt/patch-lpac.py','--verify',sources[0])
-        packages=list((sdk/'bin').rglob('lpac-2.3.0-r1001.apk'))
+        packages=list((sdk/'bin').rglob('lpac-2.3.0-r1002.apk'))
         if len(packages)!=1:raise ValueError('Expected one patched lpac APK')
         output.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='.lpac-',dir=output) as temp:
@@ -66,7 +66,7 @@ def build(output):
             digest=hashlib.sha256(staged.read_bytes()).hexdigest()
             staged.replace(output/staged.name)
             (output/'SHA256SUMS').write_text(digest+'  ./'+staged.name+'\n')
-            (output/'source-info').write_text('OpenWrt 25.12.5 SDK / lpac 2.3.0-r1001; reviewed stdio patch\n')
+            (output/'source-info').write_text('OpenWrt 25.12.5 SDK / lpac 2.3.0-r1002; reviewed stdio patch\n')
             (output/'build-id.new').write_text(state['fingerprint']()+'\n')
             (output/'build-id.new').replace(output/'build-id')
         state['inspect'](output)

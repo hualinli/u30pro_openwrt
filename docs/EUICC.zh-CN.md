@@ -40,7 +40,7 @@ MU300 V50 和 Pro 的物理卡源事务与 eUICC 任务互斥，避免 APDU 中�
 2.3.0 的 stdio APDU connect、logic_channel_open、transmit 三处把成功返回值
 反向判断，错误分支另有空指针清理问题。跟踪的 `openwrt/lpac-stdio.patch` 通过 OpenWrt 包补丁栈应用修正，
 `patch-lpac.py --verify` 在 prepare 和 compile 后均核对结果，防止重新准备源码时丢失修补。
-不匹配的源码会停止。发布使用独立 r1001 APK，不能用未修补的 r1 代替。
+不匹配的源码会停止。发布使用独立 r1002 APK，不能用未修补的 r1 代替。
 
 二维码识别使用 jsQR 1.4.0，源码包下载时核验 npm SHA-512 integrity，脚本和
 许可证随页面提供，不依赖外部 CDN。lpac 的许可证和源码来源沿用上游包；本仓库
@@ -62,10 +62,10 @@ python3 tools/build-release.py run --workspace /home/kano/openwrt-build \
 ```
 
 然后按本仓库正常 check／package 或 Pro build 流程操作。Pro 的公开 build 入口会
-自动准备该依赖；单独构建根文件系统时可用 UNISOC_LPAC_APKS 显式选择登记目录。
+自动准备该依赖；F50 Pro 根文件系统组装只读取已登记的 lpac_apks。旧 MU300／TF 直接构建入口已停用。
 版本、源码指纹及 APK 摘要不一致必须重建，不允许修改收据接受旧包。
 
-根文件系统组装会安装 r1001，并实际执行仅列举驱动的 lpac driver list，确认
+根文件系统组装会安装 r1002，并实际执行仅列举驱动的 lpac driver list，确认
 APDU／HTTP stdio 都存在；此检查不访问卡片。准备根的收据还记录实际二进制摘要，
 E5／Pro 的根检查核对页面、RPC、ACL、菜单和二维码脚本。
 
@@ -136,3 +136,16 @@ Windows 参考 lpac 的读写回归也通过，两个 Linux flock 用例在 Wind
 重置筛选上下文，刷新保留页码并按剩余结果收敛。新增文字和可访问名称均有中英土三语。
 `openwrt/tests/euicc-list-browser.py` 以 125 个模拟配置测试三种语言与三种屏宽，覆盖
 分页边界、筛选、土语大小写、长名称、启用配置删除保护，以及管理弹窗期间切卡的拦截。
+
+
+## F50 Pro 回移复核修正（2026-11-11）
+
+r1002 增加 `profile download -S`：完成 lpac 初始卡通信后发出一次凭据请求，再从同一管道读取一行有界
+JSON，包含 activation 与 confirmation。生产后端只把 `-p -S` 放进 argv，代码通过
+现有匿名 stdin 管道传入，不放入环境变量或临时文件。不会在初始化回复之前提前写入凭据。随后仍按原有 JSON 协议及
+单字节 y/n 预览确认交互；旧 r1001 的收据不能作为新依赖复用。
+
+安装预览最多等待 180 秒。状态提供服务端计算的剩余时间，页面不依赖电脑和设备
+时钟一致；确认框提示期限并到期关闭，后端拒绝过期确认且发布 preview_expired。
+到期只取消当前下载，不重新提交，不进入写卡；页面清除任务占用并允许重新读取。
+独立 LuCI 软件包的普通 lpac 依赖保持原样；本分支按完整固件发布并校验 r1002。

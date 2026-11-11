@@ -92,7 +92,7 @@ class SmsCapacity(unittest.TestCase):
     def test_direct_mode_never_switches_to_text_during_manual_sync_or_send(self):
         sms = SMS.read_text(encoding='utf-8')
         daemon = (TOP / 'rootfs/overlay/opt/mu300/bin/mu300-smsd').read_text(encoding='utf-8')
-        self.assertIn('if [ -n "${MU300_SIM_SLOT:-}" ] || [ -f "$DIRECT_FLAG" ]; then\n        cmd_archive_sim', sms)
+        self.assertIn('if [ -n "${MU300_SIM_SLOT:-}" ]; then\n        cmd_archive_sim incoming', sms)
         send = sms.split('cmd_send() {', 1)[1].split('cmd_delete() {', 1)[0]
         self.assertNotIn("at 'AT+CMGF=1'", send)
         fallback = daemon.split('sync_fallback() {', 1)[1].split('signature() {', 1)[0]

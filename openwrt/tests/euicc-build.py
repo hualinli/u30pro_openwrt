@@ -17,13 +17,13 @@ class Artifacts(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory(prefix='euicc-build-fixture-');self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name)/'root';self.root.mkdir()
         self.art=Path(self.temp.name)/'apks';self.art.mkdir()
-        self.apk=self.art/'lpac-2.3.0-r1001.apk';self.apk.write_bytes(b'SYNTHETIC TEST ARTIFACT, NOT AN APK')
+        self.apk=self.art/'lpac-2.3.0-r1002.apk';self.apk.write_bytes(b'SYNTHETIC TEST ARTIFACT, NOT AN APK')
         (self.art/'build-id').write_text(state['fingerprint']())
         (self.art/'SHA256SUMS').write_text(hashlib.sha256(self.apk.read_bytes()).hexdigest()+'  ./'+self.apk.name+'\n')
 
     def target(self):
         binary=self.root/'usr/lib/lpac';binary.parent.mkdir(parents=True);binary.write_bytes(b'SYNTHETIC TEST EXECUTABLE')
-        db=self.root/'lib/apk/db/installed';db.parent.mkdir(parents=True);db.write_text('P:lpac\nV:2.3.0-r1001\n\n')
+        db=self.root/'lib/apk/db/installed';db.parent.mkdir(parents=True);db.write_text('P:lpac\nV:2.3.0-r1002\n\n')
 
     def test_stale_dependency_source_is_rejected(self):
         (self.art/'build-id').write_text('old')

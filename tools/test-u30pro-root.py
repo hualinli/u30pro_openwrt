@@ -144,7 +144,7 @@ echo 'PASS native IPv6 UCI defaults, idempotence and NAT66 zone'
     snapshot=ROOT/'tmp/u30pro-snapshot-test'
     snapshot.mkdir(exist_ok=False)
     try:
-        names=['tests/test_sms_slot_receive.py','rootfs/overlay/opt/mu300/bin/mu300-sms','rootfs/overlay/opt/mu300/bin/mu300-cmt-spool','rootfs/overlay/opt/mu300/lib/sms-pdu.awk','openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/call-notify','tests/helpers.py','tests/native_dashboard_fixture.py','tests/test_native_dashboard.py','tests/test_modemd.py',
+        names=['tests/test_sms_receive_store.py','tests/test_sms_slot_receive.py','rootfs/overlay/opt/mu300/bin/mu300-sms','rootfs/overlay/opt/mu300/bin/mu300-cmt-spool','rootfs/overlay/opt/mu300/lib/sms-pdu.awk','openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/call-notify','tests/helpers.py','tests/native_dashboard_fixture.py','tests/test_native_dashboard.py','tests/test_modemd.py',
                'rootfs/overlay/opt/mu300/bin/mu300-modemd',
                'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/cell',
                'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/dashboard-network.sh',
@@ -179,7 +179,7 @@ echo 'PASS native IPv6 UCI defaults, idempotence and NAT66 zone'
                   'test_modemd.ModemdUbus.test_full_round_publishes_serving_and_neighbors_while_identity_is_pending '
                   'test_modemd.ModemdUbus.test_unanswered_core_publishes_error_without_identity_or_number_reads '
                   'test_modemd.ModemdUbus.test_at_status_and_events '
-                  'test_cellular_mobility test_data_events test_sms_events test_sms_slot_receive test_registration_scope test_ndp_service_mode"',platform_fixture),end='')
+                  'test_cellular_mobility test_data_events test_sms_events test_sms_slot_receive test_sms_receive_store test_registration_scope test_ndp_service_mode"',platform_fixture),end='')
         print(run('chroot /target /bin/sh -ec "mkdir -p /var/run/ubus; cd /tmp/u30pro-snapshot-test/tests; '
                   'MU300_TEST_SHELLS=sh MU300_TEST_UBUSD=/sbin/ubusd MU300_TEST_UBUS=/bin/ubus python3 -m unittest -v '
                   'test_modemd.ModemdUbus.test_pro_shared_pool_publishes_the_requested_card '

@@ -24,7 +24,7 @@ def inspect(root):
     if digest(root/'usr/lib/lpac') != receipt['binary_sha256']:
         raise ValueError('Prepared root lpac binary differs from installation receipt')
     packages = (root/'lib/apk/db/installed').read_text()
-    if not any('P:lpac\n' in item and '\nV:2.3.0-r1001\n' in '\n'+item+'\n'
+    if not any('P:lpac\n' in item and '\nV:2.3.0-r1002\n' in '\n'+item+'\n'
                for item in packages.split('\n\n')):
         raise ValueError('Prepared root lacks the patched lpac package')
     return receipt

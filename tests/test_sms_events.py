@@ -90,7 +90,7 @@ class SmsEventBus(Base):
         script=TOP/'rootfs/overlay/opt/mu300/bin/mu300-smsd'
         p=subprocess.Popen(['/bin/sh',str(script)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
         self.procs.append(p)
-        self.assertTrue(wait_for(lambda: self.sms_log.exists() and 'archive-sim' in self.sms_log.read_text()))
+        self.assertTrue(wait_for(lambda: self.sms_log.exists() and 'archive-received' in self.sms_log.read_text()))
         time.sleep(.2)
         return p
 
@@ -105,7 +105,7 @@ class SmsEventBus(Base):
     def test_existing_unscoped_spool_is_preserved_without_import_or_ack(self):
         p=self.daemon(initial_spool=True)
         self.assertTrue(self.frame.exists())
-        self.assertIn('archive-sim',self.sms_log.read_text())
+        self.assertIn('archive-received',self.sms_log.read_text())
         self.assertNotIn('CNMA',self.at_log.read_text())
         self.assertNotIn('import-pdu',self.sms_log.read_text())
         self.assertNotIn('fixture PDU',self.sms_log.read_text()+self.at_log.read_text())
@@ -115,16 +115,16 @@ class SmsEventBus(Base):
 
     def test_nr0_indication_requests_scoped_archive_and_never_imports_pending_pdu(self):
         self.daemon(initial_spool=True)
-        before=self.sms_log.read_text().count('archive-sim')
+        before=self.sms_log.read_text().count('archive-received')
         self.send('mu300.modem.urc',{'channel':'stty_nr0','line':'+CMTI: "SM",7'})
-        self.assertTrue(wait_for(lambda:self.sms_log.read_text().count('archive-sim')>before,5))
+        self.assertTrue(wait_for(lambda:self.sms_log.read_text().count('archive-received')>before,5))
         self.assertTrue(self.frame.exists())
         self.assertNotIn('CNMA',self.at_log.read_text())
         self.assertNotIn('import-pdu',self.sms_log.read_text())
 
     def test_safety_sync_uses_real_time_even_without_events(self):
         self.daemon(sync_interval=2)
-        self.assertTrue(wait_for(lambda: self.sms_log.read_text().count('archive-sim')>=2,4))
+        self.assertTrue(wait_for(lambda: self.sms_log.read_text().count('archive-received')>=2,4))
 
     def test_sms_event_wakes_without_waiting_for_poll(self):
         p=self.receiver(slot=1)

@@ -27,7 +27,7 @@ def inspect(directory):
         raise ValueError('Expected one patched lpac APK')
     digest,name=sums[0].split()
     name=name.removeprefix('./')
-    if name!='lpac-2.3.0-r1001.apk':
+    if name!='lpac-2.3.0-r1002.apk':
         raise ValueError('Unexpected patched lpac artifact')
     if hashlib.sha256((directory/name).read_bytes()).hexdigest()!=digest:
         raise ValueError('lpac artifact checksum mismatch')

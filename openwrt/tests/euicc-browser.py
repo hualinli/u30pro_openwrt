@@ -13,7 +13,7 @@ def mount(page, app, lang='zh', writable=True):
     common = (app/'htdocs/luci-static/resources/mu300/common.js').read_text(encoding='utf-8')
     source = (app/'htdocs/luci-static/resources/view/mu300/euicc.js').read_text(encoding='utf-8')
     page.evaluate('''async ([common,source,lang,writable])=>{
-      window.calls=[];window.preview=false;window.hold=false;window.rejectStart=false;window.statusBroken=false;
+      window.calls=[];window.preview=false;window.previewDeadline=0;window.hold=false;window.rejectStart=false;window.statusBroken=false;
       window.fixture={eid:'89049032000100123450001234567890',firmware:'Test',free_bytes:80000,ses:3,
         profiles:[{iccid:'8912345678901234567',profileState:'enabled',profileNickname:'<img src=x onerror=alert(1)>',serviceProviderName:'Example',profileName:'Data'}],notifications:[]};
       window.task=null;
@@ -27,7 +27,8 @@ def mount(page, app, lang='zh', writable=True):
         }
         if(o.method==='answer'){preview=false;if(!args[1]){task.state='failed';task.error='cancelled';}return {ok:1};}
         if(o.method==='cancel'){hold=false;task.state='failed';task.error='cancelled';return {ok:1};}
-        if(preview&&task.action==='download')return {...task,preview:true,metadata:{profileName:'Example download',serviceProviderName:'Example',iccid:'8912345678901234567'}};
+        if(preview&&previewDeadline&&Date.now()/1000>=previewDeadline){preview=false;task.state='failed';task.error='preview_expired';}
+        if(preview&&task.action==='download')return {...task,preview:true,preview_remaining:previewDeadline?Math.max(0,previewDeadline-Date.now()/1000):180,metadata:{profileName:'Example download',serviceProviderName:'Example',iccid:'8912345678901234567'}};
         if(statusBroken)throw Error('connection lost');
         if(hold)return {...task,stage:'reading_profiles'};
         if(task.state==='running'){
@@ -151,6 +152,15 @@ def main():
             assert page.evaluate('calls.filter(c=>c.method==="answer").at(-1).args[1]')==accept
             if not accept:
                 page.locator('.eu-top button').click();idle(page)
+        before_answers=page.evaluate('calls.filter(c=>c.method==="answer").length')
+        page.evaluate('() => {preview=true;previewDeadline=Date.now()/1000+0.8;component.run("download",{activation:"LPA:1$rsp.example$example",confirm:"yes"});}')
+        page.wait_for_selector('.mud-dlg')
+        assert '超时将自动取消安装' in page.locator('.mud-dlg').inner_text()
+        page.wait_for_selector('.mud-dlg',state='hidden',timeout=4000);idle(page)
+        assert page.evaluate('calls.filter(c=>c.method==="answer").length')==before_answers
+        assert page.evaluate('component.job') is None
+        assert '预览已超时' in page.locator('.mud-toast.error').last.inner_text()
+        page.locator('.eu-top button').click();idle(page)
         page.evaluate('hold=true;component.run("download",{activation:"LPA:1$rsp.example$example",confirm:"yes"})')
         page.wait_for_selector('.eu-modal button');page.locator('.eu-modal button').click();idle(page)
         assert page.evaluate('calls.filter(c=>c.method==="cancel").length')==1

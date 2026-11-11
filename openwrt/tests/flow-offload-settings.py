@@ -125,12 +125,21 @@ if [ -f "$base/reload.fail" ]; then rm "$base/reload.fail"; exit 1; fi
         self.assertNotIn('option flow_offloading ',self.config.read_text())
 
     def test_pending_firewall_changes_are_not_committed(self):
-        delta = self.fixture/'tmp/.uci/firewall'
-        delta.write_text('firewall.main.input=DROP\n')
-        self.assertEqual(self.call({'enabled':False},ok=False)['error'],'offload_pending_changes')
-        self.assertEqual(self.config.read_text(),self.original)
-        self.assertEqual(delta.read_text(),'firewall.main.input=DROP\n')
-        self.assertFalse((self.fixture/'reloads').exists())
+        for name in ('tmp/.uci/firewall','var/run/uci/firewall','var/run/rpcd/uci-session1/firewall'):
+            with self.subTest(name=name):
+                delta = self.fixture/name
+                delta.parent.mkdir(parents=True,exist_ok=True)
+                delta.write_text('firewall.main.input=DROP\n')
+                self.assertEqual(self.call({'enabled':False},ok=False)['error'],'offload_pending_changes')
+                self.assertEqual(self.config.read_text(),self.original)
+                self.assertEqual(delta.read_text(),'firewall.main.input=DROP\n')
+                self.assertFalse((self.fixture/'reloads').exists())
+                delta.unlink()
+
+    def test_empty_rpcd_delta_does_not_block_a_real_apply(self):
+        delta=self.fixture/'var/run/rpcd/uci-empty/firewall'
+        delta.parent.mkdir(parents=True);delta.touch()
+        self.assertFalse(self.call({'enabled':False})['enabled'])
 
     def test_missing_firewall_or_fw4_is_unavailable(self):
         self.config.unlink()
