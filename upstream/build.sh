@@ -1,6 +1,12 @@
 #!/bin/bash
 # Build mainline for the MU300 inside mu300-mainline-build: Image + DTB. /work = this directory, /src = kernel tree volume
 set -eo pipefail
+# The UMS9620 boot-reset experiment is retired from this F50 Pro checkout.
+# Reject old invocations before downloads or changes to any prepared tree.
+if [ -n "${MU300_PROBE_STAGE:-}" ]; then
+    echo 'Retired MU300 boot-reset probe; use the reviewed f50pro-6.12 build entry.' >&2
+    exit 2
+fi
 KV=${KV:-6.18.54}
 [ "$(uname -m)" = aarch64 ] || export CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 # where Image, DTB and modules.builtin go: /work/out for 6.18, OUTDIR=out-7.2 keeps another kernel next to it
@@ -16,9 +22,8 @@ if [ ! -d /src/linux-$KV ]; then
     tar -xJf linux-$KV.tar.xz && rm linux-$KV.tar.xz
 fi
 cd /src/linux-$KV
-# MU300 patches (idempotent); MU300_PROBE_STAGE=N adds the boot-stage reset probe (debug)
+# MU300 reference patches (idempotent).
 python3 /work/port/install.py .
-[ -n "${MU300_PROBE_STAGE:-}" ] && python3 /work/debug/install-probe.py . "$MU300_PROBE_STAGE"
 # a patch either applies or is applied already; anything else stops the build (it used to be skipped silently).
 # patches/<major.minor>/ holds what only one kernel needs (what a newer one has upstream already)
 # .mu300-patches lists the ones applied to this tree (by checksum): a patch that a later one builds on (0009 under

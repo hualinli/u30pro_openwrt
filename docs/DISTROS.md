@@ -1,4 +1,9 @@
-# Running other distributions
+# Historical MU300 distribution experiments
+
+These are historical UMS9620 / Linux 5.4 notes, not F50 Pro build or installation
+instructions. This branch supports only F50 Pro OpenWrt on Linux 6.12; use
+[the current build guide](BUILD.zh-CN.md). The Arch Linux ARM builder has been
+removed; other inherited build paths below are retained as historical context.
 
 The boot path does not care which distribution it starts. The initramfs mounts the ext4 filesystem in the free eMMC
 area, reads `/.mu300/boot-os`, and `switch_root`s into the directory named there. So a system is just a directory
@@ -13,14 +18,14 @@ What a distribution has to bring:
 * **Nothing else.** Drivers, firmware and the Android vendor chroot come from this repository's overlay, which is
   copied into every image.
 
-## Ready to build here
+## Historical build methods
 
 | Distribution | Build | Notes |
 |---|---|---|
 | Ubuntu 24.04 LTS | `rootfs/` (default) | the tested default, systemd 255 |
 | OpenWrt 25.12 | `openwrt/build-rootfs.sh` | router use, LuCI, ~140 MiB RAM |
 | ImmortalWrt 25.12 | `MU300_FLAVOUR=immortalwrt openwrt/build-rootfs.sh` | OpenWrt fork with more drivers and LuCI apps |
-| Arch Linux ARM | `arch/build-rootfs.sh` | rolling, 258 MiB image / 922 MiB installed; built, not yet booted on hardware |
+| Arch Linux ARM | Removed from this branch | Historical image: 258 MiB / 922 MiB installed; never boot-verified |
 | Debian 13 | `docker build --build-arg BASE=debian:13 -t mu300-debian:13 rootfs/` then `rootfs/assemble.sh` | same package names as Ubuntu |
 | Kali Linux | `docker build --build-arg BASE=kalilinux/kali-rolling -t mu300-kali rootfs/` then `rootfs/assemble.sh` | see below |
 
@@ -85,17 +90,9 @@ somebody has to write those ~15 service definitions again before the modem and W
   and not the default.
 * **x86 anything.**
 
-## Installing a distribution you built
+## Installation boundary
 
-The installer knows `ubuntu` and `openwrt` by name. For anything else, unpack the tarball next to them and select
-it (from Android, with the Linux filesystem mounted as in `tools/android-mount-mu300root.sh`):
-
-```sh
-mkdir -p /data/local/tmp/mu300root/arch
-tar -xzpf mu300-arch-rootfs.tar.gz -C /data/local/tmp/mu300root/arch
-echo arch > /data/local/tmp/mu300root/.mu300/boot-os
-```
-
-From a running Linux on the device, the same thing under `/mnt/mu300-disk/`, then `mu300-os arch` and reboot.
-If it does not boot, the bootloader falls back to Android by itself, and `mu300-os ubuntu` brings the old system
-back.
+The original multi-distribution installation and boot-selection recipes are not
+F50 Pro installation procedures. They remain available in Git history. F50 Pro
+uses its reviewed installer, device-derived boot containers and immutable root
+layout; follow the current F50 Pro documentation.

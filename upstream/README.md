@@ -1,5 +1,9 @@
 # Mainline (LTS) kernel on the MU300
 
+Historical UMS9620 reference notes. This branch builds F50 Pro / UMS9632 with
+Linux 6.12 through `tools/build-release.py`; see [the current build guide](../docs/BUILD.zh-CN.md).
+The kernel versions and hardware results below concern the original MU300 port.
+
 Mainline **Linux 6.18.54** (the current longterm series) runs Ubuntu 24.04 and OpenWrt 25.12 on the ZTE F50 /
 MU300 (Unisoc UMS9620): all 8 CPUs (4×A55, 4×A76), eMMC, USB NCM + ACM, the 5 GHz hotspot, Bluetooth, the modem
 with mobile data (downlink and uplink), SMS, the VPN, the Mali GPU, thermal/cpufreq, the PMIC watchdog and
@@ -75,11 +79,13 @@ python3 upstream/wrap-image.py upstream/out/Image upstream/out/Image.lk
 boot/flash-trial.sh boot-mainline.img      # slot b only, falls back to Android
 ```
 
-## Debugging without a console
-* `stub/pmic-reset.c`: bare-metal PMIC reset used as the kernel entry — proved that LK reaches our code and that the
-  PMIC reset works (30 s cycle instead of the ~320 s PM power cut).
-* `debug/install-probe.py` (`MU300_PROBE_STAGE=N` for `build.sh`): resets at a chosen boot stage; the cycle time tells
-  whether the stage was reached. This located the custom-DTB hang in `setup_machine_fdt`.
+## Retired bring-up diagnostics
+
+The original UMS9620 bare-metal PMIC reset stub and boot-stage reset probe were
+removed from this F50 Pro source branch. Their historical implementations remain
+in Git before the cleanup; `MU300_PROBE_STAGE` is rejected before the reference
+builder downloads or changes a kernel tree. F50 Pro's UMS9632 watchdog, native
+boot support and production reset path are maintained separately.
 
 ## Newer kernels (7.x)
 
