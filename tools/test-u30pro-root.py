@@ -224,13 +224,15 @@ def main():
     kernel_checks()
     wifi_checks()
     euicc_checks()
+    subprocess.run([sys.executable,str(TOP/'openwrt/tests/forward-regex-run.py'),
+                    '--root',str(ROOT),'--image',LAYOUT['rootfs_image']],check=True)
     runtime_network_checks()
     flow=runpy.run_path(str(TOP/'tools/stage-flow-offload.py'))
     assert flow['FIXED'] in (ROOT/'usr/share/ucode/fw4.uc').read_text(), 'Stale fw4 topology discovery in prepared root'
     # These are production inputs, never files recovered from a hotfixed device.
     # Compare the assembled root too: source-only syntax tests miss stale staging.
     inputs={
-        **{name:'openwrt/luci-app-mu300/root/'+name for name in ('usr/libexec/unisoc-modem/call-notify','usr/libexec/unisoc-modem/call-notify-events.uc','usr/libexec/unisoc-modem/sms-forward','usr/libexec/unisoc-modem/flow-offload.uc','usr/libexec/unisoc-modem/limit-wifi-widths')},
+        **{name:'openwrt/luci-app-mu300/root/'+name for name in ('usr/libexec/unisoc-modem/call-notify','usr/libexec/unisoc-modem/call-notify-events.uc','usr/libexec/unisoc-modem/sms-forward','usr/libexec/unisoc-modem/forward-filter.uc','usr/libexec/unisoc-modem/flow-offload.uc','usr/libexec/unisoc-modem/limit-wifi-widths')},
         'usr/libexec/unisoc-modem/ttl-engine':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/ttl-engine',
         'usr/libexec/unisoc-modem/ttl':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/ttl',
         'etc/hotplug.d/net/92-unisoc-ttl':'openwrt/luci-app-mu300/root/etc/hotplug.d/net/92-unisoc-ttl',
