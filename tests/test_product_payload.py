@@ -37,6 +37,24 @@ class ProductPayload(unittest.TestCase):
                          'usr/sbin/u30-modemd', 'init', 'lib/modules/driver.ko'):
                 self.assertEqual((root/path).read_bytes(), path.encode())
 
+    def test_csv_removal_cleans_files_and_rejects_dangling_interfaces(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);model=profiles['selected']('f50pro')
+            menu=root/payload['MENU'];menu.parent.mkdir(parents=True);menu.write_text('{}')
+            for name in payload['COMPONENTS']['traffic_csv']['files']:
+                path=root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('old CSV component')
+            payload['prune'](root,model)
+            for name in payload['COMPONENTS']['traffic_csv']['files']:
+                self.assertFalse((root/name).exists())
+            for name,text in {
+                'usr/libexec/rpcd/old-traffic':'#!/bin/sh\ncase "$1" in traffic_import) : ;; esac\n',
+                'www/luci-static/resources/mu300/old-traffic.js':"'require mu300.traffic-csv';",
+                'usr/share/rpcd/acl.d/old-traffic.json':'{"read":{"ubus":{"mu300dash":["traffic_export"]}}}',
+            }.items():
+                path=root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(text)
+                with self.assertRaises(ValueError):payload['audit'](root,model)
+                path.unlink()
+
     def test_only_f50_product_is_available(self):
         self.assertEqual(profiles['selected']()['id'],'f50pro')
         with self.assertRaises(ValueError):profiles['selected']('u30pro')

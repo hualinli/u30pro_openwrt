@@ -40,6 +40,10 @@ BATTERY = (
 )
 MENU = 'usr/share/luci/menu.d/luci-app-mu300.json'
 COMPONENTS = {
+    'traffic_csv': {'files': ('usr/libexec/unisoc-modem/traffic-csv.uc',
+                             'www/luci-static/resources/mu300/traffic-csv.js'),
+                    'services': (), 'references': ('traffic_export','traffic_import','traffic-csv.uc','mu300.traffic-csv'),
+                    'menus': (), 'rpc': ('traffic_export','traffic_import')},
     'product_form': {'files': ('usr/libexec/unisoc-modem/product-form','usr/libexec/rpcd/unisoc-product-form','usr/share/rpcd/acl.d/unisoc-product-form.json','www/luci-static/resources/mu300/product-form.js'),
                      'services': (), 'references': ('unisoc-product-form','mu300.product-form','f50pro_board_override'), 'menus': (), 'rpc': ('unisoc-product-form',)},
     'legacy_sim': {'files': ('opt/mu300/lib/u30pro-card.sh','usr/sbin/u30pro-celld',
@@ -95,7 +99,7 @@ def audit(root, model):
 
 def excluded(model):
     return tuple((() if model['screen'] else SCREEN) +
-                 (() if model['battery'] else BATTERY) + COMPONENTS['legacy_sim']['files'] + COMPONENTS['product_form']['files'])
+                 (() if model['battery'] else BATTERY) + COMPONENTS['legacy_sim']['files'] + COMPONENTS['product_form']['files'] + COMPONENTS['traffic_csv']['files'])
 
 
 def menu_for_product(menu, model):

@@ -68,3 +68,6 @@ F50 的平台依赖，不能因为名字带 charger/power 就删除。供电芯�
 后续上游功能与配套新 Image 的离线结果见
 [F50PRO-UPSTREAM-20261111.zh-CN.md](F50PRO-UPSTREAM-20261111.zh-CN.md)。
 上述 11 月 9 日摘要保留为历史构建证据。
+
+后续统一分支的上游整合策略、已合入修复与排除项见
+[F50PRO-UPSTREAM-INTEGRATION.zh-CN.md](F50PRO-UPSTREAM-INTEGRATION.zh-CN.md)。
