@@ -161,8 +161,8 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_skb_send.c": {
     "source_sha256": "07ea3ab9f900c76c9dd3b60afe01904b965b5e5a65c93acdb5c8d26a30f0e57c",
-    "sha256": "215fc802ee611aaf3d417e408000948ef688f415e4e318004dda4646ccaa0ecf",
-    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "fac7ec715366166c4c528cd998a0b1732db02b5a9bb6acf2cecdd2064bec7c29",
+    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge; Backport dikeckaan/mu300-linux cea59f6e worker stop/devm ownership fixes to the UMS9632 source. Preserve delayed first wake and vendor data path; abort receiver creation on ownership-array allocation failure. No MU300 MMIO or startup gate changes."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_nic.c": {
     "source_sha256": "4800a5aafc668858d402c15714819eebab78d787cc2b019160c3152ac037ecff",
@@ -191,7 +191,7 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_skb_recv.c": {
     "source_sha256": "f59eadd3eae9ccf0db2d5e2ddb3b6c891aac497e0e3f179ed3f22a5d5c8c35af",
-    "sha256": "c1e48f77c4496f9c4e593f2c322510cd8e936ed4dfca8933f8203ac3866420eb",
-    "reason": "Balance skb/DMA ownership on failed receive replenishment and publish DMA buffers only after successful software-ring admission; retain the existing page-allocation guards, FIFO geometry and stock power policy.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "a168e17f6051b76af26ba7ed3ec9f66347c500efecdfe063516a1aed66203232",
+    "reason": "Balance skb/DMA ownership on failed receive replenishment and publish DMA buffers only after successful software-ring admission; retain the existing page-allocation guards, FIFO geometry and stock power policy.; F50-only source ownership, no display or battery fuel gauge; Backport dikeckaan/mu300-linux cea59f6e worker stop/devm ownership fixes to the UMS9632 source. Preserve delayed first wake and vendor data path; abort receiver creation on ownership-array allocation failure. No MU300 MMIO or startup gate changes."
   }
 }

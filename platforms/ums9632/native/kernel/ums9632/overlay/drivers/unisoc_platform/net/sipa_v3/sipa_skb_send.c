@@ -262,11 +262,20 @@ static int sipa_free_thread(void *data)
 
 	sched_setscheduler(current, SCHED_RR, &param);
 	while (!kthread_should_stop()) {
-		wait_event_interruptible(sender->free_waitq,
-					 !sipa_sender_ck_unfree(sender));
+		if (wait_event_interruptible(sender->free_waitq,
+					     kthread_should_stop() || !sipa_sender_ck_unfree(sender)))
+			continue;
+		if (kthread_should_stop())
+			break;
 		sipa_free_sent_items();
 	}
 	return 0;
+}
+
+/* Stop before devm releases the sender and its descriptor pairs. */
+static void sipa_stop_sender_thread(void *data)
+{
+	kthread_stop(data);
 }
 
 static int sipa_skb_sender_init(struct sipa_skb_sender *sender)
@@ -358,7 +367,6 @@ int sipa_create_skb_sender(struct sipa_plat_drv_cfg *ipa,
 		dev_err(ipa->dev,
 			"alloc sender pair_cache err rx depth = 0x%x\n",
 			ep->send_fifo.rx_fifo.fifo_depth);
-		kfree(sender);
 		return -ENOMEM;
 	}
 
@@ -389,11 +397,13 @@ int sipa_create_skb_sender(struct sipa_plat_drv_cfg *ipa,
 	if (IS_ERR(sender->free_thread)) {
 		dev_err(sender->dev, "Failed to create kthread: sipa-free-%d\n",
 			ep->id);
-		ret = PTR_ERR(sender->free_thread);
-		kfree(sender->pair_cache);
-		kfree(sender);
-		return ret;
+		return PTR_ERR(sender->free_thread);
 	}
+
+	ret = devm_add_action_or_reset(ipa->dev, sipa_stop_sender_thread,
+				       sender->free_thread);
+	if (ret)
+		return ret;
 
 	*sender_pp = sender;
 
@@ -402,8 +412,9 @@ int sipa_create_skb_sender(struct sipa_plat_drv_cfg *ipa,
 
 void destroy_sipa_skb_sender(struct sipa_skb_sender *sender)
 {
-	kfree(sender->pair_cache);
-	kfree(sender);
+	devm_release_action(sender->dev, sipa_stop_sender_thread, sender->free_thread);
+	devm_kfree(sender->dev, sender->pair_cache);
+	devm_kfree(sender->dev, sender);
 }
 
 void sipa_skb_sender_add_nic(struct sipa_skb_sender *sender,

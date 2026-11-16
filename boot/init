@@ -66,7 +66,8 @@ log "stage=init-start pid=$$"
 mkdir -p /dev/pts
 mount -t devpts -o mode=0620,ptmxmode=0666 devpts /dev/pts
 ln -sf pts/ptmx /dev/ptmx
-mount -t tmpfs tmpfs /run
+# Keep runtime locks and sockets owned by root after switch_root.
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
 mount -t tmpfs tmpfs /tmp
 mount -t debugfs debugfs /sys/kernel/debug
 echo /bin/mdev > /proc/sys/kernel/hotplug

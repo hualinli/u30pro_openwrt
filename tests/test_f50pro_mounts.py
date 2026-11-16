@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import shlex
 import stat
 import subprocess
 import tempfile
@@ -27,6 +28,22 @@ def run(*args):return subprocess.run(args,check=True,capture_output=True,text=Tr
 
 @unittest.skipUnless(os.environ.get('F50PRO_MOUNT_TEST')=='1','requires isolated Linux mount namespace')
 class MountedRoot(unittest.TestCase):
+    def test_runtime_mount_permissions_from_production_bootstraps(self):
+        with tempfile.TemporaryDirectory(prefix='f50pro-run-mount-') as temp:
+            for name in ('platforms/ums9632/init','devices/f50pro/ram-init','boot/init'):
+                with self.subTest(bootstrap=name):
+                    source=(TOP/name).read_text()
+                    line=next(line for line in source.splitlines()
+                              if line.startswith('mount -t tmpfs ') and line.endswith(' /run'))
+                    command=shlex.split(line);command[-1]=temp
+                    run(*command)
+                    try:
+                        self.assertEqual(stat.S_IMODE(Path(temp).stat().st_mode),0o755)
+                        flags=os.statvfs(temp).f_flag
+                        self.assertTrue(flags & os.ST_NOSUID)
+                        self.assertTrue(flags & os.ST_NODEV)
+                    finally:run('umount',temp)
+
     def test_real_overlay_trial_reset_and_corrupt_candidate_fallback(self):
         with tempfile.TemporaryDirectory(prefix='f50pro-mount-') as temp:
             p=Path(temp);root=p/'loader';root.mkdir()
