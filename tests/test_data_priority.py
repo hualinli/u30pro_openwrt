@@ -1,5 +1,6 @@
 """Data preferences run independently of dialing, including failing/slow AT."""
 import os
+import shutil
 import time
 
 from helpers import ShellTest, TOP, BIN
@@ -60,6 +61,8 @@ case "$1" in
 esac
 ''')
         self.fixture.chmod(0o755)
+        # The production helper calls setsid; macOS has no such binary.
+        if not shutil.which('setsid'): self.stub('setsid', 'exec "$@"')
 
     def run_fixture(self, mode, slot='0', **env):
         return self.script(['bash'], self.fixture, mode, MU300_SIM_SLOT=slot,
@@ -218,17 +221,19 @@ sim_reset
                     self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(log.read_text().splitlines(), expected * 2)
                 log.write_text('')
-                r = self.script(shell, fixture, **env, AT_FAIL='AT+SFUN=2')
-                self.assertEqual(r.returncode, 9, r.stderr)
-                self.assertNotIn('PRIORITY', log.read_text())
+                for command in expected[:4]:
+                    log.write_text('')
+                    r = self.script(shell, fixture, **env, AT_FAIL=command)
+                    self.assertEqual(r.returncode, 9, r.stderr)
+                    self.assertEqual(log.read_text().splitlines(), expected[:4])
                 log.write_text('')
                 r = self.script(shell, fixture, **env, DENY_RADIO=1)
                 self.assertEqual(r.returncode, 1, r.stderr)
                 self.assertEqual(log.read_text(), '')
                 (self.tmp / 'managed').touch()
                 r = self.script(shell, fixture, **env)
-                self.assertEqual(r.returncode, 1, r.stderr)
-                self.assertEqual(log.read_text(), '')
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(log.read_text().splitlines(), expected)
                 (self.tmp / 'managed').unlink()
 
 

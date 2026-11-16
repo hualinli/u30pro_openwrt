@@ -134,6 +134,7 @@ echo 'PASS native IPv6 UCI defaults, idempotence and NAT66 zone'
         'lib/netifd/proto/mu300cell.sh':'openwrt/overlay/lib/netifd/proto/mu300cell.sh',
         'opt/mu300/bin/mu300-modemd':'rootfs/overlay/opt/mu300/bin/mu300-modemd',
         'opt/mu300/lib/data-events.sh':'rootfs/overlay/opt/mu300/lib/data-events.sh',
+        'opt/mu300/lib/pdp-address.sh':'rootfs/overlay/opt/mu300/lib/pdp-address.sh',
         'opt/mu300/lib/sms-events.sh':'rootfs/overlay/opt/mu300/lib/sms-events.sh',
         'opt/mu300/lib/modemd-service.sh':'rootfs/overlay/opt/mu300/lib/modemd-service.sh',
         'lib/netifd/proto/mu300cell-v6.sh':'openwrt/overlay/lib/netifd/proto/mu300cell-v6.sh',
@@ -159,6 +160,7 @@ echo 'PASS native IPv6 UCI defaults, idempotence and NAT66 zone'
                   'rootfs/overlay/opt/mu300/bin/mu300-smsd',
                   'rootfs/overlay/opt/mu300/bin/mu300-sim-env',
                   'rootfs/overlay/opt/mu300/lib/data-events.sh',
+                  'rootfs/overlay/opt/mu300/lib/pdp-address.sh',
                   'rootfs/overlay/opt/mu300/lib/sms-events.sh',
                   'rootfs/overlay/opt/mu300/lib/sms-pool.sh',
                   'rootfs/overlay/opt/mu300/lib/modemd-service.sh',
@@ -209,11 +211,20 @@ def euicc_checks():
     print('PASS installed ARM64 lpac, mock eUICC read/write and routing locks; no card access')
 
 
+def runtime_network_checks():
+    """Run the production IPv6/AP migrations in the prepared target root."""
+    image=LAYOUT['rootfs_image']
+    for name in ('ipv6_inbound_netns.py','f50pro_wifi_ifname.py'):
+        subprocess.run([sys.executable,str(TOP/'tests'/name),
+                        '--root',str(ROOT),'--image',image],check=True,timeout=120)
+
+
 def main():
     if os.environ.get('U30PRO_BUILD_LOCKED')!='1':raise ValueError('Use build-release.py run')
     kernel_checks()
     wifi_checks()
     euicc_checks()
+    runtime_network_checks()
     flow=runpy.run_path(str(TOP/'tools/stage-flow-offload.py'))
     assert flow['FIXED'] in (ROOT/'usr/share/ucode/fw4.uc').read_text(), 'Stale fw4 topology discovery in prepared root'
     # These are production inputs, never files recovered from a hotfixed device.

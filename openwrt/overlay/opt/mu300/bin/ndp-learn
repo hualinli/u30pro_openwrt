@@ -38,6 +38,11 @@ bearer_prefixes() {
     }' "$IF_INET6" 2>/dev/null | sort -u
 }
 
+# SLAAC may also install the same on-link /64 on the bearer at metric 256.
+# Prefer the LAN route even before a client has a neighbour entry or /128 pin.
+# The WAN address remains local; its default and link-local routes are untouched.
+LAN_PREFIX_METRIC=128
+
 # Filter ip route/neighbour output to hosts within a supplied set of /64s.
 # Normalize compressed IPv6 notation before comparing; never match by a
 # textual prefix (2001:db8::1 and 2001:db8:0:0::1 name the same address).
@@ -66,13 +71,28 @@ prefix_hosts() {
 
 drop_old_prefix() {
     [ -n "$1" ] || return
-    ip -6 route del "$1" dev br-lan metric 1024 2>/dev/null
+    ip -6 route del "$1" dev br-lan metric "$LAN_PREFIX_METRIC" 2>/dev/null
     # `ip route show` prints host routes without the implicit /128 suffix.
     for r in $(ip -6 route show dev br-lan 2>/dev/null |
                prefix_hosts "$1"); do
         ip -6 route del "$r/128" dev br-lan 2>/dev/null
     done
 }
+
+# Before metric 128 this service installed the same /64 at metric 1024. A full
+# image update reboots and clears them, but an in-place service replacement does
+# not. Only this service writes /64 routes at that metric, so sweep them once.
+drop_legacy_metric_routes() {
+    ip -6 route show dev br-lan 2>/dev/null |
+        awk '$1 ~ /\/64$/ {
+            for (i=2; i<=NF; i++)
+                if ($i=="metric" && $(i+1)=="1024") { print $1; break }
+        }' |
+        while read -r prefix; do
+            ip -6 route del "$prefix" dev br-lan metric 1024 2>/dev/null
+        done
+}
+
 
 has_prefix() {
     local p
@@ -148,7 +168,7 @@ learn_once() {
         has_prefix "$prefix" "$last_prefixes" ||
             logger -t ndp-learn "LAN prefix route: $prefix dev br-lan"
         # Idempotent replace repairs removed routes without a show/grep per /64.
-        ip -6 route replace "$prefix" dev br-lan metric 1024 2>/dev/null
+        ip -6 route replace "$prefix" dev br-lan metric "$LAN_PREFIX_METRIC" 2>/dev/null
     done
     last_prefixes=$prefixes
     # odhcpd can learn a downstream client's /128 on the WAN side. That
@@ -179,6 +199,7 @@ esac
 trap ndp_events_stop EXIT
 trap 'exit 0' INT TERM
 ndp_events_start || exit 1
+drop_legacy_metric_routes
 ndp_seen=
 while :; do
     ndp_previous_iface=$IFACE

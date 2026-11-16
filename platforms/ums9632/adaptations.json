@@ -66,8 +66,8 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/usb/typec/sc27xx_typec.c": {
     "source_sha256": "6f61cc2cbabb4aed634bb5f444eeb77b2cfa506102f218d89758434a4744d972",
-    "sha256": "755f5d6877bf98882e2a999b89322f05ff30eba6e642045e0139fc4ef33dca7a",
-    "reason": "Honor stock sprd,mode=DRP and try-power-role=sink instead of silently programming sink-only. Native CC attachment events and TCPM own source/boost transitions.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "62abe228092b082be6a01f41eab36a268a8a4cd0c94e26b5787d023b50b4586f",
+    "reason": "Honor stock sprd,mode=DRP and try-power-role=sink instead of silently programming sink-only. Native CC attachment events and TCPM own source/boost transitions. Incorporate ly-fv PR #2 UMP9651 A001 Type-C base correction, preserve DT on unknown/unreadable silicon IDs, retain existing UMP9360 handling. Evidence: docs/U30PRO-PD9-20261111.zh-CN.md.; F50-only source ownership, no display or battery fuel gauge"
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/sprd_charger/power_delivery/sprd_tcpm.c": {
     "source_sha256": "316ff012e0498ab6d7712af0c008c9ae5243e87237d8b43e10f82534ccd5fe9e",
@@ -183,5 +183,15 @@
     "source_sha256": "68c7482bd49864a495a2c5c1b95528cf3ae3216a66d9ac635e371d6bb39769a9",
     "sha256": "64c90ee71466857542fa0b1067aea272391fd51e624263b4df7ed351e9529a36",
     "reason": "Backport kanoqwq/u30pro_openwrt 8f1b7ce WCN read-failure debug logging; retain abnormal-temperature warnings and existing thermal fallback/control."
+  },
+  "kernel/ums9632/minimal.config": {
+    "source_sha256": "22042bca5f7507d931f0c93f6dad17447547aec337e4e67e6517c3a1fd85073b",
+    "sha256": "c7fd3b469dea11b7624fba005c80b7096d736e98a4e44039106df4829a986bce",
+    "reason": "Enable NETFILTER_NETLINK_QUEUE and NFT_QUEUE in the shared UMS9632 kernel configuration so nfqueue users such as sing-box auto_redirect are supported.; F50-only source ownership, no display or battery fuel gauge"
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_skb_recv.c": {
+    "source_sha256": "f59eadd3eae9ccf0db2d5e2ddb3b6c891aac497e0e3f179ed3f22a5d5c8c35af",
+    "sha256": "c1e48f77c4496f9c4e593f2c322510cd8e936ed4dfca8933f8203ac3866420eb",
+    "reason": "Balance skb/DMA ownership on failed receive replenishment and publish DMA buffers only after successful software-ring admission; retain the existing page-allocation guards, FIFO geometry and stock power policy.; F50-only source ownership, no display or battery fuel gauge"
   }
 }
