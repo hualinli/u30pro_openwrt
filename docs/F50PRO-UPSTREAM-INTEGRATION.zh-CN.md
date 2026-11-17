@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `dikeckaan/mu300-linux` main | `833616a6` | 原始上游修复候选，逐项检查当前代码是否也有缺陷 |
 | `kanoqwq/mu300-linux` minikano-openwrt-feats | `156be1c6` | 共用服务维护来源，与 U30 Pro 的移植交叉核对 |
-| `kanoqwq/u30pro_openwrt` main | `bccba30` | UMS9632/AIC 硬件兼容及共用面板来源 |
+| `kanoqwq/u30pro_openwrt` main | `44ca96c2` | UMS9632/AIC 硬件兼容、共用面板及校时/启动恢复来源 |
 | 当前 F50 起点 | `7090df1` | 保留此前只读系统、中继、MU3356 卡源及上游适配 |
 
 上述提交是审查快照，不是“所有提交均已合入”的声明。此前选择性移植已让
@@ -43,6 +43,27 @@ SIPA 流控与接收缓冲所有权修复仍保留。来源与当前摘要登记
 入口及继承的 `boot/init` 均显式使用 `mode=0755,nosuid,nodev`；不改变 `/tmp`。
 生产 `/run` 仍移动到 OpenWrt 根，原有启动和双系统选择顺序不变。
 
+### 校时引导与启动重试额度
+
+来源：U30 Pro `44ca96c2`，完整移植（非整树合并）。`sysntpd` 的服务策略仍由
+stock 脚本和用户配置决定：只有未改动的默认 pool 列表会先尝试四个固定数字
+端点（最多 20 秒），失败后仍用原域名列表。自定义服务器、DHCP 增补服务器、
+停用状态和服务权限保持不变，不新增周期守卫。
+
+- 启动器 `openwrt/overlay/opt/mu300/bin/mu300-ntpd`，由
+  `tools/stage-ntp.py` 接入 stock `/etc/init.d/sysntpd`：改写 `PROG`、把
+  peer 列表改为 `procd_set_param env`，并在 jail 中挂载 `/usr/sbin/ntpd` 和
+  `/opt/mu300/bin/busybox`。重复 staging 幂等，锚点被改动时明确报错。
+- 实际发布入口是 `tools/u30pro-package.py` 的 `finish`，由它调用同一 staging。
+  上游同时改动的 `openwrt/build-rootfs.sh` 在本分支已停用（启动即退出 2），
+  那两行接入只为后续比对保持一致，不是第二条发布路径，也不用于验证。
+- 启动失败额度默认由 5 次改为 6 次（LK 的 tries=7）：`rootfs/overlay/opt/mu300/bin/mu300-next-boot`
+  的 `DEFAULT_ATTEMPTS=6` 只在 `.mu300/boot-attempts` 缺失时生效；继承启动路径的
+  `boot/init` 同步为 6，F50 Pro 规范启动镜像仍由 `platforms/ums9632/init` 和 LK
+  控制。显式 `.mu300/boot-attempts`（1–6）保留，成功标志不置位，不改按键；
+  desktop/Magisk 安装路径仍显式写入 5，属既有安装选择。
+- `tools/test-u30pro-root.py` 登记新启动器，准备根核对仍受审计。
+
 ### 短信筛选的完整接入
 
 来源：U30 Pro `e0ab898`、`0e21d3d` 的 helper 装配要求、`c23a2e6`；与 MU300
@@ -61,8 +82,8 @@ SIPA 流控与接收缓冲所有权修复仍保留。来源与当前摘要登记
 
 ## 用户明确排除
 
-- **不合入流量 CSV 备份、恢复和报表**。本轮试移植的页面、RPC、ACL、后端、
-  翻译及测试已全部撤回。原流量统计、套餐和清空功能保留。
+- **不合入流量 CSV 备份、恢复和报表**（上游 `c83f30ab`）。本轮试移植的页面、
+  RPC、ACL、后端、翻译及测试已全部撤回。原流量统计、套餐和清空功能保留。
   `tools/product-payload.py` 增加 `traffic_csv` 排除项；清理旧 staging 文件后，
   页面/RPC/ACL 若仍引用它会报错，避免后续合并误带回。
 - 不恢复手动产品形态、MU5358 卡表、U30 屏幕和电池组件。
@@ -83,6 +104,14 @@ SIPA 流控与接收缓冲所有权修复仍保留。来源与当前摘要登记
 原始上游的 5.4/6.18/7.x 版本切换、SC2355/PCIe 无线、UMS9620 USB/电池、
 在线缩容和全盘安装流程不直接合并到 F50 Pro。共享安装器仍固定 `57e159c`，
 不随上游 HEAD 自动变化。
+
+本轮逐项复核了 `c79a9472..44ca96c2` 的 24 个提交：`44ca96c2` 已移植；
+`c83f30ab` 的流量 CSV 部分按用户要求排除（其 SIM 数据恢复部分本分支早已有
+对应实现）；其余 22 个（其中多主题提交按关注点拆分）的实质
+内容均在本分支已有对应实现，或属于本分支明确退役的 U30 Pro 屏幕、电池、
+PD9 和手动产品形态。安装器链的多个 pin 提交由父仓库 gitlink `57e159c`
+覆盖（`fad71817`、`328c62da`、`cdb967ff`、`471dcf80` 均已确认是其祖先）；
+上游若干诊断/说明文档未原样引入，对应功能在本地文档另有记录。
 
 ## 本轮验证边界
 

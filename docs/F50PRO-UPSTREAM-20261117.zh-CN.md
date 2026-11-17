@@ -39,6 +39,19 @@ Linux 构建副本安装器从干净的旧提交检出到父仓库已经固定�
   secret / HTTP / SMTP / 初始化 barrier 夹具通过，传输均为 stub。
 - 浏览器使用真实 common/forward 页面和对话框，后台为模拟；验证分卡保存、
   草稿、过滤器、历史、中英土语言及手机/桌面，包含 F50 无电源通知说明。
+- 校时顺序：在盒装 Alpine busybox 环境执行 `tests/test_ntp_start.py` 的 5 项
+  启动用例（真实 `busybox timeout`、stub `ntpd`），数字端点优先、失败回退原
+  DNS 列表、自定义/DHCP 列表不探测、超时和收到 TERM 时停止探测，全部通过。
+  stock `sysntpd` 的 staging 用例需要目标 OpenWrt 镜像，日常 macOS 运行会跳过；
+  另行导入 `openwrt-25.12.5-armsr-armv8-rootfs.tar.gz`（SHA-256 与
+  `tools/u30pro-package.py` 的 `BASE_SHA` 一致）执行该用例通过，确认锚点、
+  jail 挂载、重复 staging 幂等和配置不变。
+- 启动重试额度：`tests/test_update_layouts.py` 新用例覆盖两种物理槽位、非目标
+  字节不变、成功位清零、CRC 重算、默认 6 次、显式 1–6 次及拒绝 `attempts 7`。
+  宿主 BSD `wc` 会填充输出空格，macOS 也没有 `flock`；测试夹具提供裁剪空格的
+  `wc` 和 `flock`/`sync` stub，既有 trial 用例因此改为在同一 fixture 环境执行。
+  这些是测试宿主差异，目标 busybox `wc` 不填充且 OpenWrt 提供 flock。该文件
+  7 项在 macOS 和盒装 Alpine busybox（另装 bash）环境均通过。
 - macOS 针对翻译、产品清理、原流量功能、转发和 F50 硬件适配运行 34 项，
   33 项通过、1 项因目标镜像未在 macOS 进程启用而跳过；对应真实 OpenWrt
   转发集成另在 Linux 容器执行，不能把 skip 算作通过。
@@ -47,10 +60,15 @@ Linux 构建副本安装器从干净的旧提交检出到父仓库已经固定�
 helper，再执行既有调制解调器/eUICC/网络/LED 检查。最终日志：
 `out/build-logs/20261116-224900-f50pro-integration-final-53746/`。
 
+上述准备根核对记录的是 11 月 16 日那次构建；本次在
+`tools/test-u30pro-root.py` 新登记 `opt/mu300/bin/mu300-ntpd`，来源输入计数会
+变为 104。下一次在 Linux 工作区执行 sources → finish → 准备根核对时必须重跑，
+不能把旧根的结果当作本提交已验证。
+
 最终已安装短信夹具还通过关闭外部网络的容器复核：
 `out/build-logs/20261116-225246-f50pro-regex-network-isolated-82953/`。
 
-本轮试移植的流量 CSV 已按用户要求撤回；组件清理回归验证旧文件被删，
+本轮试移植的流量 CSV（上游 `c83f30ab`）已按用户要求撤回；组件清理回归验证旧文件被删，
 遗留页面、RPC 和 ACL 引用会使审计失败。普通流量统计、套餐和清空功能未变。
 
 ## 限制

@@ -2,7 +2,6 @@
 import hashlib
 import io
 import struct
-import subprocess
 import tarfile
 import zlib
 from pathlib import Path
@@ -37,7 +36,67 @@ class UpdateBase(ShellTest):
 
 
 class Layouts(UpdateBase):
+    def test_default_retry_budget_keeps_success_bit_clear_and_saved_limits(self):
+        self.stub('sync', 'exit 0')
+        self.stub('flock', 'exit 0')
+        # mu300-next-boot compares `wc -c` output to 32; busybox and GNU wc
+        # print a bare number, but the BSD wc on a macOS test host pads it.
+        self.stub('wc', 'exec /usr/bin/wc "$@" | tr -d " "')
+        run = self.tmp / 'budget-run'
+        (run / 'mu300').mkdir(parents=True)
+        area = self.tmp / 'budget-disk'
+        state = area / '.mu300'
+        state.mkdir(parents=True)
+        conf, misc, script = (self.tmp / name for name in ('budget-conf', 'budget-misc', 'budget-tool'))
+        conf.write_text('linux\n')
+        source = (BIN / 'mu300-next-boot').read_text().replace('/run/', str(run) + '/')
+        source = source.replace('/mnt/mu300-disk', str(area)).replace('CONF=/etc/mu300/default-boot', 'CONF=' + str(conf))
+        script.write_text(source)
+        (run / 'mu300/misc-dev').write_text(str(misc))
+        for slot in ('a', 'b'):
+            block = bytearray(32)
+            block[:4] = ('_' + slot).encode() + b'\0\0'
+            block[4:10] = b'BCAB\x01\x02'
+            index, other = (12, 14) if slot == 'a' else (14, 12)
+            block[index], block[other] = 0x2f, 0x9e
+            struct.pack_into('<I', block, 28, zlib.crc32(block[:28]))
+            (run / 'mu300/linux-slot').write_text(slot)
+            (run / 'mu300/misc-bc-linux-trial.bin').write_bytes(block)
+            android = bytearray(block)
+            android[:4] = ('_b' if slot == 'a' else '_a').encode() + b'\0\0'
+            android[index], android[other] = 0x1e, 0x9f
+            struct.pack_into('<I', android, 28, zlib.crc32(android[:28]))
+            (run / 'mu300/misc-bc-android.bin').write_bytes(android)
+            for saved, expected in ((None, 7), ('invalid', 7), *((str(n), n + 1) for n in range(1, 7))):
+                limit = state / 'boot-attempts'
+                if saved is None:
+                    limit.unlink(missing_ok=True)
+                else:
+                    limit.write_text(saved)
+                before = b'P' * 4096
+                misc.write_bytes(before)
+                result = self.script(['bash'], script, '--rearm')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                after = misc.read_bytes()
+                self.assertEqual(after[:2048], before[:2048])
+                self.assertEqual(after[2080:], before[2080:])
+                actual = after[2048:2080]
+                self.assertEqual(actual[index], 0x0f | (expected << 4))
+                self.assertEqual(actual[index] & 0x80, 0)
+                self.assertEqual(actual[other], block[other])
+                self.assertEqual(struct.unpack_from('<I', actual, 28)[0], zlib.crc32(actual[:28]))
+                self.assertEqual(limit.read_text() if limit.exists() else None, saved)
+            previous = misc.read_bytes()
+            result = self.script(['bash'], script, 'attempts', '7')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(misc.read_bytes(), previous)
+
     def test_actual_trial_updates_only_misc_and_does_not_change_saved_default(self):
+        # The host may lack flock, and BSD wc pads its count where busybox and
+        # GNU wc do not; neither is part of what this test checks.
+        self.stub('sync', 'exit 0')
+        self.stub('flock', 'exit 0')
+        self.stub('wc', 'exec /usr/bin/wc "$@" | tr -d " "')
         run=self.tmp/'trial-run';(run/'mu300').mkdir(parents=True)
         area=self.tmp/'trial-disk';(area/'.mu300').mkdir(parents=True)
         conf=self.tmp/'default-boot';misc=self.tmp/'misc';script=self.tmp/'next-boot'
@@ -62,7 +121,7 @@ class Layouts(UpdateBase):
                 if default:conf.write_text(default+'\n')
                 (area/'.mu300/boot-tries').write_text('8\n')
                 before=b'P'*4096;misc.write_bytes(before)
-                result=subprocess.run(['bash',str(script),'--trial'],capture_output=True,text=True,timeout=10)
+                result=self.script(['bash'],script,'--trial')
                 self.assertEqual(result.returncode,0,result.stderr)
                 self.assertEqual(conf.read_text() if conf.exists() else None,default+'\n' if default else None)
                 after=misc.read_bytes();self.assertEqual(after[:2048],before[:2048]);self.assertEqual(after[2080:],before[2080:])
@@ -73,16 +132,16 @@ class Layouts(UpdateBase):
             # identifies its slot. Unknown/conflicting roles may not write misc.
             role=run/'mu300/linux-slot'
             role.unlink()
-            result=subprocess.run(['bash',str(script),'--trial'],capture_output=True,text=True,timeout=10)
+            result=self.script(['bash'],script,'--trial')
             self.assertEqual(result.returncode,0,result.stderr)
             original=misc.read_bytes()
             role.write_text(('b' if slot=='a' else 'a')+'\n')
-            result=subprocess.run(['bash',str(script),'--trial'],capture_output=True,text=True,timeout=10)
+            result=self.script(['bash'],script,'--trial')
             self.assertNotEqual(result.returncode,0)
             self.assertEqual(misc.read_bytes(),original)
             role.write_text(slot+'\n')
             (run/'mu300/misc-bc-android.bin').write_bytes(bc)
-            result=subprocess.run(['bash',str(script),'android'],capture_output=True,text=True,timeout=10)
+            result=self.script(['bash'],script,'android')
             self.assertNotEqual(result.returncode,0)
             self.assertEqual(misc.read_bytes(),original)
             (run/'mu300/misc-bc-android.bin').write_bytes(android)
