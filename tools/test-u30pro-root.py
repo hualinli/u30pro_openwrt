@@ -266,6 +266,7 @@ def main():
         'usr/libexec/rpcd/mu300dash':'openwrt/luci-app-mu300/root/usr/libexec/rpcd/mu300dash',
         'www/luci-static/resources/view/mu300/sim.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/sim.js',
         'www/luci-static/resources/view/mu300/apn.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/apn.js',
+        'www/luci-static/resources/view/mu300/forward.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/forward.js',
         'usr/libexec/unisoc-modem/lock':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/lock',
         'usr/libexec/unisoc-modem/lock-apply.sh':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/lock-apply.sh',
         'www/luci-static/resources/view/mu300/locks.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/locks.js',

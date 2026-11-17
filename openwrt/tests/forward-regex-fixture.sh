@@ -61,7 +61,8 @@ select_profile sim0; load_config
 allowed 106123 'normal'; rejected 10086 OTP
 select_profile sim1; load_config
 allowed 10086 OTP; rejected 106123 'normal'
-save '{"profile":"sim1","mode":"per_sim","enabled":0,"method":"webhook","blacklist_phone":"10086","blacklist_keywords":"验证码"}'
+response=$(printf '%s' '{"profile":"sim1","mode":"per_sim","enabled":0,"method":"webhook","blacklist_phone":"10086","blacklist_keywords":"验证码"}' | set_config)
+[ "$(printf '%s' "$response" | jsonfilter -e '@.error')" = deprecated_forward_fields ] || fail 'deprecated fields accepted'
 select_profile sim1; load_config
 allowed 10086 OTP; allowed 106123 '验证码'
 ! grep -q 'blacklist_phone\|blacklist_keywords' "$CONFIG" || fail 'deprecated fields saved'
@@ -87,8 +88,8 @@ printf 'PASS: defaults, filters, old clients, atomic invalid saves, clearing, pe
 export MU300_CALL_RUNTIME=$base/calls TEST_MESSAGES=$base/native TEST_SENT=$base/sent
 mkdir -p "$TEST_MESSAGES"
 deliver() { printf '%s|%s|%s\n' "$MU300_SIM_SLOT" "$1" "$2" >> "$TEST_SENT"; DELIVER_RESULT=sent; }
-save '{"profile":"sim0","mode":"per_sim","enabled":1,"call_forward_enabled":1,"method":"webhook","webhook_url":"https://example.com/test","number_filter_mode":"whitelist","number_filter_regex":"^106[0-9]+$","text_filter_mode":"blacklist","text_filter_regex":"promo","blacklist_phone":"","blacklist_keywords":""}'
-save '{"profile":"sim1","mode":"per_sim","enabled":1,"call_forward_enabled":1,"method":"webhook","webhook_url":"https://example.com/test","number_filter_mode":"whitelist","number_filter_regex":"^10086$","text_filter_mode":"whitelist","text_filter_regex":"OTP","blacklist_phone":"","blacklist_keywords":""}'
+save '{"profile":"sim0","mode":"per_sim","enabled":1,"call_forward_enabled":1,"method":"webhook","webhook_url":"https://example.com/test","number_filter_mode":"whitelist","number_filter_regex":"^106[0-9]+$","text_filter_mode":"blacklist","text_filter_regex":"promo"}'
+save '{"profile":"sim1","mode":"per_sim","enabled":1,"call_forward_enabled":1,"method":"webhook","webhook_url":"https://example.com/test","number_filter_mode":"whitelist","number_filter_regex":"^10086$","text_filter_mode":"whitelist","text_filter_regex":"OTP"}'
 if command -v process_event >/dev/null; then
     NATIVE=$base/native-adapter
     cat > "$NATIVE" <<'EOF_NATIVE'

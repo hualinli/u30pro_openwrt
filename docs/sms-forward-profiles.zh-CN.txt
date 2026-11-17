@@ -46,7 +46,8 @@
   覆盖分卡路由、密码隔离、模式切换/重启不重发历史、屏蔽名单、JSON/URL/表单转义、
   请求头/方法/超时验证、POST/GET 出站参数、HTTP 错误、旧 JSON、钉钉加签、SMTP。
   用虚拟电池目录验证独立模式下的共用电源通知；尚未在 U30 电池硬件实测。
-- tests/forward_events_fixture.sh：原新短信/历史/黑名单/重启/记录上限回归仍通过。
+- tests/forward_events_fixture.sh：原新短信/历史/重启/记录上限回归仍通过（黑名单用例已由
+  openwrt/tests/forward-regex-fixture.sh 覆盖）。
 - 可在依赖齐全的 OpenWrt 环境执行：
   sh tests/forward_profiles_fixture.sh openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/sms-forward
   测试替换了发送端，不会发送真实邮件、HTTP 或短信，也不会写真实收件库。

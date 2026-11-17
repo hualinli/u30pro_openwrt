@@ -42,8 +42,7 @@ class ForwardHistory(ShellTest):
                 state = base / 'state'
                 state.write_text(f'0|{self.barrier}|-1|none\n')
                 env = dict(BASE=base, POOL=pool, STATE=state, RESULT=base / 'result',
-                           DELIVERIES=base / 'sent', enabled=1, power_last_result='idle',
-                           blacklist_phone='', blacklist_keywords='')
+                           DELIVERIES=base / 'sent', enabled=1, power_last_result='idle')
                 run = self.code + '\ndeliver() { printf "%s" "$3" > "$DELIVERIES"; DELIVER_RESULT=sent; }\nload_state\nprocess_sms'
                 result = self.sh(shell, run, **env)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -99,7 +98,7 @@ class ForwardHistory(ShellTest):
                                  LIVE=live_source, RECEIVED=self.barrier - 1, since=self.barrier)
                 self.assertNotEqual(result.returncode, 0)
 
-    def test_mixed_batch_downtime_restart_blacklist_and_no_replay(self):
+    def test_mixed_batch_downtime_restart_and_no_replay(self):
         for index, shell in enumerate(self.each_shell()):
             base = self.tmp / str(index)
             pool = base / 'pool'
@@ -112,7 +111,6 @@ class ForwardHistory(ShellTest):
                 ('sim', '26/10/07,12:00:01+32', 'ucs2', 'mt', 'new SIM'),
                 ('', '26/10/07,12:00:02+32', 'ucs2', 'mt', 'new legacy'),
                 ('direct', '26/09/29,12:00:00+32', 'pdu', 'mt', 'live delayed'),
-                ('sim', '26/10/07,12:00:01+32', 'ucs2', 'mt', 'BLOCKME'),
                 ('direct', '26/10/07,12:00:01+32', 'pdu', 'mo', 'outgoing'),
                 ('sim', 'unknown', 'pdu', 'mt', 'unknown SIM'),
                 ('sim', '26/10/07,12:00:01+32', 'raw-pdu', 'mt', 'undecoded SIM'),
@@ -125,15 +123,14 @@ class ForwardHistory(ShellTest):
             state = base / 'state'
             state.write_text(f'0|{self.barrier}|-1|none\n')
             env = dict(BASE=base, POOL=pool, STATE=state, RESULT=base / 'result',
-                       DELIVERIES=base / 'sent', enabled=1, power_last_result='idle',
-                       blacklist_phone='', blacklist_keywords='BLOCKME')
+                       DELIVERIES=base / 'sent', enabled=1, power_last_result='idle')
             run = self.code + '\nload_state\nfor pass in 1 2 3 4 5 6 7 8 9 10; do process_sms; done'
             for _ in range(2):  # restart: use saved cursor, not an in-memory flag
                 result = self.sh(shell, run, **env)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual((base / 'sent').read_text().splitlines(),
                                  ['new SIM', 'new legacy', 'live delayed'])
-                self.assertEqual(state.read_text().split('|')[0], '9')
+                self.assertEqual(state.read_text().split('|')[0], '8')
 
     def test_pdu_import_marks_source_and_preserves_utc_offset(self):
         # Known SMS-DELIVER with +08:00 (0x23), -03:30 (0x49), +05:45 (0x32).

@@ -26,6 +26,7 @@ var ERRORS = {
     invalid_number_filter_regex: '号码正则表达式无效', invalid_text_filter_regex: '正文正则表达式无效',
     number_filter_empty: '号码白名单至少填写一条正则', text_filter_empty: '正文白名单至少填写一条正则',
     invalid_forward_filter: '短信筛选规则无效',
+    deprecated_forward_fields: '旧版号码与关键词黑名单已转换为正则规则，请核对后保存。',
 	invalid_destination: '目标地址无效', forward_storage_failed: '设备保存失败',
 	sms_list_unavailable: '短信服务暂不可用'
 };

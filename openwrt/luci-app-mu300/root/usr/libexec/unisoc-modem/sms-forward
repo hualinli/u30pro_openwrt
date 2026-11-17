@@ -415,6 +415,14 @@ set_config() {
     _payload=$(cat)
     [ ${#_payload} -le 32768 ] && json_load "$_payload" 2>/dev/null ||
         { reply_error invalid_config; return; }
+    # A page cached from the blacklist era still sends these fields. Upgrades
+    # are migrated from the config file by load_config; accepting them here
+    # would be a second, conflicting source of filter policy, so refuse them
+    # instead of reporting a save that silently dropped the user's rules.
+    json_get_type _legacy_phone_type blacklist_phone || :
+    json_get_type _legacy_keywords_type blacklist_keywords || :
+    [ -z "$_legacy_phone_type$_legacy_keywords_type" ] ||
+        { reply_error deprecated_forward_fields; return; }
     json_get_var new_profile profile shared
     json_get_var new_mode mode ''
     read_mode && select_profile "$new_profile" || { reply_error invalid_config; return; }
