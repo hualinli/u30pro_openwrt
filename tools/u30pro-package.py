@@ -36,7 +36,7 @@ BOARD = Path(LAYOUT['board_bundle'])
 RUNTIME = WORK / 'artifacts/u30pro-runtime'
 KERNEL = Path(LAYOUT['kernel_objects'])
 ROOT_IMAGE = LAYOUT['rootfs_image']
-PACKAGES = ('luci', 'luci-i18n-base-zh-cn', 'luci-i18n-firewall-zh-cn',
+PACKAGES = ('dnsmasq-full', 'luci', 'luci-i18n-base-zh-cn', 'luci-i18n-firewall-zh-cn',
             'luci-i18n-package-manager-zh-cn', 'bash', 'ip-full', 'iw-full',
             'iwinfo', 'wireless-regdb', 'wifi-scripts', 'wpad-basic-mbedtls', 'openssl-util',
             'curl', 'ca-bundle', 'msmtp', 'flock', 'ttyd', 'luci-app-ttyd',
@@ -148,13 +148,32 @@ def install_lpac():
     runpy.run_path(str(TOP/'openwrt/stage-lpac.py'))['install'](ROOT, LAYOUT['lpac_apks'], ROOT_IMAGE)
 
 
+def apk_command():
+    # Use the pinned base image's distribution feeds for firmware packages.
+    # Keep application feeds in the prepared root for use on the device.
+    return ['docker', 'run', '--rm', '--platform', 'linux/arm64',
+            '-v', str(ROOT) + ':/target', '--entrypoint', '/usr/bin/apk',
+            ROOT_IMAGE, '--root', '/target', '--timeout', '60',
+            '--repositories-file', '/etc/apk/repositories.d/distfeeds.list']
+
+
+def dnsmasq_full_installed():
+    installed = set((ROOT/'lib/apk/db/installed').read_text().splitlines())
+    return 'P:dnsmasq-full' in installed and not installed.intersection(
+        ('P:dnsmasq', 'P:dnsmasq-dhcpv6'))
+
+
+def require_dnsmasq_full():
+    if not dnsmasq_full_installed():
+        raise ValueError('Expected dnsmasq-full as the sole DNS/DHCP package; run sources')
+
+
 def dependencies():
     owned()
-    command = ['docker', 'run', '--rm', '--platform', 'linux/arm64',
-               '-v', str(ROOT) + ':/target', '--entrypoint', '/usr/bin/apk',
-               ROOT_IMAGE, '--root', '/target', '--timeout', '60']
+    command = apk_command()
     subprocess.run(command + ['update'], check=True)
     subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', *PACKAGES], check=True)
+    require_dnsmasq_full()
     install_lpac()
     # Materialize only package user declarations; never start target services.
     subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/arm64',
@@ -204,6 +223,12 @@ def sources(refresh=False):
     if state['step'] in ('root-ready', 'packaged'):
         if (ROOT/'etc/mu300/platform').read_text().strip()!='u30pro':
             raise ValueError('Retained root is not the registered U30 Pro profile')
+    if not dnsmasq_full_installed():
+        # Refresh stale prepared roots before the native module selection below.
+        command = apk_command()
+        subprocess.run(command + ['update'], check=True)
+        subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', 'dnsmasq-full'], check=True)
+        require_dnsmasq_full()
     install_lpac()
     # The prepared root belongs to this workspace, not to the previous ZIP's
     # checkout location. Archives may be moved/deleted after publication.
@@ -287,6 +312,8 @@ def sources(refresh=False):
     (ROOT / 'usr/sbin/u30pro-usb').chmod(0o755)
     # Install exactly the modules selected by this kernel's modules.order.
     report = verified_kernel()
+    if 'CONFIG_NF_CT_NETLINK=y' not in (KERNEL/'.config').read_text().splitlines():
+        raise ValueError('dnsmasq-full requires native conntrack netlink support')
     abi = runpy.run_path(str(TOP/'tools/kernel-abi.py'))['receipt'](Path(LAYOUT['kernel_source']), KERNEL)
     (ROOT/'usr/share/mu300').mkdir(parents=True,exist_ok=True)
     (ROOT/'usr/share/mu300/kernel-abi.json').write_text(json.dumps(abi,sort_keys=True)+'\n')
@@ -326,6 +353,8 @@ def sources(refresh=False):
         if not re.fullmatch(r'6\.12\.94',directory.name):
             raise ValueError('Unregistered distribution module directory: '+directory.name)
         shutil.rmtree(directory)
+    # The APK dependency is satisfied at runtime by the built-in driver above.
+    (ROOT/'etc/modules.d/nf-conntrack-netlink').unlink(missing_ok=True)
     # Firmware follows MU300's protected per-device vendor namespace. Keep the
     # hardware driver's original firmware path through a relative link only.
     link=ROOT/'odm/firmware/aic8800'
@@ -638,6 +667,7 @@ def package():
     owned()
     if json.loads((STAGE/'state.json').read_text())['step'] != 'root-ready':
         raise ValueError('Root is not finalized')
+    require_dnsmasq_full()
     package_root = STAGE/'package'
     if package_root.exists():
         raise ValueError('Package staging already exists; inspect it before clean-staging')

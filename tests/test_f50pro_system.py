@@ -78,7 +78,9 @@ class State(unittest.TestCase):
     def test_keep_config_skips_executed_defaults_and_allows_new_migrations(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)/'running';root.mkdir()
+            dhcp = "config host\n\toption ip '192.168.77.42'\n"
             for path,body in {'etc/config/network':'custom LAN','etc/config/wireless':'custom AP',
+                              'etc/config/dhcp':dhcp,
                               'etc/uci-defaults/still-pending':'exit 1',
                               'usr/share/f50pro-system/defaults.json':json.dumps(['90-mu300','99-u30pro','still-pending'])}.items():
                 dest=root/path;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(body)
@@ -87,6 +89,7 @@ class State(unittest.TestCase):
             with patch.dict(Store.activate.__globals__,trial_mount=lambda _:DummyMount()):store.activate(RID,True,root)
             upper=store.base/'data'/store.state()[2]/'upper'
             self.assertEqual((upper/'etc/config/wireless').read_text(),'custom AP')
+            self.assertEqual((upper/'etc/config/dhcp').read_text(),dhcp)
             self.assertIn('exit 0',(upper/'etc/uci-defaults/99-u30pro').read_text())
             self.assertFalse((upper/'etc/uci-defaults/still-pending').exists())
             self.assertFalse((upper/'etc/uci-defaults/new-migration').exists())

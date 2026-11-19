@@ -48,6 +48,7 @@ def kernel_checks():
     assert json.loads((ROOT/'usr/share/mu300/kernel-abi.json').read_text())==abi, 'Stale module ABI receipt'
     objects=Path(LAYOUT['kernel_objects'])
     module_root=ROOT/'lib/modules'/report['version']
+    assert set(module_root.parent.iterdir()) == {module_root}, 'Unexpected distribution module directory'
     count=0
     for name in (objects/'modules.order').read_text().splitlines():
         if name.endswith('.o'):name=name[:-2]+'.ko'
@@ -58,6 +59,17 @@ def kernel_checks():
             'Prepared kernel module differs from the current build: '+name
         count+=1
     print(f'Matched Image/config/source receipt and {count} installed modules')
+
+
+def dnsmasq_checks():
+    package=runpy.run_path(str(TOP/'tools/u30pro-package.py'))
+    package['require_dnsmasq_full']()
+    assert not (ROOT/'etc/modules.d/nf-conntrack-netlink').exists(), 'Built-in conntrack must not use distro autoload'
+    output=run('chroot /target /usr/sbin/dnsmasq --version')
+    features=next(line.split(':',1)[1].split() for line in output.splitlines()
+                  if line.startswith('Compile time options:'))
+    assert {'DHCPv6','DNSSEC','nftset','conntrack'}.issubset(features), output
+    run('chroot /target /usr/sbin/dnsmasq --test --conf-file=/etc/dnsmasq.conf')
 
 
 def wifi_checks():
@@ -222,6 +234,7 @@ def runtime_network_checks():
 def main():
     if os.environ.get('U30PRO_BUILD_LOCKED')!='1':raise ValueError('Use build-release.py run')
     kernel_checks()
+    dnsmasq_checks()
     wifi_checks()
     euicc_checks()
     subprocess.run([sys.executable,str(TOP/'openwrt/tests/forward-regex-run.py'),

@@ -114,6 +114,7 @@ def main():
     if package['MODEL']['id']!='f50pro':raise ValueError('Select --profiles f50pro-6.12')
     if json.loads((stage/'state.json').read_text())['step'] not in ('root-ready','packaged'):
         raise ValueError('Finalize the current root first')
+    package['require_dnsmasq_full']()
     report=package['verified_kernel']()
     config=(Path(package['KERNEL'])/'.config').read_text()
     for flag in ('CONFIG_SQUASHFS=y','CONFIG_SQUASHFS_ZLIB=y','CONFIG_OVERLAY_FS=y'):
