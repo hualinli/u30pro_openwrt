@@ -25,7 +25,8 @@ FORMAT = 'F50PRO_ROOT_V1'
 ID = re.compile(r's-[0-9a-f]{64}\Z')
 GEN = re.compile(r'd-[0-9a-f]{32}\Z')
 KEEP = ('etc/config', 'etc/dropbear', 'etc/shadow', 'etc/passwd', 'etc/group',
-        'etc/mu300/hotspot.conf', 'etc/unisoc-modem')
+        'etc/mu300/hotspot.conf', 'etc/unisoc-modem', 'etc/f50pro-bluetooth',
+        'etc/bluetooth/keys')
 
 
 # Only audited initialization whose persistent results live in KEEP may be

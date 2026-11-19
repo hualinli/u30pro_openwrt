@@ -72,6 +72,56 @@ def dnsmasq_checks():
     run('chroot /target /usr/sbin/dnsmasq --test --conf-file=/etc/dnsmasq.conf')
 
 
+def bluetooth_checks():
+    package = runpy.run_path(str(TOP/'tools/u30pro-package.py'))
+    overlay = TOP/'devices/f50pro/overlay'
+    library = Path('usr/lib/f50pro-bluetooth')
+    files = [p.relative_to(overlay) for p in (overlay/library).rglob('*')
+             if p.is_file() and '__pycache__' not in p.parts]
+    files += [Path(name) for name in ('etc/init.d/f50pro-bluetooth',
+        'lib/upgrade/keep.d/f50pro-bluetooth', 'usr/libexec/rpcd/f50pro-bluetooth',
+        'usr/share/rpcd/acl.d/f50pro-bluetooth.json', 'usr/share/luci/menu.d/f50pro-bluetooth.json',
+        'www/luci-static/resources/view/f50pro-bluetooth.js')]
+    for name in files:
+        assert (ROOT/name).read_bytes() == (overlay/name).read_bytes(), f'Stale Bluetooth file: {name}'
+    for name in package['BLUETOOTH_DISTRO_AUTOLOAD']:
+        for directory in ('etc/modules.d', 'etc/modules-boot.d'):
+            assert not (ROOT/directory/name).exists(), f'Distro Bluetooth autoload: {name}'
+    for service in ('dbus', 'bluetoothd', 'f50pro-bluetooth'):
+        assert any(p.readlink().as_posix() == '../init.d/'+service
+                   for p in (ROOT/'etc/rc.d').glob('S[0-9][0-9]'+service) if p.is_symlink())
+    assert 'AutoEnable=false' in (ROOT/'etc/bluetooth/main.conf').read_text().splitlines()
+    assert any(line.startswith('dbus:') for line in (ROOT/'etc/passwd').read_text().splitlines())
+    kernel = package['verified_kernel']()['version']
+    deps = (ROOT/'lib/modules'/kernel/'modules.dep').read_text().splitlines()
+    assert any(line.startswith('aic_bt_rfkill.ko:') and 'aic8800_bsp.ko' in line for line in deps)
+    assert 'btattach' in run('chroot /target /usr/bin/btattach --help')
+    methods = json.loads(run('chroot /target /usr/libexec/rpcd/f50pro-bluetooth list'))
+    assert set(methods) == {'status', 'pairing', 'command', 'reply'}
+    script = 'import sys; sys.path.insert(0, "/usr/lib/f50pro-bluetooth"); import daemon'
+    run('chroot /target /usr/bin/python3 -B -c '+shlex.quote(script))
+    print('Matched native Bluetooth power module, service ordering, RPC, LuCI and ARM64 dependencies')
+
+
+def fast_boot_checks():
+    name = 'lib/preinit/31_unisoc_fast_boot'
+    assert (ROOT/name).read_bytes() == (TOP/'openwrt/overlay'/name).read_bytes()
+    for explicit, expected in ((0, 'y::lan'), (1, ':rescued:')):
+        script = f'''
+grep() {{ return {1-explicit}; }}
+failsafe_wait() {{ FAILSAFE=rescued; }}
+preinit_ip_deconfig() {{ pi_ifname=; }}
+FAILSAFE=queued
+pi_ifname=lan
+. /{name}
+failsafe_wait
+preinit_ip_deconfig
+[ "$pi_preinit_no_failsafe:$FAILSAFE:$pi_ifname" = "{expected}" ]
+'''
+        run('chroot /target /bin/sh -ec '+shlex.quote(script))
+    print('Checked ordinary preinit skips the wait and explicit failsafe retains its original handlers')
+
+
 def wifi_checks():
     """Check already-staged output without patching or refreshing receipts."""
     scope=runpy.run_path(str(TOP/'tools/stage-wifi-patches.py'))
@@ -235,6 +285,8 @@ def main():
     if os.environ.get('U30PRO_BUILD_LOCKED')!='1':raise ValueError('Use build-release.py run')
     kernel_checks()
     dnsmasq_checks()
+    fast_boot_checks()
+    bluetooth_checks()
     wifi_checks()
     euicc_checks()
     subprocess.run([sys.executable,str(TOP/'openwrt/tests/forward-regex-run.py'),

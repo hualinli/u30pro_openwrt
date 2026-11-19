@@ -1,0 +1,31 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+import json
+import socket
+import sys
+
+METHODS = {
+    'status': {},
+    'pairing': {},
+    'command': {'action': 'String', 'address': 'String'},
+    'reply': {'id': 'String', 'accept': 'Boolean', 'value': 'String'},
+}
+
+if sys.argv[1:] == ['list']:
+    print(json.dumps(METHODS))
+elif len(sys.argv) == 3 and sys.argv[1] == 'call' and sys.argv[2] in METHODS:
+    try:
+        method = sys.argv[2]
+        params = json.loads(sys.stdin.buffer.read(4096) or b'{}')
+        if not isinstance(params, dict):
+            raise ValueError('invalid_request')
+        request = {key: params[key] for key in METHODS[method] if key in params}
+        request['method'] = method
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(10)
+            client.connect('/run/f50pro-bluetooth/control.sock')
+            client.sendall(json.dumps(request).encode() + b'\n')
+            result = json.loads(client.makefile('rb').readline(131072))
+    except (OSError, ValueError):
+        result = {'ok': False, 'error': 'bluetooth_service_unavailable'}
+    print(json.dumps(result))

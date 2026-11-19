@@ -20,7 +20,7 @@ NATIVE = PROFILE / 'native'
 PIN = 'df3b44fce648105aa785204571f8ad6317a95959'
 FRAGMENTS = ('native-wifi', 'native-thermal', 'native-router',
              'native-idle', 'native-cpufreq', 'native-router2', 'native-kmods',
-             'native-containers')
+             'native-containers', 'native-bluetooth')
 REQUIRED = (
     'CONFIG_UNISOC_AIC8800=m', 'CONFIG_U30PRO_SPRD_CPUFREQ_V2=m',
     'CONFIG_CPU_FREQ=y', 'CONFIG_U30PRO_SPRD_ASE=y',
@@ -34,6 +34,7 @@ REQUIRED = (
     'CONFIG_NEW_LEDS=y', 'CONFIG_LEDS_CLASS=y', 'CONFIG_LEDS_GPIO=m',
     'CONFIG_F50PRO_LED_HANDOFF=m',
     'CONFIG_F50PRO_NFC_GPIO=m',
+    'CONFIG_BT=y', 'CONFIG_BT_HCIUART_H4=y', 'CONFIG_U30PRO_AIC_BT=m',
     '# CONFIG_DRM is not set', '# CONFIG_FB is not set',
     '# CONFIG_BACKLIGHT_CLASS_DEVICE is not set',
 )

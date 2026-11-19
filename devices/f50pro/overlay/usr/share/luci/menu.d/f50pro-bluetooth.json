@@ -1,0 +1,8 @@
+{
+  "admin/network/f50pro-bluetooth": {
+    "title": "蓝牙",
+    "order": 85,
+    "action": { "type": "view", "path": "f50pro-bluetooth" },
+    "depends": { "acl": ["luci-app-f50pro-bluetooth"] }
+  }
+}

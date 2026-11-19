@@ -36,7 +36,7 @@ BOARD = Path(LAYOUT['board_bundle'])
 RUNTIME = WORK / 'artifacts/u30pro-runtime'
 KERNEL = Path(LAYOUT['kernel_objects'])
 ROOT_IMAGE = LAYOUT['rootfs_image']
-PACKAGES = ('dnsmasq-full', 'luci', 'luci-i18n-base-zh-cn', 'luci-i18n-firewall-zh-cn',
+PACKAGES = ('dnsmasq-full', 'bluez-daemon', 'luci', 'luci-i18n-base-zh-cn', 'luci-i18n-firewall-zh-cn',
             'luci-i18n-package-manager-zh-cn', 'bash', 'ip-full', 'iw-full',
             'iwinfo', 'wireless-regdb', 'wifi-scripts', 'wpad-basic-mbedtls', 'openssl-util',
             'curl', 'ca-bundle', 'msmtp', 'flock', 'ttyd', 'luci-app-ttyd',
@@ -45,6 +45,15 @@ PACKAGES = ('dnsmasq-full', 'luci', 'luci-i18n-base-zh-cn', 'luci-i18n-firewall-
             'ucode-mod-uloop', 'ucode-mod-socket', 'ucode-mod-rtnl',
             'ucode-mod-nl80211', 'e2fsprogs', 'resize2fs', 'f2fs-tools',
             'f2fsck', 'losetup', 'blkid', 'i2c-tools', 'gpiod-tools')
+BLUETOOTH_OVERLAY = TOP/'devices/f50pro/overlay'
+DBUS_WHEEL = 'dbus_next-0.2.3-py3-none-any.whl'
+DBUS_WHEEL_SHA = '58948f9aff9db08316734c0be2a120f6dc502124d9642f55e90ac82ffb16a18b'
+BLUETOOTH_DISTRO_AUTOLOAD = (
+    'bluetooth', '09-crypto-aead', '09-crypto-cmac', '09-crypto-ecb',
+    '09-crypto-hmac', '09-crypto-kpp', '09-crypto-manager', '09-crypto-null',
+    '09-crypto-rng', '09-crypto-sha3', '09-crypto-sha512', '10-crypto-ecdh',
+    '20-lib-crc16', '60-input-evdev', '61-hid',
+)
 
 
 def digest(path):
@@ -157,15 +166,28 @@ def apk_command():
             '--repositories-file', '/etc/apk/repositories.d/distfeeds.list']
 
 
+def installed_packages():
+    return {line[2:] for line in (ROOT/'lib/apk/db/installed').read_text().splitlines()
+            if line.startswith('P:')}
+
+
 def dnsmasq_full_installed():
-    installed = set((ROOT/'lib/apk/db/installed').read_text().splitlines())
-    return 'P:dnsmasq-full' in installed and not installed.intersection(
-        ('P:dnsmasq', 'P:dnsmasq-dhcpv6'))
+    installed = installed_packages()
+    return 'dnsmasq-full' in installed and not installed.intersection(('dnsmasq', 'dnsmasq-dhcpv6'))
 
 
 def require_dnsmasq_full():
     if not dnsmasq_full_installed():
         raise ValueError('Expected dnsmasq-full as the sole DNS/DHCP package; run sources')
+
+
+def materialize_package_users():
+    # Materialize only package user declarations; never start target services.
+    subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/arm64',
+                    '-v', str(ROOT) + ':/target', '--entrypoint', '/bin/sh',
+                    ROOT_IMAGE, '-ec',
+                    'export IPKG_INSTROOT=/target; root=/target; . /target/lib/functions.sh; '
+                    'for f in /target/lib/apk/packages/*.rusers; do [ ! -f "$f" ] || add_group_and_user "$f"; done'], check=True)
 
 
 def dependencies():
@@ -175,12 +197,7 @@ def dependencies():
     subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', *PACKAGES], check=True)
     require_dnsmasq_full()
     install_lpac()
-    # Materialize only package user declarations; never start target services.
-    subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/arm64',
-                    '-v', str(ROOT) + ':/target', '--entrypoint', '/bin/sh',
-                    ROOT_IMAGE, '-ec',
-                    'export IPKG_INSTROOT=/target; root=/target; . /target/lib/functions.sh; '
-                    'for f in /target/lib/apk/packages/*.rusers; do [ ! -f "$f" ] || add_group_and_user "$f"; done'], check=True)
+    materialize_package_users()
     (STAGE / 'state.json').write_text(json.dumps({'base': BASE_SHA, 'step': 'dependencies-installed'}))
 
 
@@ -189,6 +206,8 @@ def copy_tree(source, target):
         raise ValueError('Missing source overlay: ' + str(source))
     for path in sorted(source.rglob('*')):
         relative = path.relative_to(source)
+        if '__pycache__' in relative.parts:
+            continue
         destination = target / relative
         if not destination.parent.resolve().is_relative_to(target.resolve()):
             raise ValueError('Source overlay escaped staging: ' + str(relative))
@@ -223,12 +242,20 @@ def sources(refresh=False):
     if state['step'] in ('root-ready', 'packaged'):
         if (ROOT/'etc/mu300/platform').read_text().strip()!='u30pro':
             raise ValueError('Retained root is not the registered U30 Pro profile')
+    installed = installed_packages()
+    missing = []
     if not dnsmasq_full_installed():
+        missing.append('dnsmasq-full')
+    if 'bluez-daemon' not in installed:
+        missing.append('bluez-daemon')
+    if missing:
         # Refresh stale prepared roots before the native module selection below.
         command = apk_command()
         subprocess.run(command + ['update'], check=True)
-        subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', 'dnsmasq-full'], check=True)
+        subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', *missing], check=True)
         require_dnsmasq_full()
+        if 'bluez-daemon' in missing:
+            materialize_package_users()
     install_lpac()
     # The prepared root belongs to this workspace, not to the previous ZIP's
     # checkout location. Archives may be moved/deleted after publication.
@@ -249,7 +276,10 @@ def sources(refresh=False):
     translations.mkdir(parents=True, exist_ok=True)
     for p in (plugin / 'lmo').glob('*.lmo'):
         shutil.copyfile(p, translations / p.name)
-    copy_tree(TOP / 'devices/f50pro/overlay', ROOT)
+    wheel = BLUETOOTH_OVERLAY/'usr/lib/f50pro-bluetooth/vendor'/DBUS_WHEEL
+    if digest(wheel) != DBUS_WHEEL_SHA:
+        raise ValueError('Bluetooth Python dependency checksum mismatch')
+    copy_tree(BLUETOOTH_OVERLAY, ROOT)
     if MODEL['id']=='f50pro':
         runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['install_runtime'](ROOT)
     else:
@@ -355,6 +385,11 @@ def sources(refresh=False):
         shutil.rmtree(directory)
     # The APK dependency is satisfied at runtime by the built-in driver above.
     (ROOT/'etc/modules.d/nf-conntrack-netlink').unlink(missing_ok=True)
+    # The native Bluetooth stack is built into Image, and the board UART
+    # power driver is requested only by its service.
+    for policy in ('etc/modules.d', 'etc/modules-boot.d'):
+        for name in BLUETOOTH_DISTRO_AUTOLOAD:
+            (ROOT/policy/name).unlink(missing_ok=True)
     # Firmware follows MU300's protected per-device vendor namespace. Keep the
     # hardware driver's original firmware path through a relative link only.
     link=ROOT/'odm/firmware/aic8800'
@@ -446,6 +481,22 @@ def busybox_aliases(root, applets):
             (root/'bin'/applet).symlink_to('/opt/mu300/bin/busybox')
 
 
+def configure_bluetooth():
+    for name in ('usr/bin/bluetoothd', 'usr/bin/btattach', 'etc/init.d/dbus',
+                 'etc/init.d/bluetoothd', 'etc/bluetooth/keys'):
+        if not (ROOT/name).exists():
+            raise ValueError('Missing Bluetooth dependency: ' + name)
+    path = ROOT/'etc/bluetooth/main.conf'
+    content = path.read_text()
+    if re.search(r'^AutoEnable\s*=', content, flags=re.M):
+        content = re.sub(r'^AutoEnable\s*=.*$', 'AutoEnable=false', content, flags=re.M)
+    elif re.search(r'^\[Policy\][ \t]*$', content, flags=re.M):
+        content = re.sub(r'^\[Policy\][ \t]*$', '[Policy]\nAutoEnable=false', content, flags=re.M)
+    else:
+        content += '\n[Policy]\nAutoEnable=false\n'
+    path.write_text(content)
+
+
 def finish():
     owned()
     if json.loads((STAGE/'state.json').read_text())['step'] != 'sources-installed':
@@ -488,7 +539,9 @@ def finish():
         'unisoc-cpu','unisoc-cpu-cores','unisoc-network-performance','unisoc-sms-forward',
         'unisoc-traffic','unisoc-ttl','u30pro-nfc','unisoc-ra-renew')
     rc = ROOT/'etc/rc.d'; rc.mkdir(exist_ok=True)
-    selected+=('f50pro-leds','f50pro-led-ready','f50pro-buttons','f50pro-system')
+    configure_bluetooth()
+    selected+=('f50pro-leds','f50pro-led-ready','f50pro-buttons','f50pro-system',
+               'dbus','bluetoothd','f50pro-bluetooth')
     for name in ('S09mu300-vendor', 'S15mu300-wifi-client'):
         old=rc/name
         if old.is_symlink() and os.readlink(old)=='../init.d/'+name[3:]:old.unlink()

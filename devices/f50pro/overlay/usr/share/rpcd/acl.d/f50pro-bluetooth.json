@@ -1,0 +1,7 @@
+{
+  "luci-app-f50pro-bluetooth": {
+    "description": "Manage F50 Pro Bluetooth",
+    "read": { "ubus": { "f50pro-bluetooth": ["status"] } },
+    "write": { "ubus": { "f50pro-bluetooth": ["command", "pairing", "reply"] } }
+  }
+}
