@@ -8,7 +8,7 @@
 
 return network.registerProtocol('mu300cell', {
 	getI18n: function() {
-		return _('MU300 cellular');
+		return _('F50 Pro cellular');
 	},
 
 	getIfname: function() {
