@@ -67,7 +67,8 @@ class Layouts(UpdateBase):
             android[index], android[other] = 0x1e, 0x9f
             struct.pack_into('<I', android, 28, zlib.crc32(android[:28]))
             (run / 'mu300/misc-bc-android.bin').write_bytes(android)
-            for saved, expected in ((None, 7), ('invalid', 7), *((str(n), n + 1) for n in range(1, 7))):
+            for saved, expected in ((None, 7), ('', 7), ('7', 7), ('invalid', 7),
+                                    *((str(n), n + 1) for n in range(1, 7))):
                 limit = state / 'boot-attempts'
                 if saved is None:
                     limit.unlink(missing_ok=True)
@@ -77,6 +78,11 @@ class Layouts(UpdateBase):
                 misc.write_bytes(before)
                 result = self.script(['bash'], script, '--rearm')
                 self.assertEqual(result.returncode, 0, result.stderr)
+                warning = 'Invalid .mu300/boot-attempts: expected 1-6 failed boots, using 6'
+                if saved in ('', '7', 'invalid'):
+                    self.assertIn(warning, result.stderr)
+                else:
+                    self.assertNotIn(warning, result.stderr)
                 after = misc.read_bytes()
                 self.assertEqual(after[:2048], before[:2048])
                 self.assertEqual(after[2080:], before[2080:])

@@ -535,11 +535,10 @@ if [ "$root_mounted" = 0 ] && [ "$internal_root" = 1 ] && root_region_valid "$RO
     fi
 fi
 if [ "$root_mounted" = 1 ] && rootdir=$(pick_root) && [ -n "$rootdir" ]; then
-    # A way back to Android with no computer and no keyboard: cut the power during boot N times in a row (N is
-    # .mu300/boot-attempts, 6 without it). Every boot counts up here and mu300-next-boot --rearm clears the count
-    # once the system is really up, so only boots that never got that far add up. LK does the same with the
-    # tries it was armed with (N+1) and normally gets there first; this is the backstop, and it goes to Android
-    # on the boot after the Nth failed one, exactly when LK would.
+    # .mu300/boot-attempts is the allowed number of consecutive failed Linux boots
+    # (1-6, default 6). LK is armed with N+1 (maximum 7) and falls back at tries=1.
+    # This software counter is the backstop: mu300-next-boot --rearm clears it
+    # after a successful boot, and the boot after N failures goes to Android.
     # only in default-Linux mode: with the one-shot trial every power cut already lands in Android
     if [ "$(cat "$rootdir/etc/mu300/default-boot" 2>/dev/null)" = linux ]; then
         tries=$(cat /disk/.mu300/boot-tries 2>/dev/null || echo 0)
@@ -549,7 +548,15 @@ if [ "$root_mounted" = 1 ] && rootdir=$(pick_root) && [ -n "$rootdir" ]; then
     else
         tries=0
     fi
-    max=$(cat /disk/.mu300/boot-attempts 2>/dev/null); case $max in [1-6]) ;; *) max=6 ;; esac
+    attempts_file=/disk/.mu300/boot-attempts
+    max=6
+    if [ -e "$attempts_file" ]; then
+        saved_attempts=$(cat "$attempts_file" 2>/dev/null)
+        case $saved_attempts in
+            [1-6]) max=$saved_attempts ;;
+            *) log 'stage=invalid-boot-attempts expected=1-6 default=6' ;;
+        esac
+    fi
     if [ "$tries" -gt "$max" ]; then
         log "stage=boot-tries-exceeded count=$tries (booting Android instead)"
         echo 0 > /disk/.mu300/boot-tries && sync

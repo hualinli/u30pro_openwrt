@@ -9,7 +9,7 @@
 # The Linux slot is armed with tries=N+1 and successful=0. LK decrements tries on every boot and rolls back to Android's slot
 # (Android) when it finds tries=1, so N boots that never reach mu300-boot-ok land in Android on the next one.
 # A boot that does reach it arms N+1 again. N lives in .mu300/boot-attempts on the Linux disk, shared by every
-# system there and by the initramfs; without the file it is 6 (LK's maximum tries=7).
+# system there and by the initramfs. A missing or invalid value uses 6 (LK's maximum tries=7).
 # OpenWrt: od/timeout come from the static busybox in /opt/mu300/busybox-bin
 export PATH="$PATH:/opt/mu300/busybox-bin"
 set -eu
@@ -43,8 +43,16 @@ disk_dir() {
 }
 
 attempts() {
-    n=$(cat "$(disk_dir)/boot-attempts" 2>/dev/null || true)
-    case $n in [1-6]) echo "$n" ;; *) echo "$DEFAULT_ATTEMPTS" ;; esac
+    local d n
+    d=$(disk_dir) || d=
+    if [ -n "$d" ] && [ -e "$d/boot-attempts" ]; then
+        n=$(cat "$d/boot-attempts" 2>/dev/null || true)
+        case $n in
+            [1-6]) echo "$n"; return ;;
+        esac
+        echo "Invalid .mu300/boot-attempts: expected 1-6 failed boots, using $DEFAULT_ATTEMPTS" >&2
+    fi
+    echo "$DEFAULT_ATTEMPTS"
 }
 
 hex_of() { od -An -tx1 -v "$1" | tr -d ' \n'; }
@@ -138,7 +146,7 @@ case "${1:-status}" in
     --trial) clear_boot_tries; arm_linux ;;
     attempts)
         if [ -z "${2:-}" ]; then attempts; exit 0; fi
-        case $2 in [1-6]) ;; *) echo "attempts must be 1-6 (the slot's tries field has room for 7)" >&2; exit 2 ;; esac
+        case $2 in [1-6]) ;; *) echo "attempts must be 1-6 failed boots (LK starts at attempts + 1, maximum 7)" >&2; exit 2 ;; esac
         d=$(disk_dir) || { echo "cannot find the MU300 disk area" >&2; exit 1; }
         echo "$2" > "$d/boot-attempts.tmp" && mv "$d/boot-attempts.tmp" "$d/boot-attempts" && sync
         [ "$(cat "$CONF" 2>/dev/null)" = linux ] && arm_linux || echo "saved; used once Linux is the default boot" ;;

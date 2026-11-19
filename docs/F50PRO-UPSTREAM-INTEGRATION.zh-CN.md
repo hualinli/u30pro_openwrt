@@ -115,11 +115,11 @@ stock 脚本和用户配置决定：只有未改动的默认 pool 列表会先�
 - 实际发布入口是 `tools/u30pro-package.py` 的 `finish`，由它调用同一 staging。
   上游同时改动的 `openwrt/build-rootfs.sh` 在本分支已停用（启动即退出 2），
   那两行接入只为后续比对保持一致，不是第二条发布路径，也不用于验证。
-- 启动失败额度默认由 5 次改为 6 次（LK 的 tries=7）：`rootfs/overlay/opt/mu300/bin/mu300-next-boot`
-  的 `DEFAULT_ATTEMPTS=6` 只在 `.mu300/boot-attempts` 缺失时生效；继承启动路径的
-  `boot/init` 同步为 6，F50 Pro 规范启动镜像仍由 `platforms/ums9632/init` 和 LK
-  控制。显式 `.mu300/boot-attempts`（1–6）保留，成功标志不置位，不改按键；
-  desktop/Magisk 安装路径仍显式写入 5，属既有安装选择。
+- 启动失败额度默认由 5 次改为 6 次。`.mu300/boot-attempts` 接受 1–6 次连续失败。
+  `mu300-next-boot` 把 LK 的计数设为失败额度加 1，故默认值 6 对应 `tries=7`。
+  缺少配置时直接使用默认值，已有配置无效时记录告警后使用默认值。
+  继承路径 `boot/init` 使用相同的失败额度，F50 Pro 规范启动镜像由
+  `platforms/ums9632/init` 和 LK 控制。desktop/Magisk 安装路径显式写入 5。
 - `tools/test-u30pro-root.py` 登记新启动器，准备根核对仍受审计。
 
 ### 短信筛选的完整接入
