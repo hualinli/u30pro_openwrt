@@ -386,6 +386,7 @@ def main():
     absent=set(PAYLOAD['excluded'](MODEL))
     if MODEL['id']=='f50pro':
         runtime=runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))
+        assert not (ROOT/'usr/share/luci/menu.d/unisoc-ota.json').exists(), 'Legacy system patches menu is visible'
         for source,destination in runtime['RUNTIME'].items():
             assert (ROOT/destination).read_bytes()==(runtime['SOURCE']/source).read_bytes(), 'Stale F50 root runtime: '+destination
         assert (ROOT/'etc/rc.d/S99f50pro-system').is_symlink()

@@ -39,6 +39,8 @@ def install_runtime(root):
     (root/'etc/f50pro-system-layout').write_text('F50PRO_ROOT_V1\n')
     (root/'etc/mu300').mkdir(parents=True,exist_ok=True)
     (root/'etc/mu300/default-boot').write_text('linux\n')
+    # The shared installer stages this page with the legacy patch plugin.
+    (root/'usr/share/luci/menu.d/unisoc-ota.json').unlink(missing_ok=True)
     # Both layouts reject the legacy file-patch OTA as well as disk flashing.
     rpc=root/'usr/libexec/rpcd/unisoc-ota'
     rpc.parent.mkdir(parents=True,exist_ok=True)

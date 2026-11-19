@@ -39,14 +39,20 @@ class Upgrade(unittest.TestCase):
         api=runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
-            for name in ('sbin','etc/uci-defaults'):(root/name).mkdir(parents=True)
+            for name in ('sbin','etc/uci-defaults','usr/share/luci/menu.d'):
+                (root/name).mkdir(parents=True)
             (root/'sbin/sysupgrade').write_text('stock command')
             (root/'etc/uci-defaults/90-mu300').write_text('defaults')
+            menu=root/'usr/share/luci/menu.d'
+            (menu/'unisoc-ota.json').write_text('{"admin/system/unisoc-ota":{}}')
+            (menu/'system.json').write_text('{"admin/system/system":{}}')
             api['install_runtime'](root);api['install_runtime'](root)
             self.assertEqual((root/'usr/libexec/f50pro-legacy-sysupgrade').read_text(),'stock command')
             self.assertEqual((root/'sbin/sysupgrade').read_bytes(),(TOP/'devices/f50pro/system/sysupgrade').read_bytes())
             self.assertIn('90-mu300',(root/'usr/share/f50pro-system/defaults.json').read_text())
             self.assertNotIn('proxy.sh',(root/'usr/libexec/rpcd/unisoc-ota').read_text())
+            self.assertFalse((menu/'unisoc-ota.json').exists())
+            self.assertEqual((menu/'system.json').read_text(),'{"admin/system/system":{}}')
 
 
 if __name__=='__main__':unittest.main()
