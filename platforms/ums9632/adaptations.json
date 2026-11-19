@@ -21,8 +21,8 @@
   },
   "ui/native-control/overlay/usr/sbin/u30pro-usb": {
     "source_sha256": "8a014aa8efe14e03b46b81b73ebc9a6a377b12a628c99bc3620adfad8c0984d5",
-    "sha256": "d13e11b2dfa3bb88b525aa1857f2a2c99382610ac8e4579fea64f052a3237074",
-    "reason": "Keep the configfs hardware helper usable in initramfs without UCI/httpd; native MU300 rootfs owns HTTP policy. Avoid EXIT cleanup unbinding a successfully created rescue gadget when UCI is unavailable.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "5f0b2dec61bcb1fedb8646603ae8770ea2aafaaba0d3680284e748bd185389fd",
+    "reason": "Keep the configfs hardware helper usable in initramfs without UCI/httpd; native MU300 rootfs owns HTTP policy. Avoid EXIT cleanup unbinding a successfully created rescue gadget when UCI is unavailable.; F50-only source ownership, no display or battery fuel gauge. Use F50 Pro in the USB product strings for network and serial modes."
   },
   "modem-native-re/src/main.c": {
     "source_sha256": "12aa835da93bf58638286f363190f82c71107cabe4b059b068eda8634f079f75",

@@ -63,9 +63,9 @@ printf '0x01' >"$G/bDeviceProtocol"
 mkdir -p "$G/strings/0x409"
 printf 'U30Pro OpenWrt development' >"$G/strings/0x409/manufacturer"
 if [ "$mode" = acm ]; then
-    printf 'U30 Pro OpenWrt serial' >"$G/strings/0x409/product"
+    printf 'F50 Pro OpenWrt serial' >"$G/strings/0x409/product"
 else
-    printf 'U30 Pro OpenWrt %s + serial' "$mode" >"$G/strings/0x409/product"
+    printf 'F50 Pro OpenWrt %s + serial' "$mode" >"$G/strings/0x409/product"
 fi
 # Keep the existing ECM instance; distinguish the other profile descriptors.
 serial=u30pro-openwrt-dev
