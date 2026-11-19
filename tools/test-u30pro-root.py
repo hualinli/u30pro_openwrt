@@ -351,6 +351,7 @@ def main():
         'opt/mu300/lib/network-recovery.uc':'openwrt/overlay/opt/mu300/lib/network-recovery.uc',
         'opt/mu300/bin/mu300-network-recovery':'openwrt/overlay/opt/mu300/bin/mu300-network-recovery',
         'opt/mu300/bin/mu300-ntpd':'openwrt/overlay/opt/mu300/bin/mu300-ntpd',
+        'opt/mu300/bin/zram-start':'rootfs/overlay/opt/mu300/bin/zram-start',
         'usr/libexec/unisoc-modem/roaming':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/roaming',
         'usr/libexec/rpcd/unisoc-roaming':'openwrt/luci-app-mu300/root/usr/libexec/rpcd/unisoc-roaming',
         'usr/libexec/unisoc-modem/nfc':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/nfc',

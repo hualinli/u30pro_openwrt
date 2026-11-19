@@ -80,6 +80,8 @@ def verified_kernel():
             digest(KERNEL/'.config') != report['config_sha256'] or
             current != report.get('source_overlay')):
         raise ValueError('Kernel/Image/config/source receipt mismatch; rebuild current native drivers')
+    if 'CONFIG_ZRAM_DEF_COMP="zstd"' not in (KERNEL/'.config').read_text().splitlines():
+        raise ValueError('F50 Pro requires Zstd as the native zram default; rebuild the kernel')
     return report
 
 
