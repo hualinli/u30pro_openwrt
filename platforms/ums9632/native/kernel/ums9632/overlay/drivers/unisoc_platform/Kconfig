@@ -3,6 +3,13 @@ config U30PRO_BSP
  depends on ARCH_SPRD
 
 if U30PRO_BSP
+config F50PRO_SHELL_THERMAL_DT
+ bool "F50 Pro shell thermal device tree correction"
+ depends on OF && U30PRO_SPRD_THM_SHELL
+ help
+   Use the board NTC for the four shell thermal zones on the MU3356
+   product when the stock estimator describes unpopulated inputs.
+
 config F50PRO_NFC_GPIO
  tristate "F50 Pro NFC reset GPIO ownership"
  depends on OF_GPIO && GPIOLIB

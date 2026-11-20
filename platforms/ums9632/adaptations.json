@@ -106,13 +106,13 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/Kconfig": {
     "source_sha256": "be2eeea729c778ef8009779f8b378325f3f0ded2bb5796bad8a4c823a13007ff",
-    "sha256": "ee68e036f36ca3a286df06d5a2a593af89e2d9e77008d0aba5c3afd3ab3259b3",
-    "reason": "Enable opt-in F50 Pro PMIC white LEDs and DT-derived NFC reset ownership as modules; other product autoload remains disabled.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "7fa3e27c1b063273f8dbeaf1a628474c81448b1ae5d46074ac78b98c0c9e4113",
+    "reason": "Enable opt-in F50 Pro PMIC white LEDs and DT-derived NFC reset ownership as modules; other product autoload remains disabled.; F50-only source ownership, no display or battery fuel gauge. Enable an F50 Pro shell thermal device-tree fixup in the product configuration."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/Makefile": {
     "source_sha256": "32bbe6fc27f198862235d1db5f06e0ca71557fa7dde8e4f2421aaa9f93bba4e5",
-    "sha256": "63ec20e0ffa23fe4735070ac00e1ebf7e80540c8f1d7b85c34fa7b57f2d38cbd",
-    "reason": "Wire opt-in F50 Pro LED and NFC reset modules into the shared native build. Share explicit MU3356 external-power-only boot policy across MUSB and PD. Keep incoming VBUS detection/data host, never enable internal boost; original U30 Pro path stays default.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "57fb91e39dbd93d5fe67e0c208d00f601a8f5d54293b11637bc17932686df789",
+    "reason": "Wire opt-in F50 Pro LED and NFC reset modules into the shared native build. Share explicit MU3356 external-power-only boot policy across MUSB and PD. Keep incoming VBUS detection/data host, never enable internal boost; original U30 Pro path stays default.; F50-only source ownership, no display or battery fuel gauge. Link the F50 Pro shell thermal device-tree fixup into the kernel."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/sprd_charger/power_delivery/sc27xx_pd.c": {
     "source_sha256": "12c53116980b96cea02a3fcfc670a254eb1df8e2cf5be7ad58bfa4e6dd11e9a1",
