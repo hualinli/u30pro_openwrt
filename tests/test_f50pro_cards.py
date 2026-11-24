@@ -193,6 +193,41 @@ class F50ProCards(fixtures.PhysicalCardsFixture):
             self.assertEqual((self.hw/'chip_select').read_text().strip(),'1')
             self.assertTrue(json.loads(self.state.read_text())['up'])
 
+    def test_switch_waits_for_rf_and_discards_only_the_changed_cards_registration(self):
+        registration=self.run/'mu300-registration'
+        registration.mkdir()
+        for shell in self.each_shell():
+            self.state.write_text(json.dumps(self.initial))
+            (self.hw/'chip_select').write_text('1\n')
+            (self.tmp/'commands').unlink(missing_ok=True)
+            for slot in (0,1):
+                for suffix in ('','-nr'):
+                    (registration/f'slot{slot}{suffix}.json').write_text('old')
+            result=self.call(shell,'apply','4',RF_DELAY='2')
+            self.assertEqual(result.returncode,0,result.stderr)
+            calls=(self.tmp/'commands').read_text()
+            waiting=calls.split('AT+SPACTCARD=1;+SFUN=4',1)[1].split('logical 1',1)[0]
+            self.assertEqual(waiting.count('AT+SPACTCARD=1;+CFUN?'),3)
+            self.assertEqual(json.loads(self.state.read_text())['cfun'],[1,1])
+            for suffix in ('','-nr'):
+                self.assertFalse((registration/f'slot1{suffix}.json').exists())
+                self.assertEqual((registration/f'slot0{suffix}.json').read_text(),'old')
+
+    def test_switch_rolls_back_if_modem_acknowledges_but_never_enables_rf(self):
+        for shell in self.each_shell():
+            self.state.write_text(json.dumps(self.initial))
+            (self.hw/'chip_select').write_text('1\n')
+            (self.tmp/'rf-stuck-once').unlink(missing_ok=True)
+            (self.tmp/'commands').unlink(missing_ok=True)
+            result=self.call(shell,'apply','4',RF_STUCK_ONCE='1')
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('sim_switch_failed_restored',result.stderr)
+            self.assertEqual((self.hw/'chip_select').read_text().strip(),'1')
+            state=json.loads(self.state.read_text())
+            for key in ('data_sim','f50pro_card','up','cfun'):
+                self.assertEqual(state[key],self.initial[key])
+            self.assertNotIn('logical 1',(self.tmp/'commands').read_text())
+
     def test_initial_stock_card_import_maps_slot_and_keeps_explicit_op_preference(self):
         destination=self.tmp/'fresh-root'
         for shell in self.each_shell():
