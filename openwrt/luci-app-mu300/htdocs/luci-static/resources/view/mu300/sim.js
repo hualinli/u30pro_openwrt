@@ -88,7 +88,7 @@ return view.extend({
                 var current=r.saved_card==null?r.active_card:r.saved_card;
                 if(current!=null)physicalSelect.value=String(current);
             }
-            var layouts=r.model==='f50pro'?{0:'3内置卡',1:'2内置卡',2:'2内置卡',3:'2内置卡 + 2插拔卡',4:'2内置卡 + 2插拔卡',5:'2插拔卡'}:r.model==='u30pro'?{0:'3内置卡 + 1插拔卡',1:'3内置卡',2:'2内置卡',3:'2内置卡 + 1插拔卡',4:'3内置卡 + 1插拔卡',5:'1插拔卡',6:'2内置卡'}:{0:'3内置卡',1:'3内置卡 + 1插拔卡',2:'2内置卡 + 1插拔卡',3:'2内置卡'};
+            var layouts=r.model==='f50pro'?{0:'3内置卡',1:'2内置卡',2:'2内置卡',3:'2内置卡 + 2插拔卡',4:'2内置卡 + 2插拔卡',5:'2插拔卡',6:'2内置卡 + 2插拔卡'}:r.model==='u30pro'?{0:'3内置卡 + 1插拔卡',1:'3内置卡',2:'2内置卡',3:'2内置卡 + 1插拔卡',4:'3内置卡 + 1插拔卡',5:'1插拔卡',6:'2内置卡'}:{0:'3内置卡',1:'3内置卡 + 1插拔卡',2:'2内置卡 + 1插拔卡',3:'2内置卡'};
             physicalNote.textContent=M.translate(layouts[r.board_id]||'SIM')+' · '+M.translate('当前上网卡')+'：'+
                 (r.active_card==null?M.translate('未连接'):physicalName(r.active_card));
             if(!r.ready)physicalNote.textContent+=' · '+message('physical_mux_unavailable');

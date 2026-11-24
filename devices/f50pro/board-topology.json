@@ -109,6 +109,12 @@
         4
       ]
     },
+    "6": {
+      "builtin": [0, 2],
+      "physical": [3, 4],
+      "routing_equivalent_to": 3,
+      "evidence": "kanoqwq/u30pro_openwrt 67b3e605: a board 6 user verified the board 3 layout. Firmware version unknown; not present in the archived B22 enum."
+    },
     "1000": {
       "builtin": [
         0
