@@ -199,6 +199,11 @@
     "sha256": "adfbdf96a0472fb096d72fca7e9635121266f1274dd77d3b50de48deb6bc80c6",
     "reason": "Import the shared AIC Bluetooth power owner from kanoqwq/u30pro_openwrt b4260bef (150e9654). Keep Wi-Fi and Bluetooth power ownership in the same BSP."
   },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/rwnx_msg_tx.c": {
+    "source_sha256": "030b20b74960e5b38fa8ddb9e0ba16c65e4b820b9a4278d8ad7b669404155e0b",
+    "sha256": "b8c64b2a43eecef1612dcc626699a094bb90a1556427a32a98137d54629dff4e",
+    "reason": "Backport kanoqwq/u30pro_openwrt 73d7c61b: preserve the actual peer VHT operating mode byte in ME_STA_ADD_REQ and use the boolean only to indicate presence."
+  },
   "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/Makefile": {
     "source_sha256": "3049f3a001613805eeccc3083edd0993dd5fe9ea9342e2a95addf327de9aa206",
     "sha256": "bc0eb160850dc43a3619ac3ca3bfb10d423d57d6094bc002fdf6ad7acbf00a10",
