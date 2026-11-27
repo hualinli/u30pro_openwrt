@@ -200,6 +200,8 @@ var callUsbNetAdd = rpc.declare({ object: 'mu300dash', method: 'usb_net_add', pa
  * standalone package works in any OpenWrt buildroot without po2lmo or extra
  * language packages. Chinese remains the source/fallback language. */
 var DASH_I18N = {
+'高铁模式': ['High-speed rail mode', 'Hızlı tren modu'],
+'高铁模式运行中...': ['High-speed rail mode active...', 'Hızlı tren modu etkin...'],
     '2内置卡 + 2插拔卡': ['2 built-in SIMs + 2 removable SIMs', '2 dahili SIM + 2 çıkarılabilir SIM'],
     '2插拔卡': ['2 removable SIMs', '2 çıkarılabilir SIM'],
     "卡源组合": ["SIM source combination", "SIM kaynak birleşimi"],
@@ -1531,6 +1533,11 @@ function fmtUptime(s) {
 
 /* ------------------------------------------------------------------ 样式 */
 var CSS = `
+.mud .mud-home-heading{display:flex;align-items:center;gap:8px;min-width:0}
+.mud .mud-home-heading::before{flex-shrink:0;margin-right:0}
+.mud-home-heading .mud-heading-label{flex:1 1 auto;min-width:0}
+.mud-home-heading .mud-home-progress{flex:0 0 11em;max-width:55%;min-width:0;height:1.4em;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.7rem;font-weight:400;letter-spacing:normal;text-align:right;color:var(--text-muted,var(--text-light,#787d85))}
+.mud-home-progress:empty{visibility:hidden}
 /* Bootstrap exposes a different token family. Only activate this bridge when
  * Aurora's --surface token is absent, so existing Aurora styling wins intact.
  * Bootstrap's data-darkmode switch updates these aliases without a reload. */
