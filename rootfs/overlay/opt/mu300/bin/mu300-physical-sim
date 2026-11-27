@@ -214,6 +214,18 @@ route_one() {
     reg=${MU300_REGISTRATION_DIR:-$R/mu300-registration}
     rm -f "$reg/slot$stack.json" "$reg/slot$stack-nr.json" "$reg/sim$stack.json"
     if [ "$mode" = --route ] || [ "$mode" = --pair-route ]; then
+        # The F50 Pro stock RIL prepare the current work-mode pair before RF-on.
+        # A newly routed card can belong to a stack skipped as absent at boot;
+        # SFUN=2 powers the SIM but does not replace that mode initialization.
+        # Retain the live modes and the peer owner, rather than choosing defaults
+        # or restarting the CP. Boot initialization already owns this step.
+        if [ "$model" = f50pro ] &&
+           [ "$card_ready" = 1 ] && "$BIN/mu300-radio-allowed" "$stack"; then
+            modes=$(query 'AT+SPTESTMODE?' 4 | sed -n 's/^+SPTESTMODE: *//p' | tr -d ' \t')
+            printf '%s\n' "$modes" | grep -qE '^[0-9]+,[0-9]+,[01](,[0-9]+)*$' || fail sim_read_failed
+            pair=$(printf '%s' "$modes" | cut -d, -f1-2)
+            ok "AT+SPTESTMODEM=$pair" 8 || fail physical_card_power_failed
+        fi
         # A disabled SIM2 can be explicitly enabled by the enclosing data
         # switch. Replay while it is still RF-off, before that controller's
         # SFUN=4 too, not only when its old permission was already on.
