@@ -5,7 +5,7 @@
 
 /* All destinations and rules are private to this authenticated editor. The
  * status poll never includes a URL, phone number, password or SMS body. */
-var METHODS = { webhook: 'Webhook', dingtalk: '钉钉机器人', smtp: '邮件 SMTP', sms: '本机短信' };
+var METHODS = { webhook: 'Webhook', dingtalk: '钉钉机器人', smtp: '邮件 SMTP', sms: '本机短信', script: '自定义脚本' };
 var RESULTS = {
 	service_rejected: '服务返回失败结果', service_answer_missing: '服务响应无法确认成功',
 	idle: '暂无投递', sent: '发送成功', disabled: '转发未开启',
@@ -17,9 +17,13 @@ var RESULTS = {
     number_filter_empty: '号码白名单至少填写一条正则', text_filter_empty: '正文白名单至少填写一条正则',
     invalid_forward_filter: '短信筛选规则无效',
 	invalid_destination: '目标地址无效', delivery_failed: '投递失败，请检查配置和设备网络',
+	script_unavailable: '脚本不可用，请检查文件名和权限',
+	script_failed: '脚本执行失败',
+	script_timeout: '脚本执行超时',
 	smtp_auth_failed: '邮箱服务器拒绝登录，请检查授权码'
 };
 var ERRORS = {
+	script_unavailable: RESULTS.script_unavailable,
 	forward_test_wait: '请等待 5 秒后再测试',
 	forward_busy: '转发正在执行，请稍后再试', disabled: '转发未开启',
 	invalid_config: '配置无效', invalid_forward_config: '配置无效',
@@ -100,10 +104,14 @@ return view.extend({
   <div class="mud-note" id="mud-fwd-last">暂无投递</div>
   <label class="mud-fwd-toggle"><input type="checkbox" id="mud-fwd-enabled">启用当前配置</label>
   <div class="mud-fwd-field"><label for="mud-fwd-method">转发方式</label>
-   <select id="mud-fwd-method"><option value="webhook">Webhook</option><option value="dingtalk">钉钉机器人</option><option value="smtp">邮件 SMTP</option><option value="sms">本机短信</option></select></div>
+   <select id="mud-fwd-method"><option value="webhook">Webhook</option><option value="dingtalk">钉钉机器人</option><option value="smtp">邮件 SMTP</option><option value="sms">本机短信</option><option value="script">自定义脚本</option></select></div>
   <div class="mud-fwd-field"><label for="mud-fwd-template_language">模板语言</label>
    <select id="mud-fwd-template_language"><option value="zh">简体中文</option><option value="en">English</option><option value="tr">Türkçe</option></select></div>
   <div class="mud-note">保存后用于转发标题和提示文字；短信原文及设备备注保持不变。</div>
+  <div class="mud-fwd-channel" data-method="script">
+   <div class="mud-fwd-field"><label for="mud-fwd-script_name">脚本文件名</label><input id="mud-fwd-script_name" type="text" maxlength="67" autocomplete="off" spellcheck="false" placeholder="notify.sh"></div>
+   <div class="mud-note">通过 SSH 将脚本放到 /etc/sms-forward.d/。短信 JSON 从标准输入传入。</div>
+  </div>
   <div class="mud-fwd-channel" data-method="webhook">
    <div class="mud-fwd-field"><label for="mud-fwd-webhook_url">HTTPS 地址</label><input id="mud-fwd-webhook_url" type="url" autocomplete="off" placeholder="https://example.com/hook"></div>
    <div class="mud-fwd-field"><label for="mud-fwd-preset">填入推送预设</label><select id="mud-fwd-preset"><option value="">自定义 / 兼容旧版</option><option value="json">JSON Webhook</option><option value="bark">Bark</option><option value="pushplus">PushPlus</option><option value="serverchan">ServerChan</option><option value="telegram">Telegram</option><option value="wecom">企业微信</option><option value="dingtalk">钉钉 Webhook</option></select></div>
@@ -211,7 +219,7 @@ return view.extend({
 		var self = this;
 		[ 'enabled', 'call_forward_enabled', 'smtp_forward_device_info',
 			'dingtalk_forward_device_info', 'sms_forward_device_info' ].forEach(function(k) { self.q(k).checked = !!c[k]; });
-		[ 'method', 'webhook_url', 'dingtalk_webhook', 'sms_to_phone', 'nickname' ].forEach(function(k) { self.q(k).value = c[k] || ''; });
+		[ 'method', 'script_name', 'webhook_url', 'dingtalk_webhook', 'sms_to_phone', 'nickname' ].forEach(function(k) { self.q(k).value = c[k] || ''; });
 		this.q('method').value = c.method || 'webhook';
 		this.q('webhook_method').value = c.webhook_method || 'POST';
 		this.q('webhook_content_type').value = c.webhook_content_type || 'application/json';
@@ -236,7 +244,7 @@ return view.extend({
 		[ 'enabled', 'call_forward_enabled', 'smtp_forward_device_info',
 			'dingtalk_forward_device_info', 'sms_forward_device_info',
 			'clear_smtp_password', 'clear_dingtalk_secret' ].forEach(function(k) { p[k] = self.q(k).checked ? 1 : 0; });
-		[ 'method', 'template_language', 'webhook_url', 'dingtalk_webhook', 'dingtalk_secret', 'sms_to_phone',
+		[ 'method', 'script_name', 'template_language', 'webhook_url', 'dingtalk_webhook', 'dingtalk_secret', 'sms_to_phone',
 			'smtp_host', 'smtp_port', 'smtp_username', 'smtp_to', 'smtp_password',
 			'nickname' ].forEach(function(k) { p[k] = self.q(k).value.trim(); });
 		[ 'sms_to_phone' ].forEach(function(k) { p[k] = lines(p[k]).join('\n'); });
@@ -261,6 +269,8 @@ return view.extend({
 		if (p.webhook_body && p.webhook_content_type === 'application/json') {
 			try { JSON.parse(p.webhook_body); } catch (e) { return '正文模板必须是有效 JSON'; }
 		}
+		if (p.enabled && p.method === 'script' && !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.sh$/.test(p.script_name))
+			return RESULTS.script_unavailable;
 		if (p.enabled && ((p.method === 'webhook' && !p.webhook_url) ||
 			(p.method === 'dingtalk' && !p.dingtalk_webhook) ||
 			(p.method === 'sms' && !p.sms_to_phone) ||

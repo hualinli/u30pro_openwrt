@@ -16,6 +16,7 @@ HISTORY=${MU300_FORWARD_HISTORY:-$RESULT.history}
 ROOT_RESULT=$RESULT
 RENDERER=${MU300_FORWARD_RENDERER:-/usr/libexec/unisoc-modem/forward-template.uc}
 FILTER=${MU300_FORWARD_FILTER:-${RENDERER%/*}/forward-filter.uc}
+SCRIPT_RUNNER=${RENDERER%/*}/forward-script.py
 SMS=${MU300_SMS_BIN:-$(uci -q get unisoc_modem.main.sms_command 2>/dev/null)}
 [ -n "$SMS" ] || SMS=$(command -v mu300-sms 2>/dev/null || true)
 case "$SMS" in */*) ;; *) SMS=$(command -v "$SMS" 2>/dev/null || true) ;; esac
@@ -68,6 +69,15 @@ render_webhook() { # JSON input, no eval or shell expansion of templates
     json_add_string kind "${_kind:-sms}"; json_close_object
     json_dump | ucode "$RENDERER" 2>/dev/null
 }
+script_event() (
+    json_init
+    json_add_string kind "$_kind"
+    json_add_string from "$_from"
+    json_add_string text "$_text"
+    json_add_string time "$_date"
+    json_add_int sim "$((${MU300_SIM_SLOT:-0} + 1))"
+    json_dump
+)
 one_line() {
     case "$1" in *"$NL"*|*"$CR"*) return 1 ;; esac
     [ -z "$(printf '%s' "$1" | LC_ALL=C tr -d '\040-\176\200-\377')" ]
@@ -222,7 +232,7 @@ sms_filter_input() (
 
 load_config() {
     number_filter_mode=off number_filter_regex= text_filter_mode=off text_filter_regex= filter_ignore_case=0
-    enabled=0 method=webhook webhook_url= dingtalk_webhook= dingtalk_secret=
+    enabled=0 method=webhook script_name= webhook_url= dingtalk_webhook= dingtalk_secret=
     sms_to_phone= smtp_host= smtp_port=465 smtp_username= smtp_to= smtp_password=
     call_forward_enabled=0 power_forward_enabled=0 legacy_blacklist_present=0 nickname= template_language=
     smtp_forward_device_info=0 dingtalk_forward_device_info=0 sms_forward_device_info=0
@@ -230,6 +240,7 @@ load_config() {
     [ -s "$CONFIG" ] || return 0
     json_load_file "$CONFIG" 2>/dev/null || return 1
     json_get_vars enabled method webhook_url dingtalk_webhook dingtalk_secret sms_to_phone
+    json_get_var script_name script_name ''
     json_get_vars smtp_host smtp_port smtp_username smtp_to smtp_password
     json_get_var call_forward_enabled call_forward_enabled 0
     json_get_vars power_forward_enabled nickname
@@ -278,6 +289,7 @@ save_config() {
     json_init
     json_add_boolean enabled "$enabled"
     json_add_string method "$method"
+    json_add_string script_name "$script_name"
     json_add_string template_language "$template_language"
     json_add_string webhook_url "$webhook_url"
     webhook_fields
@@ -300,10 +312,16 @@ save_config() {
     mv -f "$CONFIG.tmp.$$" "$CONFIG"
 }
 write_result() { printf '%s|%s\n' "$1" "$2" > "$RESULT.tmp.$$" && mv -f "$RESULT.tmp.$$" "$RESULT"; }
+known_result() {
+    case "$1" in
+        sent|disabled|self_forward_blocked|message_too_long|storage_failed|source_unavailable|power_unavailable|invalid_config|invalid_forward_config|invalid_destination|delivery_failed|smtp_auth_failed|service_rejected|service_answer_missing|script_unavailable|script_failed|script_timeout) return 0 ;;
+    esac
+    return 1
+}
 record_delivery() { # kind only; never store destination, source or message content
     case "$1" in sms|call|power|test) ;; *) return 1 ;; esac
-    case "$method" in webhook|dingtalk|smtp|sms) ;; *) return 1 ;; esac
-    case "$DELIVER_RESULT" in sent|disabled|self_forward_blocked|message_too_long|storage_failed|source_unavailable|power_unavailable|invalid_config|invalid_forward_config|invalid_destination|delivery_failed|smtp_auth_failed|service_rejected|service_answer_missing) ;; *) return 1 ;; esac
+    case "$method" in webhook|dingtalk|smtp|sms|script) ;; *) return 1 ;; esac
+    known_result "$DELIVER_RESULT" || return 1
     # Writers already hold state.lock. Keep 30 small records in RAM, newest first.
     {
         printf '%s|%s|%s|%s' "$(date +%s)" "$1" "$method" "$DELIVER_RESULT"
@@ -323,8 +341,8 @@ add_history() {
             _history_n=$((_history_n + 1)); [ "$_history_n" -le 30 ] || break
             number "$_when" && [ ${#_when} -le 11 ] || continue
             case "$_kind" in sms|call|power|test) ;; *) continue ;; esac
-            case "$_method" in webhook|dingtalk|smtp|sms) ;; *) continue ;; esac
-            case "$_result" in sent|disabled|self_forward_blocked|message_too_long|storage_failed|source_unavailable|power_unavailable|invalid_config|invalid_forward_config|invalid_destination|delivery_failed|smtp_auth_failed|service_rejected|service_answer_missing) ;; *) continue ;; esac
+            case "$_method" in webhook|dingtalk|smtp|sms|script) ;; *) continue ;; esac
+            known_result "$_result" || continue
             [ -z "$_extra" ] || continue
             case "$_slot" in ''|0|1) ;; *) continue ;; esac
             case "$_http" in ''|0|[1-5][0-9][0-9]) ;; *) continue ;; esac
@@ -374,6 +392,7 @@ get_view() {
     json_add_boolean legacy_blacklist_present "$legacy_blacklist_present"
     json_add_boolean enabled "$enabled"
     json_add_string method "$method"
+    json_add_string script_name "$script_name"
     json_add_string template_language "$template_language"
     json_add_string webhook_url "$webhook_url"
     webhook_fields
@@ -437,6 +456,9 @@ set_config() {
     json_get_var new_webhook_expect webhook_expect '__keep__'
     json_get_var new_enabled enabled
     json_get_var new_method method
+    new_script_name_type=
+    json_get_type new_script_name_type script_name || :
+    json_get_var new_script_name script_name ''
     json_get_var new_template_language template_language
     json_get_var new_webhook_url webhook_url
     json_get_var new_dingtalk_webhook dingtalk_webhook
@@ -484,6 +506,11 @@ set_config() {
     fi
     old_enabled=$enabled old_method=$method
     enabled=${new_enabled:-0}; method=${new_method:-webhook}
+    case "$new_script_name_type" in
+        string) script_name=$new_script_name ;;
+        '') ;;
+        *) reply_error invalid_config; return ;;
+    esac
     # Older clients omit this field; retain the saved language in that case.
     template_language=${new_template_language:-${template_language:-zh}}
     webhook_url=${new_webhook_url:-}; dingtalk_webhook=${new_dingtalk_webhook:-}
@@ -509,7 +536,7 @@ set_config() {
         "$dingtalk_forward_device_info" "$sms_forward_device_info"; do
         bool "$_bit" || { reply_error invalid_config; return; }
     done
-    case "$method" in webhook|dingtalk|smtp|sms) ;; *) reply_error invalid_config; return ;; esac
+    case "$method" in webhook|dingtalk|smtp|sms|script) ;; *) reply_error invalid_config; return ;; esac
     case "$template_language" in zh|en|tr) ;; *) reply_error invalid_config; return ;; esac
     [ -z "$webhook_url" ] || https_url "$webhook_url" || { reply_error invalid_destination; return; }
     answer_rule_valid "$webhook_expect" || { reply_error invalid_forward_config; return; }
@@ -532,11 +559,16 @@ set_config() {
             { reply_error invalid_forward_config; return; }
     fi
     if [ "$enabled" = 1 ]; then
+        if [ "$method" = script ]; then
+            /usr/bin/python3 "$SCRIPT_RUNNER" --check -- "$script_name" 2>/dev/null ||
+                { reply_error script_unavailable; return; }
+        fi
         case "$method" in
             webhook) [ -n "$webhook_url" ] ;;
             dingtalk) [ -n "$dingtalk_webhook" ] ;;
             smtp) [ -n "$smtp_host$smtp_username$smtp_to$smtp_password" ] ;;
             sms) [ -n "$sms_to_phone" ] ;;
+            script) : ;;
         esac || { reply_error invalid_forward_config; return; }
         [ -r "$POOL/next_id" ] || { reply_error sms_list_unavailable; return; }
     fi
@@ -673,6 +705,19 @@ deliver() { # kind, sender, body, date. Returns a finite result code in DELIVER_
     # Webhooks keep raw SMS bodies and stable JSON keys; only generated test
     # and power text is localized, just like the human-readable channels.
     [ "$_kind" != test ] || _text=$_content
+    if [ "$method" = script ]; then
+        local event
+        event=$(script_event) || return 1
+        printf '%s\n' "$event" 8>&- 9>&- |
+            /usr/bin/python3 "$SCRIPT_RUNNER" -- "$script_name" 8>&- 9>&- 2>/dev/null
+        case $? in
+            0) DELIVER_RESULT=sent; return 0 ;;
+            2) DELIVER_RESULT=script_unavailable ;;
+            124) DELIVER_RESULT=script_timeout ;;
+            *) DELIVER_RESULT=script_failed ;;
+        esac
+        return 1
+    fi
     _include=0
     case "$method" in
         smtp) _include=$smtp_forward_device_info ;;

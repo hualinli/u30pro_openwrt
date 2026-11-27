@@ -1,0 +1,7 @@
+#!/bin/sh
+. /lib/functions.sh
+
+group_exists sms-forward || group_add_next sms-forward >/dev/null || exit 1
+gid=$(awk -F: '$1 == "sms-forward" { print $3; exit }' /etc/group)
+[ -n "$gid" ] || exit 1
+user_exists sms-forward || user_add sms-forward '' "$gid"

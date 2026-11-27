@@ -84,6 +84,18 @@ def main():
         assert page.evaluate('(p)=>fwd.validate(p)',p)=='正则条数或长度超过上限'
         p['number_filter_regex']='['
         assert page.evaluate('(p)=>fwd.validate(p)',p)==''  # Target ucode owns syntax validation.
+        page.locator('#mud-fwd-method').select_option('script')
+        script_name=page.locator('#mud-fwd-script_name')
+        assert script_name.is_visible()
+        assert not page.locator('#mud-fwd-webhook_url').is_visible()
+        script_name.fill('../notify.sh')
+        assert page.evaluate('()=>fwd.validate(fwd.payload())')=='脚本不可用，请检查文件名和权限'
+        script_name.fill('notify.sh')
+        page.locator('#mud-fwd-save').click()
+        page.get_by_role('dialog').get_by_role('button',name='保存',exact=True).click()
+        page.wait_for_function("calls.filter(c=>c.method==='forward_set').length===3&&!fwd.q('save').disabled")
+        assert page.evaluate("configs.sim1.method==='script'&&configs.sim1.script_name==='notify.sh'")
+        assert script_name.input_value()=='notify.sh'
         page.evaluate("()=>{configs.sim1.legacy_blacklist_present=1}")
         for language in ['en','tr']:
             page.evaluate("lang=>{L.env.lang=lang;document.documentElement.lang=lang;fwd.root.remove();document.body.append(fwd.render(state('sim1')))}",language)
