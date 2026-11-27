@@ -274,6 +274,7 @@ var DASH_I18N = {
     "正在读取核心状态…": ["Reading core states…", "Çekirdek durumları okunuyor…"],
     "核心设置已应用；调频与温控页面将在下次打开时刷新。": ["Core settings applied. Reopen CPU settings to refresh frequency and thermal controls.", "Çekirdek ayarları uygulandı. Frekans ve sıcaklık kontrollerini yenilemek için CPU ayarlarını yeniden açın."],
     "此核心由内核管理，不能关闭": ["This core is managed by the kernel and cannot be disabled", "Bu çekirdek sistem tarafından yönetiliyor ve kapatılamaz"],
+    "CPU0 供 TEE 使用，必须保持在线": ["CPU0 is reserved for TEE and must remain online", "CPU0 TEE için ayrılmıştır ve çevrimiçi kalmalıdır"],
     "CPU 核心配置无效": ["Invalid CPU core settings", "Geçersiz CPU çekirdek ayarları"],
     "CPU 核心列表已变化，请重新载入": ["The CPU core list changed; reload the page", "CPU çekirdek listesi değişti; sayfayı yenileyin"],
     "无法保存核心设置": ["Unable to save core settings", "Çekirdek ayarları kaydedilemedi"],
