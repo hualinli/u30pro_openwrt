@@ -556,9 +556,9 @@ def finish():
     defaults.chmod(0o755)
     defaults.write_text(defaults.read_text().replace("hostname='U30Pro'", "hostname='"+MODEL['hostname']+"'"))
     if MODEL['id']=='f50pro':
-        # LuCI otherwise displays its own lzo fallback even though the board boots with Zstd.
-        target("uci -c /target/etc/config set 'system.@system[0].zram_comp_algo=zstd'; "
-               "uci -c /target/etc/config commit system")
+        # OpenWrt creates /etc/config/system on first boot, before these defaults run.
+        defaults.write_text(defaults.read_text().replace('uci commit system\n',
+            "uci set 'system.@system[0].zram_comp_algo=zstd'\nuci commit system\n"))
         # Standard route priority only; no reachability monitor or Wi-Fi scanner.
         defaults.write_text(defaults.read_text().replace('exit 0\n',
             "uci set network.wan.metric='100'\nuci commit network\n"+

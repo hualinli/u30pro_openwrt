@@ -417,7 +417,8 @@ def main():
     if MODEL['id']=='f50pro':
         runtime=runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))
         runtime['verify_clean_root'](ROOT)
-        run("""test "$(uci -c /target/etc/config get 'system.@system[0].zram_comp_algo')" = zstd""")
+        defaults = (ROOT/'etc/uci-defaults/99-u30pro').read_text()
+        assert "uci set 'system.@system[0].zram_comp_algo=zstd'\nuci commit system\n" in defaults
         runpy.run_path(str(TOP/'tools/f50pro-tailscale.py'))['audit'](ROOT)
         runpy.run_path(str(TOP/'tools/f50pro-vpn-firewall.py'))['audit'](run)
         easytier = runpy.run_path(str(TOP/'tools/f50pro-easytier.py'))
