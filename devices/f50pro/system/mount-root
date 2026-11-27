@@ -1,0 +1,24 @@
+# Copyright (C) 2006 OpenWrt.org
+# Copyright (C) 2010 Vertical Communications
+
+compose_rootfs_mount_options() {
+	local mount_options cmdlinevar
+	for cmdlinevar in $(cat /proc/cmdline); do
+		case "$cmdlinevar" in
+			rootfs_mount_options.*)
+				append mount_options "${cmdlinevar#rootfs_mount_options.}"
+				;;
+		esac
+	done
+	printf '%s\n' "$mount_options"
+}
+
+do_mount_root() {
+	# The F50 Pro initramfs has already mounted the verified ROM and data layer.
+	if [ ! -f /run/f50pro-system/mounted ]; then
+		mount_root start "$(compose_rootfs_mount_options)"
+	fi
+	boot_run_hook preinit_mount_root
+}
+
+[ "$INITRAMFS" = "1" ] || boot_hook_add preinit_main do_mount_root

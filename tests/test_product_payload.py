@@ -11,19 +11,23 @@ profiles = runpy.run_path(str(TOP/'tools/ums9632-profile.py'))
 
 
 class ProductPayload(unittest.TestCase):
-    def test_f50_refresh_removes_old_screen_and_battery_but_preserves_platform(self):
+    def test_f50_refresh_retires_screen_battery_and_nfc(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for path in ('opt/u30pro/bin/u30pro-panel', 'usr/sbin/u30pro-battlog',
                          'etc/init.d/unisoc-battery', 'opt/mu300/bin/mu300-charge-mode',
-                         'usr/sbin/u30pro-usb', 'usr/sbin/u30pro-nfc',
+                         'usr/sbin/u30pro-usb',
                          'usr/sbin/u30-modemd', 'init', 'lib/modules/driver.ko'):
                 dest = root/path; dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(path.encode())
+            for path in payload['COMPONENTS']['nfc']['files']:
+                dest = root/path; dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text('old NFC payload')
             menu = root/payload['MENU']; menu.parent.mkdir(parents=True, exist_ok=True)
             menu.write_text(json.dumps({'admin/modem/battery': {}, 'admin/modem/sim': {}}))
             rc = root/'etc/rc.d'; rc.mkdir(parents=True)
             (rc/'S14u30pro-panel').symlink_to('../init.d/u30pro-panel')
+            (rc/'S95u30pro-nfc').symlink_to('../init.d/u30pro-nfc')
             (rc/'S13mu300-vendor').symlink_to('../init.d/mu300-vendor')
             for _ in range(2): payload['prune'](root, profiles['selected']('f50pro'))
             self.assertFalse((root/'opt/u30pro/bin/u30pro-panel').exists())
@@ -31,10 +35,12 @@ class ProductPayload(unittest.TestCase):
             self.assertFalse((root/'etc/init.d/unisoc-battery').exists())
             self.assertFalse((root/'opt/mu300/bin/mu300-charge-mode').exists())
             self.assertFalse((rc/'S14u30pro-panel').is_symlink())
+            self.assertFalse((rc/'S95u30pro-nfc').is_symlink())
+            for path in payload['COMPONENTS']['nfc']['files']:
+                self.assertFalse((root/path).exists(),path)
             self.assertTrue((rc/'S13mu300-vendor').is_symlink())
             self.assertEqual(json.loads(menu.read_text()), {'admin/modem/sim': {}})
-            for path in ('usr/sbin/u30pro-usb', 'usr/sbin/u30pro-nfc',
-                         'usr/sbin/u30-modemd', 'init', 'lib/modules/driver.ko'):
+            for path in ('usr/sbin/u30pro-usb', 'usr/sbin/u30-modemd', 'init', 'lib/modules/driver.ko'):
                 self.assertEqual((root/path).read_bytes(), path.encode())
 
     def test_csv_removal_cleans_files_and_rejects_dangling_interfaces(self):

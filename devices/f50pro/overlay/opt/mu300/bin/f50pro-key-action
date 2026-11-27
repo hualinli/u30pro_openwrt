@@ -8,12 +8,11 @@ DASH=${MU300_DASH_BIN:-/usr/libexec/unisoc-modem}
 case ${1:-} in short|long) kind=$1;; *) exit 2;; esac
 action=$(uci -q get "unisoc_modem.main.f50pro_button_$kind" 2>/dev/null || true)
 case $action in
-    ''|none) exit 0;;
+    ''|none|nfc-toggle) exit 0;; # Old saved NFC bindings are inert.
     data-switch)
         cycle=$(uci -q get unisoc_modem.main.f50pro_button_cycle 2>/dev/null || true)
         exec ucode "$DASH/f50pro-sim-key.uc" "${cycle:-pair}"
         ;;
     wifi-band) exec "$BIN/mu300-wifi-band" toggle;;
-    nfc-toggle) exec /usr/sbin/u30pro-nfc-control toggle;;
     *) echo invalid_button_action >&2; exit 2;;
 esac

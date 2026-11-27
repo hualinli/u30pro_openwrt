@@ -79,7 +79,7 @@ def bluetooth_checks():
     files = [p.relative_to(overlay) for p in (overlay/library).rglob('*')
              if p.is_file() and '__pycache__' not in p.parts]
     files += [Path(name) for name in ('etc/init.d/f50pro-bluetooth',
-        'lib/upgrade/keep.d/f50pro-bluetooth', 'usr/libexec/rpcd/f50pro-bluetooth',
+        'usr/libexec/rpcd/f50pro-bluetooth',
         'usr/share/rpcd/acl.d/f50pro-bluetooth.json', 'usr/share/luci/menu.d/f50pro-bluetooth.json',
         'www/luci-static/resources/view/f50pro-bluetooth.js')]
     for name in files:
@@ -124,18 +124,53 @@ preinit_ip_deconfig
 
 def wifi_checks():
     """Check already-staged output without patching or refreshing receipts."""
+    package = runpy.run_path(str(TOP/'tools/u30pro-package.py'))
+    package['require_wifi']()
     scope=runpy.run_path(str(TOP/'tools/stage-wifi-patches.py'))
     target=ROOT/scope['RELATIVE']
-    records=json.loads((ROOT.parent/'shared-patches.json').read_text())
-    for name in scope['PATCHES']:
-        assert records.get(name)=={'patch':scope['digest'](TOP/'openwrt/patches'/name),
-                                   'result':scope['digest'](target)}, 'Stale composed Wi-Fi policy: '+name
     text=target.read_text()
     for function in ('device_no_dfs','device_chanlist_band'):
         assert text.count(function+'(config);')==1, 'Missing or duplicate Wi-Fi policy: '+function
     view=(ROOT/'www/luci-static/resources/view/network/wireless.js').read_text()
     assert 'unisoc-wifi-width-options:v1' in view, 'Missing unsupported-width UI policy'
-    print('Matched shared DFS/band-list source receipts and composed hostapd generator')
+    modules = ('/usr/share/hostap/common.uc', '/usr/share/ucode/wifi/ap.uc',
+               '/usr/share/ucode/wifi/supplicant.uc')
+    imports = '\n'.join(f"import * as wifi{i} from '{module}';"
+                        for i, module in enumerate(modules))
+    run('chroot /target /usr/bin/ucode -c -o /dev/null -e '+shlex.quote(imports))
+    for program in ('hostapd.uc', 'wpa_supplicant.uc'):
+        run('chroot /target /usr/bin/ucode -c -o /dev/null /usr/share/hostap/'+program)
+    import_check = """import { phy_supports_ap_sta_mcc } from '/usr/share/hostap/common.uc';
+if (phy_supports_ap_sta_mcc('f50pro-test-missing-phy'))
+    die('Unexpected capability for a missing PHY');"""
+    run('chroot /target /usr/bin/ucode -e '+shlex.quote(import_check))
+    wifi = ROOT/'usr/share/ucode/wifi'
+    hostap = ROOT/'usr/share/hostap'
+    common = (hostap/'common.uc').read_text()
+    host = (hostap/'hostapd.uc').read_text()
+    ap = (wifi/'ap.uc').read_text()
+    client = (wifi/'supplicant.uc').read_text()
+    snippet = (TOP/'tests/f50pro_wifi_apsta.uc').read_text()
+    snippets = {
+        '// APSTA_CAPABILITIES': common[common.index('function phy_supports_ap_sta_mcc('):
+                                         common.index('function wdev_set_radio_mask(')],
+        '// APSTA_CREATE': host[host.index('function iface_add('):
+                                host.index('function iface_config_macaddr_list(')],
+        '/* APSTA_EVENTS */': host.split('\tapsta_state: {', 1)[1].split('\n\tconfig_get_macaddr_list:', 1)[0].rsplit('},', 1)[0],
+        '/* APSTA_AP_DISABLED */': ap.split('config.start_disabled = ', 1)[1].split(';', 1)[0],
+        '// APSTA_FREQUENCIES': client[client.index('function freq_in_range('):client.index('export function generate(')],
+        '// APSTA_SCAN': client[client.index('\tif (!data.config.scan_list)'):
+                                client.index('\n\tif (data.config.scan_list)')],
+    }
+    for marker, content in snippets.items():
+        snippet = snippet.replace(marker, content)
+    fixture = ROOT/'tmp/f50pro-wifi-apsta.uc'
+    try:
+        fixture.write_text(snippet)
+        print(run('chroot /target /usr/bin/ucode /tmp/f50pro-wifi-apsta.uc'), end='')
+    finally:
+        fixture.unlink(missing_ok=True)
+    print('Matched AP/STA packages, native F50 Pro VIF and composed DFS/band-list policy')
 
 
 def modem_checks(include_dashboard=True):
@@ -168,17 +203,17 @@ echo 'PASS native IPv6 UCI defaults, idempotence and NAT66 zone'
             print(run('chroot /target /bin/sh -ec '+shlex.quote(shell)),end='')
         finally:
             shutil.rmtree(fixture)
-    vif_patch='wifi-scripts-f50pro-vif.patch'
-    package=runpy.run_path(str(TOP/'tools/u30pro-package.py'))
-    patches=json.loads((ROOT.parent/'shared-patches.json').read_text())
     common=ROOT/'usr/share/hostap/common.uc'
-    assert patches[vif_patch]=={'patch':package['digest'](TOP/'openwrt/patches'/vif_patch),
-                               'result':package['digest'](common)}, 'Stale F50 Pro VIF patch'
+    vif_patch='wifi-scripts-f50pro-vif.patch'
+    patches=json.loads((ROOT.parent/'shared-patches.json').read_text())
+    package=runpy.run_path(str(TOP/'tools/u30pro-package.py'))
+    assert patches.get(vif_patch)=={'patch':package['digest'](TOP/'openwrt/patches'/vif_patch),
+                                   'result':package['digest'](common)}, 'Stale F50 Pro VIF patch'
     fixture=ROOT/'tmp/f50pro-wifi-vif.uc'
     try:
         source=common.read_text()
         start=source.index('function find_reusable_wdev(')
-        end=source.index('\nfunction wdev_set_radio_mask(',start)
+        end=source.index('\nfunction ',start+1)
         fixture.write_text((TOP/'tests/f50pro_wifi_vif.uc').read_text().replace(
             '// INSERT_PREPARED_FUNCTION',source[start:end]))
         print(run('chroot /target /usr/bin/ucode /tmp/f50pro-wifi-vif.uc'),end='')
@@ -341,7 +376,6 @@ def main():
         'www/luci-static/resources/mu300/sim-radio.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/sim-radio.js',
         'www/luci-static/resources/view/mu300/home.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/home.js',
         'www/luci-static/resources/view/mu300/device.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/device.js',
-        'www/luci-static/resources/mu300/nfc.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/nfc.js',
         'www/luci-static/resources/mu300/roaming.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/roaming.js',
         'www/luci-static/resources/view/mu300/locks.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/locks.js',
         'opt/mu300/lib/roaming.uc':'rootfs/overlay/opt/mu300/lib/roaming.uc',
@@ -354,10 +388,7 @@ def main():
         'opt/mu300/bin/zram-start':'rootfs/overlay/opt/mu300/bin/zram-start',
         'usr/libexec/unisoc-modem/roaming':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/roaming',
         'usr/libexec/rpcd/unisoc-roaming':'openwrt/luci-app-mu300/root/usr/libexec/rpcd/unisoc-roaming',
-        'usr/libexec/unisoc-modem/nfc':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/nfc',
-        'usr/libexec/rpcd/unisoc-nfc':'openwrt/luci-app-mu300/root/usr/libexec/rpcd/unisoc-nfc',
         'usr/share/rpcd/acl.d/luci-app-mu300.json':'openwrt/luci-app-mu300/root/usr/share/rpcd/acl.d/luci-app-mu300.json',
-        'opt/mu300/bin/mu300-nfc':'rootfs/overlay/opt/mu300/bin/mu300-nfc',
         'opt/mu300/bin/openwrt-wifi-config':'rootfs/overlay/opt/mu300/bin/openwrt-wifi-config',
         'usr/share/ucode/mu300/native-channel.uc':'rootfs/overlay/usr/share/ucode/mu300/native-channel.uc',
         'usr/share/ucode/mu300/carrier.uc':'rootfs/overlay/usr/share/ucode/mu300/carrier.uc',
@@ -373,11 +404,9 @@ def main():
     # Every native adapter and its menu/catalog files must reach the root too.
     overlay=TOP/'devices/f50pro/overlay'
     for path in overlay.rglob('*'):
-        if path.is_file() and not path.is_symlink():
-            inputs[str(path.relative_to(overlay))]=str(path.relative_to(TOP))
-    for path in (TOP/'devices/f50pro/overlay').rglob('*'):
-        if path.is_file():
-            inputs[str(path.relative_to(TOP/'devices/f50pro/overlay'))]=str(path.relative_to(TOP))
+        relative=path.relative_to(overlay)
+        if path.is_file() and '__pycache__' not in relative.parts:
+            inputs[str(relative)]=str(path.relative_to(TOP))
     if not MODEL['screen']:
         inputs.pop('usr/share/luci/menu.d/u30pro-wallpaper.json',None)
         assert not (ROOT/'usr/share/luci/menu.d/u30pro-wallpaper.json').exists()
@@ -387,33 +416,29 @@ def main():
     absent=set(PAYLOAD['excluded'](MODEL))
     if MODEL['id']=='f50pro':
         runtime=runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))
-        assert not (ROOT/'usr/share/luci/menu.d/unisoc-ota.json').exists(), 'Legacy system patches menu is visible'
+        runtime['verify_clean_root'](ROOT)
+        run("""test "$(uci -c /target/etc/config get 'system.@system[0].zram_comp_algo')" = zstd""")
+        runpy.run_path(str(TOP/'tools/f50pro-tailscale.py'))['audit'](ROOT)
+        runpy.run_path(str(TOP/'tools/f50pro-vpn-firewall.py'))['audit'](run)
+        easytier = runpy.run_path(str(TOP/'tools/f50pro-easytier.py'))
+        easytier['audit'](ROOT)
+        print(run(easytier['SMOKE']), end='')
+        print(run('chroot /target /usr/sbin/tailscale version; '
+                  'chroot /target /usr/bin/ucode -c -o /dev/null /usr/share/rpcd/ucode/tailscale.uc'), end='')
+        retired = (*runtime['OTA_FILES'], *runtime['OTA_DIRS'])
+        inputs = {name:source for name,source in inputs.items()
+                  if not any(name == path or name.startswith(path+'/') for path in retired)}
         for source,destination in runtime['RUNTIME'].items():
             assert (ROOT/destination).read_bytes()==(runtime['SOURCE']/source).read_bytes(), 'Stale F50 root runtime: '+destination
         assert (ROOT/'etc/rc.d/S99f50pro-system').is_symlink()
         inventory=json.loads((ROOT/'usr/share/f50pro-system/defaults.json').read_text())
         assert {'90-mu300','99-u30pro'}.issubset(inventory), 'Missing product defaults inventory'
-        backup=ROOT/'tmp/f50pro-offline-config-backup.tar.gz'
-        try:
-            shell='''sysupgrade -l > /tmp/f50pro-backup-list
-sysupgrade -b /tmp/f50pro-offline-config-backup.tar.gz
-tar tzf /tmp/f50pro-offline-config-backup.tar.gz | grep -q etc/config/network
-printf synthetic-restore-proof > /tmp/f50pro-stdin-restore-proof
-tar czf /tmp/f50pro-stdin-restore.tar.gz -C / tmp/f50pro-stdin-restore-proof
-rm /tmp/f50pro-stdin-restore-proof
-sysupgrade --restore-backup - < /tmp/f50pro-stdin-restore.tar.gz
-test "$(cat /tmp/f50pro-stdin-restore-proof)" = synthetic-restore-proof
-if sysupgrade -F /tmp/not-an-image; then exit 1; fi
-if firstboot -y; then exit 1; fi
+        shell='''if sysupgrade -F /tmp/not-an-image || sysupgrade --restore-backup - </dev/null; then exit 1; fi
+if f50pro-system stage /tmp || f50pro-system activate test || firstboot -y; then exit 1; fi
 test ! -e /mnt/mu300-disk/f50pro-system/state
-echo 'PASS config backup/stdin restore, disk-flash rejection and legacy reset rejection'
+echo 'PASS upgrade and restore rejection; reset requires the booted ROM'
 '''
-            print(run('chroot /target /bin/sh -ec '+shlex.quote(shell)),end='')
-        finally:
-            backup.unlink(missing_ok=True)
-            for name in ('f50pro-stdin-restore-proof','f50pro-stdin-restore.tar.gz'):
-                (ROOT/'tmp'/name).unlink(missing_ok=True)
-            (ROOT/'tmp/f50pro-backup-list').unlink(missing_ok=True)
+        print(run('chroot /target /bin/sh -ec '+shlex.quote(shell)),end='')
         assert json.loads((ROOT/'usr/share/f50pro/component-audit.json').read_text())==PAYLOAD['audit'](ROOT,MODEL)
     for relative in absent:
         inputs.pop(relative,None)
@@ -455,15 +480,13 @@ echo 'PASS config backup/stdin restore, disk-flash rejection and legacy reset re
             assert actual==expected,(f50,actual)
     finally:key_fixture.unlink(missing_ok=True)
     print('PASS actual key dispatch: MU3356 KEY_HOME only; other models retain original power/Wi-Fi keys')
-    for service in ('mu300-vendor','mu300-hw','mu300-atd','u30pro-watchdog','u30pro-factory','mu300-cpu-driver','u30pro-nfc'):
+    for service in ('mu300-vendor','mu300-hw','mu300-atd','u30pro-watchdog','u30pro-factory','mu300-cpu-driver'):
         if 'etc/init.d/'+service in absent:continue
         run('chroot /target /bin/sh -n /etc/init.d/'+service)
     assert 'iproute2' in run('chroot /target /sbin/ip -V')
     for script in ('/usr/sbin/u30pro-usb-role', '/usr/libexec/unisoc-modem/device-usb', '/opt/mu300/bin/mu300-usb',
                    '/opt/mu300/bin/mu300-physical-sim','/opt/mu300/bin/mu300-u30pro-sim',
-                   '/usr/sbin/u30pro-sim-preinit',
-                   '/usr/sbin/u30pro-nfc-control','/etc/hotplug.d/net/95-u30pro-nfc',
-                   '/usr/libexec/rpcd/unisoc-nfc','/usr/libexec/unisoc-modem/nfc','/opt/mu300/bin/mu300-nfc'):
+                   '/usr/sbin/u30pro-sim-preinit'):
         assert os.access(ROOT/script.lstrip('/'), os.X_OK), script+' is not executable'
         run('chroot /target /bin/sh -n '+script)
     run('chroot /target /bin/sh -n /opt/mu300/bin/cpu-voltage-platform')
@@ -479,32 +502,18 @@ echo 'PASS config backup/stdin restore, disk-flash rejection and legacy reset re
         assert active==MODEL['battery'], 'Wrong battery service policy: '+name
     assert not (ROOT/'etc/rc.d/S95u30pro-panel').is_symlink()
     assert (ROOT/'etc/rc.d/S08mu300-cpu-driver').is_symlink()
-    assert (ROOT/'etc/rc.d/S95u30pro-nfc').is_symlink()
     assert not (ROOT/'usr/share/u30pro/ui-plugins/nfc.plugin').exists()
     import hashlib
     runtime=json.loads((WORK/'artifacts/u30pro-runtime/runtime.json').read_text())
     panel=ROOT/'opt/u30pro/bin/u30pro-panel'
     assert not panel.exists()
-    nfc=ROOT/'usr/sbin/u30pro-nfc'
-    assert hashlib.sha256(nfc.read_bytes()).hexdigest()==runtime['files']['u30pro-nfc']['sha256']
+    assert 'u30pro-nfc' not in runtime['files'], 'The NFC helper was built'
+    assert 'nfc-toggle' not in (ROOT/'www/luci-static/resources/mu300/buttons.js').read_text()
     keys=ROOT/'usr/sbin/mu300-keys'
     assert os.access(keys,os.X_OK), 'Button service input-event helper is missing'
     assert hashlib.sha256(keys.read_bytes()).hexdigest()==runtime['files']['mu300-keys']['sha256']
     run('set +e; output=$(chroot /target /usr/sbin/mu300-keys -Z 2>&1); rc=$?; '
         'set -e; [ "$rc" = 2 ]; case "$output" in *"usage: mu300-keys"*) ;; *) exit 1;; esac')
-    encoded=bytes.fromhex(run('chroot /target /usr/sbin/u30pro-nfc encode OpenWrt open').strip())
-    assert encoded[0]==3 and encoded[1]==len(encoded)-3
-    assert b'application/vnd.wfa.wsc' in encoded and b'OpenWrt' in encoded
-    schema=json.loads(run('chroot /target /usr/libexec/rpcd/unisoc-nfc list'))
-    assert schema=={'get':{},'set':{'enabled':'String'}}
-    # /run is created during real boot. This chroot has not booted; use an
-    # owned temporary lock, not the host's runtime directory.
-    try:
-        reply=json.loads(run('chroot /target /usr/bin/env UNISOC_NFC_LOCK=/tmp/u30pro-nfc-rpc-test.lock /usr/libexec/unisoc-modem/nfc get'))
-        expected={'ok':0,'error':'nfc_unavailable'} if MODEL['id']=='f50pro' else {'ok':1,'supported':1,'enabled':1}
-        assert reply==expected,reply
-    finally:
-        (ROOT/'tmp/u30pro-nfc-rpc-test.lock').unlink(missing_ok=True)
     version=(ROOT/'lib/modules').iterdir()
     modules=next(version)
     if MODEL['id']=='f50pro':
@@ -543,9 +552,6 @@ echo 'PASS config backup/stdin restore, disk-flash rejection and legacy reset re
     assert 'mu300cellv6' not in (ROOT/'etc/config/network').read_text()
     assert '/dev/stty_nr0' in (ROOT/'opt/mu300/lib/modemd-service.sh').read_text()
     modem_checks()
-    # Repeated snapshots must not exhaust ubusd in the persistent screen feed.
-    subprocess.run([sys.executable,'-m','unittest','discover','-s',str(TOP/'tests'),
-                    '-p','test_u30pro_nfc.py'],check=True)
     # Execute the real target ucode/UCI module with an isolated configuration
     # and mocked ubus, never attach a physical wireless interface.
     for source in ('u30pro_wifi_native.uc','u30pro_channels.uc','u30pro_carrier.uc','roaming.uc','signal_queue.uc','f50pro_led.uc','f50pro_feedback.uc'):

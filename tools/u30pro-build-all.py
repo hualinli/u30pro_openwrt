@@ -58,7 +58,7 @@ def main():
     required = ('node', 'docker', 'git', 'make', 'gcc', 'cmake', 'clang', 'ld.lld',
                 'llvm-ar', 'llvm-nm', 'llvm-objcopy', 'llvm-objdump', 'llvm-readelf',
                 'llvm-size', 'llvm-strip', 'zstd', 'xz', 'lz4', 'patch', 'cpio',
-                'openssl', 'depmod', 'readelf')
+                'openssl', 'depmod', 'readelf', 'mksquashfs')
     missing = [name for name in required if shutil.which(name) is None]
     if missing:
         raise ValueError('Install the documented Linux build dependencies: '+', '.join(missing))
@@ -70,6 +70,7 @@ def main():
     load('u30pro-bootstrap.py')['provision'](layout, work)
     root_image(work, layout)
     call('sh', TOP/'openwrt/build-lpac.sh', layout['lpac_apks'])
+    call(sys.executable, TOP/'tools/f50pro-wifi.py')
     package = load('u30pro-package.py')
     if not package['STAGE'].exists():
         package['bootstrap']()
@@ -86,7 +87,6 @@ def main():
     selected = load('u30pro-build.py')['installer_paths'](layout)
     for name, platform in (('windows','windows-x64'), ('macos-arm64','macos-arm64')):
         gui['validate_artifact'](selected[name], platform, gui['sources']())
-    runpy.run_path(str(TOP/'installer/package_android.py'))['artifact'](selected['android'])
     call(sys.executable, TOP/'tools/u30pro-build.py', 'check')
     if args.prepare_only:
         print('Public dependencies and static tools ready; no kernel/firmware package built', flush=True)

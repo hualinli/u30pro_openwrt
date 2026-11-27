@@ -1,0 +1,10 @@
+EasyTier 2.6.4 (LGPL-3.0)
+Source and original builds: https://github.com/EasyTier/EasyTier/tree/v2.6.4
+
+LuCI App for EasyTier 2.6.4 (Apache-2.0)
+Source and OpenWrt packaging: https://github.com/EasyTier/luci-app-easytier/tree/v2.6.4
+Release archive: https://github.com/EasyTier/luci-app-easytier/releases/tag/v2.6.4
+
+F50 Pro changes are made during assembly by tools/f50pro-easytier.py.
+This integration uses the packaged programs and disables program uploads, automatic
+downloads, and remote version checks. Service and firewall automation are opt-in.

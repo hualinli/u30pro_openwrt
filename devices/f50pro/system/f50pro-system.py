@@ -386,45 +386,28 @@ def commit_with_retry(store, timeout=180, interval=5):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('command',choices=('status','verify','stage','activate','rollback','reset','commit'))
-    p.add_argument('target',nargs='?');p.add_argument('--disk',default='/mnt/mu300-disk')
-    p.add_argument('--confirm',action='store_true');p.add_argument('--keep-config',action='store_true')
+    p.add_argument('command',choices=('status','reset','commit'))
+    p.add_argument('--disk',default='/mnt/mu300-disk')
+    p.add_argument('--confirm',action='store_true')
     a = p.parse_args(); store = Store(a.disk)
-    if a.command in ('activate','rollback','reset') and not a.confirm:
+    if a.command == 'reset' and not a.confirm:
         raise ValueError('Explicit --confirm required; nothing changed')
-    if a.command in ('verify','stage','activate') and not a.target:
-        raise ValueError('Release directory/ID required')
-    if a.command == 'activate' and not ID.fullmatch(a.target):
-        raise ValueError('Invalid release ID')
     if a.command == 'status':
         print(json.dumps({'state':store.state() if (store.base/'state').exists() else None,
                           'running':Path('/run/f50pro-system/active').read_text().split() if Path('/run/f50pro-system/active').exists() else 'legacy'}));return
     if os.geteuid() != 0: raise ValueError('Root required')
-    if a.command == 'verify':
-        with trial_mount(a.target) as m: print(json.dumps(m))
-        return
-    # Recovery and confirmation use the loader's verified selection; they must
-    # remain available when the Android boot device is temporarily unavailable.
-    identity = runtime_identity() if a.command in ('stage','activate') else None
-    if a.command in ('reset','rollback','commit') and not (store.base/'state').is_file():
-        raise ValueError('Immutable layout is not installed; stage and activate a release first')
+    if not (store.base/'state').is_file():
+        raise ValueError('Immutable layout is not installed; use the complete installer')
     if not Path('/run/mu300/f50pro-root-abi').exists():
         raise ValueError('Install the F50 Pro root-v1 boot adapter first; nothing changed')
     with store.lock():
-        if a.command in ('stage','activate'): store.initialize()
-        if a.command == 'stage': print(store.stage(a.target,identity))
-        elif a.command == 'commit': commit_with_retry(store)
+        if a.command == 'commit':
+            commit_with_retry(store)
         else:
-            if a.command == 'activate':
-                m = manifest(store.base/'releases'/a.target)
-                if (m['kernel_release'],m['kernel_sha256']) != identity: raise ValueError('Kernel differs')
-                store.activate(a.target,a.keep_config)
-            elif a.command == 'rollback': store.rollback()
-            elif a.command == 'reset':
-                store.idle()
-                s = store.state()
-                if s[5] != '0' or s[1] == 'legacy': raise ValueError('Confirmed immutable system required')
-                publish(store.base/'reset',s[1]+'\n')
+            store.idle()
+            s = store.state()
+            if s[5] != '0' or s[1] == 'legacy': raise ValueError('Confirmed immutable system required')
+            publish(store.base/'reset',s[1]+'\n')
             print('Saved. Reboot normally to apply; no automatic restart.')
 
 

@@ -2,7 +2,6 @@
 'require view';
 'require mu300.common as M';
 'require mu300.network-performance as NetworkPerformance';
-'require mu300.nfc as NFC';
 'require mu300.buttons as Buttons';
 
 return view.extend({
@@ -74,14 +73,12 @@ return view.extend({
 		this.paint();
 		this.refreshAdapters();
 		this._networkPerformance = NetworkPerformance.mount(root);
-		this._nfc = NFC.mount(root);
 		this._buttons = Buttons.mount(root);
 		return root;
 	},
 	q: function(id) { return this.root.querySelector('#mud-usb-' + id); },
 	unload: function() {
 		if (this._networkPerformance) this._networkPerformance.dispose();
-		if (this._nfc) this._nfc.dispose();
 		if (this._buttons) this._buttons.dispose();
 		this._disposed = true; this._epoch++;
 		this._timers.forEach(clearTimeout); this._timers.clear();

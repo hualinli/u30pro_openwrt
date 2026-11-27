@@ -4,7 +4,7 @@ export PATH="$PATH:/opt/mu300/bin:/usr/sbin:/sbin"
 if [ "$(cat "${MU300_SYSROOT:-}/etc/mu300/model" 2>/dev/null)" != f50pro ]; then
     printf '{"ok":1,"supported":false}\n'; exit 0
 fi
-valid() { case $1 in none|data-switch|wifi-band|nfc-toggle) return 0;; *) return 1;; esac; }
+valid() { case $1 in none|data-switch|wifi-band) return 0;; *) return 1;; esac; }
 valid_cycle() { case $1 in pair|list) return 0;; *) return 1;; esac; }
 error() { printf '{"ok":0,"error":"%s"}\n' "$1"; exit 0; }
 case ${1:-get} in
@@ -33,7 +33,8 @@ case ${1:-get} in
 esac
 short=$(uci -q get unisoc_modem.main.f50pro_button_short 2>/dev/null || true)
 long=$(uci -q get unisoc_modem.main.f50pro_button_long 2>/dev/null || true)
-short=${short:-none};long=${long:-none}
+case $short in ''|nfc-toggle) short=none;; esac
+case $long in ''|nfc-toggle) long=none;; esac
 valid "$short" && valid "$long" || error invalid_button_action
 cycle=$(uci -q get unisoc_modem.main.f50pro_button_cycle 2>/dev/null || true)
 cycle=${cycle:-pair}

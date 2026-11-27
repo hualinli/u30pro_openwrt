@@ -1,0 +1,76 @@
+"""Install the pinned Tailscale and LuCI APKs into the F50 Pro root."""
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+
+TOP = Path(__file__).resolve().parents[1]
+PACKAGES = ('tailscale', 'luci-app-tailscale-community', 'luci-i18n-tailscale-community-zh-cn')
+MENU = 'usr/share/luci/menu.d/luci-app-tailscale-community.json'
+FILES = (
+    'usr/sbin/tailscaled', 'etc/init.d/tailscale', 'etc/config/tailscale',
+    'etc/init.d/tailscale-settings', 'usr/libexec/tailscale-setup-firewall',
+    'usr/share/rpcd/ucode/tailscale.uc', 'usr/share/rpcd/acl.d/luci-app-tailscale-community.json',
+    'usr/lib/lua/luci/i18n/community.zh-cn.lmo', MENU, 'www/luci-static/resources/view/tailscale.js',
+)
+RECEIPT = 'usr/share/f50pro/tailscale-build.json'
+
+
+def inputs():
+    assets = json.loads((TOP/'tools/public-inputs.lock.json').read_text())['assets']
+    return {name: assets[name] for name in PACKAGES}
+
+
+def root_files(root):
+    cli = root/'usr/sbin/tailscale'
+    if not cli.is_symlink() or cli.readlink() != Path('tailscaled'):
+        raise ValueError('Missing Tailscale CLI')
+    return {name: hashlib.sha256((root/name).read_bytes()).hexdigest() for name in FILES}
+
+
+def audit(root):
+    recorded = json.loads((root/RECEIPT).read_text())
+    if recorded != {'apks': inputs(), 'files': root_files(root)}:
+        raise ValueError('Prepared Tailscale payload differs from its receipt; run finish')
+    package_db = (root/'lib/apk/db/installed').read_text().splitlines()
+    if not {'P:'+name for name in (*PACKAGES, 'f50pro-kernel-tun')}.issubset(package_db) or 'P:kmod-tun' in package_db:
+        raise ValueError('Tailscale must use the F50 Pro built-in TUN provider')
+    settings = root/'etc/rc.d/S99tailscale-settings'
+    if any((root/'etc/rc.d').glob('S[0-9][0-9]tailscale')) or not settings.is_symlink() or (
+            settings.readlink() != Path('../init.d/tailscale-settings')):
+        raise ValueError('Tailscale must be initially disabled with its settings service enabled')
+
+
+def install(root, work, kernel, image, target):
+    if 'CONFIG_TUN=y' not in (kernel/'.config').read_text().splitlines():
+        raise ValueError('Tailscale requires TUN built into the registered F50 Pro kernel')
+    sdk = runpy.run_path(str(TOP/'tools/f50pro-wifi.py'))['registered_sdk'](work)
+    fetch = runpy.run_path(str(TOP/'tools/u30pro-bootstrap.py'))['fetch']
+    assets = inputs()
+    cache = work/'cache/u30pro-downloads'
+    apks = [fetch(asset, cache/asset['url'].rsplit('/', 1)[1]) for asset in assets.values()]
+    with tempfile.TemporaryDirectory(prefix='f50pro-tailscale-', dir=root.parent) as directory:
+        stage = Path(directory)
+        provider = 'f50pro-kernel-tun-1-r1.apk'
+        subprocess.run([str(sdk/'staging_dir/host/bin/apk'), 'mkpkg',
+                        '-I', 'name:f50pro-kernel-tun', '-I', 'version:1-r1', '-I', 'arch:noarch',
+                        '-I', 'provides:kmod-tun', '-I', 'description:TUN built into the F50 Pro kernel',
+                        '-o', str(stage/provider)], check=True)
+        subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/arm64',
+                        '-v', f'{root}:/target', '-v', f'{cache}:/downloads:ro', '-v', f'{stage}:/local:ro',
+                        '--entrypoint', '/usr/bin/apk', image, '--root', '/target', '--no-network', 'add',
+                        '--allow-untrusted', '--scripts=no', '--commit-hooks=no', '/local/'+provider,
+                        *('/downloads/'+path.name for path in apks)], check=True)
+    target('uci -c /target/etc/config set tailscale.settings.service_enabled=0; '
+           'uci -c /target/etc/config set tailscale.settings.dns_mode=disabled; '
+           'uci -c /target/etc/config commit tailscale')
+    state = root/'etc/tailscale'
+    state.mkdir(mode=0o700, exist_ok=True)
+    state.chmod(0o700)
+    if any(state.iterdir()):
+        raise ValueError('Tailscale runtime state cannot be packaged')
+    receipt = root/RECEIPT
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    receipt.write_text(json.dumps({'apks': assets, 'files': root_files(root)}, indent=2)+'\n')

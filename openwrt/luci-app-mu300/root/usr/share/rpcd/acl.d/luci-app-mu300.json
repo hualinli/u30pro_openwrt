@@ -49,9 +49,6 @@
         ],
         "unisoc-roaming": [
           "get"
-        ],
-        "unisoc-nfc": [
-          "get"
         ]
       },
       "uci": {
@@ -72,9 +69,6 @@
           "apply"
         ],
         "unisoc-roaming": [
-          "set"
-        ],
-        "unisoc-nfc": [
           "set"
         ]
       },

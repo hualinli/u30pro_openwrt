@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Build an F50 Pro root-only release from the existing, verified root staging."""
-import argparse
+"""Assemble the installed F50 Pro read-only root from verified root staging."""
 import hashlib
 import json
 import os
@@ -15,16 +14,72 @@ TOP = Path(__file__).resolve().parents[1]
 SOURCE = TOP/'devices/f50pro/system'
 RUNTIME = {'f50pro-system.py':'usr/libexec/f50pro-system.py',
            'command':'usr/sbin/f50pro-system','service':'etc/init.d/f50pro-system',
-           'firstboot':'sbin/firstboot','sysupgrade':'sbin/sysupgrade'}
+           'firstboot':'sbin/firstboot','sysupgrade':'sbin/sysupgrade',
+           'mount-root':'lib/preinit/80_mount_root'}
+OTA_FILES = (
+    'etc/init.d/unisoc-ota', 'usr/libexec/rpcd/unisoc-ota',
+    'usr/share/luci/menu.d/unisoc-ota.json', 'usr/share/rpcd/acl.d/unisoc-ota.json',
+    'www/luci-static/resources/view/system/unisoc-ota.js',
+    'usr/lib/lua/luci/i18n/unisoc-ota.zh-cn.lmo', 'usr/lib/lua/luci/i18n/unisoc-ota.tr.lmo',
+    'usr/libexec/f50pro-legacy-sysupgrade', 'www/luci-static/resources/view/system/flash.js',
+    'usr/share/rpcd/acl.d/luci-mod-system-flash.json',
+    'opt/mu300/bin/mu300-update', 'etc/init.d/mu300-accounts',
+    'etc/profile.d/mu300-update.sh', 'etc/.mu300-accounts-from-image',
+    'usr/libexec/mu300-sysupgrade', 'sbin/sysupgrade.openwrt', 'sbin/upgraded',
+    'lib/preinit/79_move_config',
+    'etc/sysupgrade.conf', 'etc/uci-defaults/97-unisoc-upgrade-policy',
+    'usr/libexec/unisoc-modem/disable-stock-upgrade',
+    'etc/config/attendedsysupgrade', 'etc/uci-defaults/50-attendedsysupgrade',
+    'etc/uci-defaults/51-attendedsysupgrade-owut',
+    'etc/uci-defaults/95-luci-app-attendedsysupgrade-housekeeping',
+    'usr/share/luci/menu.d/luci-app-attendedsysupgrade.json',
+    'usr/share/rpcd/acl.d/luci-app-attendedsysupgrade.json',
+    'www/luci-static/resources/view/status/include/11_upgrades.js',
+)
+OTA_DIRS = ('etc/unisoc-ota', 'usr/lib/unisoc-ota', 'www/luci-static/resources/unisoc-ota',
+            'www/luci-static/resources/view/attendedsysupgrade', 'lib/upgrade')
+FLASH_MENU = 'admin/system/flash'
+FLASH_ACL = 'luci-mod-system-flash'
+BOOT_PROOF_MODULES = ('sipc-core.ko', 'sprd-cpufreq-v2-driver.ko', 'sipc_wwan.ko',
+                      'sprd-cpufreq-v2.ko', 'u30pro-sprd-scufreq.ko')
+
+
+def remove_upgrade(root):
+    for relative in OTA_FILES:
+        (root/relative).unlink(missing_ok=True)
+    for relative in OTA_DIRS:
+        path = root/relative
+        if path.is_symlink():
+            path.unlink()
+        elif path.exists():
+            shutil.rmtree(path)
+    for pattern in ('[SK][0-9][0-9]unisoc-ota', '[SK][0-9][0-9]mu300-accounts'):
+        for link in (root/'etc/rc.d').glob(pattern):
+            link.unlink()
+    for relative, key in (('usr/share/luci/menu.d/luci-mod-system.json', FLASH_MENU),
+                          ('usr/share/rpcd/acl.d/luci-mod-system.json', FLASH_ACL)):
+        path = root/relative
+        if path.is_file():
+            content = json.loads(path.read_text())
+            if key in content:
+                del content[key]
+                path.write_text(json.dumps(content, indent=2)+'\n')
+
+
+def verify_clean_root(root):
+    forbidden = [p for p in (*OTA_FILES, *OTA_DIRS) if os.path.lexists(root/p)]
+    forbidden += [str(p.relative_to(root)) for p in (root/'etc/rc.d').glob('*unisoc-ota')]
+    for folder in ('usr/share/luci/menu.d', 'usr/share/rpcd/acl.d'):
+        for path in (root/folder).glob('*.json'):
+            if set(json.loads(path.read_text())) & {FLASH_MENU, FLASH_ACL}:
+                forbidden.append(str(path.relative_to(root)))
+    if forbidden:
+        raise ValueError('Firmware upgrade entries in clean F50 Pro root: '+', '.join(forbidden))
 
 
 def install_runtime(root):
     root = Path(root)
-    path=root/'sbin/sysupgrade';saved=root/'usr/libexec/f50pro-legacy-sysupgrade'
-    if path.exists() and not saved.exists():
-        if path.read_bytes()==(SOURCE/'sysupgrade').read_bytes(): raise ValueError('Missing original backup helper')
-        saved.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copyfile(path,saved);saved.chmod(0o755)
+    remove_upgrade(root)
     inventory=root/'usr/share/f50pro-system/defaults.json'
     inventory.parent.mkdir(parents=True,exist_ok=True)
     inventory.write_text(json.dumps(sorted(p.name for p in (root/'etc/uci-defaults').glob('*') if p.is_file()))+'\n')
@@ -39,27 +94,19 @@ def install_runtime(root):
     (root/'etc/f50pro-system-layout').write_text('F50PRO_ROOT_V1\n')
     (root/'etc/mu300').mkdir(parents=True,exist_ok=True)
     (root/'etc/mu300/default-boot').write_text('linux\n')
-    # The shared installer stages this page with the legacy patch plugin.
-    (root/'usr/share/luci/menu.d/unisoc-ota.json').unlink(missing_ok=True)
-    # Both layouts reject the legacy file-patch OTA as well as disk flashing.
-    rpc=root/'usr/libexec/rpcd/unisoc-ota'
-    rpc.parent.mkdir(parents=True,exist_ok=True)
-    rpc.write_text('''#!/bin/sh
-case $1 in
-    list) echo '{"status":{}}';;
-    *) echo '{"error":"F50 Pro: use f50pro-system releases"}';;
-esac
-''');rpc.chmod(0o755)
+    (root/'etc/mu300/desktop-mode').write_text('part\n')
+    verify_clean_root(root)
 
 
 def restore_runtime(root, baseline):
     """Restore owned entrypoints from the registered baseline on product switch."""
     root=Path(root)
     if not (root/'etc/f50pro-system-layout').exists():return
-    needed={'sbin/firstboot','sbin/jffs2reset','sbin/sysupgrade'}
+    needed={'sbin/firstboot','sbin/jffs2reset','sbin/sysupgrade',
+            'lib/preinit/79_move_config','lib/preinit/80_mount_root'}
     with tarfile.open(baseline) as archive:
         found={m.name.removeprefix('./'):m for m in archive.getmembers() if m.name.removeprefix('./') in needed}
-        if set(found)!=needed:raise ValueError('Registered baseline lacks reset/upgrade entrypoints')
+        if set(found)!=needed:raise ValueError('Registered baseline lacks reset/upgrade/preinit entrypoints')
         for name,member in found.items():
             dest=root/name;dest.unlink(missing_ok=True)
             if member.issym():dest.symlink_to(member.linkname)
@@ -78,7 +125,7 @@ def digest(path):
     return h.hexdigest()
 
 
-def build(root, destination, kernel_release, kernel_sha256):
+def build(root, destination, kernel_release, kernel_sha256, *, clean=False):
     root,destination=Path(root),Path(destination)
     if (root/'etc/mu300/model').read_text().strip()!='f50pro':raise ValueError('F50 Pro root required')
     for source,target in RUNTIME.items():
@@ -88,7 +135,12 @@ def build(root, destination, kernel_release, kernel_sha256):
     destination.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.f50pro-system-',dir=destination.parent) as temp:
         folder=Path(temp)
-        excludes=folder/'exclude';excludes.write_text('tmp/*\nrun/*\nrom/*\noverlay/*\nmnt/*\n')
+        excludes=folder/'exclude'
+        exclusions='tmp/*\nrun/*\nrom/*\noverlay/*\nmnt/*\n'
+        if clean:
+            verify_clean_root(root)
+            exclusions+='opt/mu300/vendor/u30pro/*\nopt/mu300/android\n'
+        excludes.write_text(exclusions)
         subprocess.run(['mksquashfs',str(root),str(folder/'system.squashfs'),'-noappend','-comp','gzip',
                         '-no-progress','-processors','2','-wildcards','-ef',str(excludes)],check=True)
         excludes.unlink()
@@ -109,27 +161,26 @@ def build(root, destination, kernel_release, kernel_sha256):
     return m
 
 
-def main():
-    if os.environ.get('U30PRO_BUILD_LOCKED')!='1':raise ValueError('Use build-release.py run')
-    package=runpy.run_path(str(TOP/'tools/u30pro-package.py'))
-    package['owned']();root=package['ROOT'];stage=package['STAGE']
-    if package['MODEL']['id']!='f50pro':raise ValueError('Select --profiles f50pro-6.12')
-    if json.loads((stage/'state.json').read_text())['step'] not in ('root-ready','packaged'):
-        raise ValueError('Finalize the current root first')
-    package['require_dnsmasq_full']()
-    report=package['verified_kernel']()
-    config=(Path(package['KERNEL'])/'.config').read_text()
-    for flag in ('CONFIG_SQUASHFS=y','CONFIG_SQUASHFS_ZLIB=y','CONFIG_OVERLAY_FS=y'):
-        if flag not in config.splitlines():raise ValueError('Missing kernel capability: '+flag)
-    package['canonical_boot']()
-    identity=runpy.run_path(str(TOP/'tools/release-identity.py'))['identify'](TOP,'f50pro',report['version'])
-    output=TOP/'release'/('f50pro-system-'+identity['image_version'])
-    m=build(root,output,report['version'],digest(stage/'Image.wrapped'))
-    shutil.copyfile(stage/'boot-linux.img',output/'transition-boot.img')
-    (output/'README.txt').write_text('F50 Pro root-v1 release. Install the matching transition firmware/boot adapter first.\n'
-        'Then: f50pro-system stage DIRECTORY; f50pro-system activate ID --confirm; reboot.\n'
-        'The updater never writes boot partitions. Retain old releases and the legacy root.\n')
-    print(json.dumps({'directory':str(output),'id':m['id'],'hardware_tested':False}))
+def clean_payload(root, destination, kernel_release, kernel_sha256):
+    # A single ROM and the small set of inputs needed to build the ext4
+    # container on Android. No builder-owned vendor firmware enters the ROM.
+    with tempfile.TemporaryDirectory(prefix='.f50pro-payload-', dir=destination.parent) as temp:
+        stage = Path(temp)
+        release = stage/'f50pro-clean'
+        m = build(root, release, kernel_release, kernel_sha256, clean=True)
+        (release/'boot').write_text(f'{kernel_release}\n{kernel_sha256}\n{m["sha256"]}\n')
+        candidates = (f'lib/modules/{kernel_release}/{folder}{name}'
+                      for folder in ('', 'extra/', 'modem/', 'modules/') for name in BOOT_PROOF_MODULES)
+        module = next((name for name in candidates if name in m['files']), None)
+        if module is None:
+            raise ValueError('Missing verifiable boot recovery module')
+        files = ('etc/mu300/model', 'etc/mu300/platform', 'etc/shadow',
+                 'etc/openwrt_release', 'opt/mu300/lib/f50pro-card.sh', module)
+        with tarfile.open(destination,'w:gz',compresslevel=3) as archive:
+            archive.add(release, arcname=release.name)
+            for name in files:
+                archive.add(root/name, arcname=name, recursive=False)
 
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    raise SystemExit('Build the complete F50 Pro installer with tools/build-release.py')

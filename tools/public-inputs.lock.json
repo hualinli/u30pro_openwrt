@@ -56,6 +56,22 @@
       "url": "https://github.com/kanoqwq/openwrt-tools/releases/download/build-tools-57e159c/installer-android-aarch64-57e159c.tar.gz",
       "sha256": "61f3b983ff72442ac30764df3fe72606da0273c6d07c65c8576698d93cc04556"
     },
+    "tailscale": {
+      "url": "https://github.com/GuNanOvO/openwrt-tailscale/releases/download/v1.104.7/tailscale_1.104.7_aarch64_generic.apk",
+      "sha256": "2d14665567ce968997040ac5e9aa252192803bec62bd9d342eaf9f7e2e916e55"
+    },
+    "luci-app-tailscale-community": {
+      "url": "https://github.com/Tokisaki-Galaxy/luci-app-tailscale-community/releases/download/v4.5.2/luci-app-tailscale-community-4.5.2-r1.apk",
+      "sha256": "0b2669ccfe411506d93f1fde9744dcd8b941cf21a25a4f2388e03fca0e626765"
+    },
+    "luci-i18n-tailscale-community-zh-cn": {
+      "url": "https://github.com/Tokisaki-Galaxy/luci-app-tailscale-community/releases/download/v4.5.2/luci-i18n-tailscale-community-zh-cn-0.261120.29252.apk",
+      "sha256": "794a9092a9c527e6b52e0ea29102fb6e6bc653ccb90cafc70b4111921401127e"
+    },
+    "easytier": {
+      "url": "https://github.com/EasyTier/luci-app-easytier/releases/download/v2.6.4/EasyTier-v2.6.4-aarch64_generic-SNAPSHOT.zip",
+      "sha256": "8d9c037a515946f03e50a4ab8649613285f413200c15820fe00907aeaf882152"
+    },
     "theme": {
       "url": "https://github.com/eamonxg/luci-theme-aurora/releases/download/v1.4.0/luci-theme-aurora-1.4.0-r20260920.apk",
       "sha256": "05f9015e0a4e2859f6a153f69e472f2984481490d4ce6db19b8a41bba7264f1e"

@@ -56,6 +56,15 @@ COMPONENTS = {
     'battery': {'files': BATTERY, 'services': ('u30pro-battlog','mu300-charge','unisoc-battery','mu300-charge-mode'),
                 'references': ('u30pro-battlog','battery-log.uc','charge-watch.uc','unisoc-battery','mu300-charge-mode'),
                 'menus': ('admin/modem/battery',), 'rpc': ('mu300-charge','u30pro.battery')},
+    'nfc': {'files': ('usr/sbin/u30pro-nfc', 'usr/sbin/u30pro-nfc-control',
+                      'opt/mu300/bin/mu300-nfc', 'etc/init.d/u30pro-nfc',
+                      'etc/hotplug.d/net/95-u30pro-nfc', 'etc/u30pro-nfc-net-hook.disabled',
+                      'usr/libexec/unisoc-modem/nfc', 'usr/libexec/rpcd/unisoc-nfc',
+                      'www/luci-static/resources/mu300/nfc.js'),
+            'services': ('u30pro-nfc',),
+            'references': ('u30pro-nfc','u30pro-nfc-control','mu300-nfc','mu300.nfc',
+                           'unisoc-nfc','f50pro-nfc-gpio'),
+            'menus': (), 'rpc': ('unisoc-nfc',)},
 }
 
 
@@ -70,6 +79,9 @@ def audit(root, model):
         if model.get(name, False): continue
         for p in spec['files']:
             if (root/p).exists() or (root/p).is_symlink(): issues.append('retained component file: '+p)
+        if name == 'nfc':
+            for path in (root/'lib/modules').rglob('f50pro-nfc-gpio.ko*'):
+                issues.append('retained NFC module: '+str(path.relative_to(root)))
         for path in (root/'etc/rc.d').glob('*'):
             if any(path.name.endswith(s) for s in spec['services']): issues.append('retained startup: '+str(path.relative_to(root)))
         for path in (root/'usr/share/luci/menu.d').glob('*.json'):
@@ -82,7 +94,8 @@ def audit(root, model):
                 if rpc in path.read_text(): issues.append('retained ACL: '+str(path.relative_to(root)))
         # Inspect scripts, RPCs, UCI and LuCI JS; never decode ELF, firmware,
         # package databases or translations as source code.
-        for directory in ('etc/init.d','etc/hotplug.d','usr/sbin','usr/libexec','usr/share/ucode','www/luci-static/resources'):
+        for directory in ('etc/init.d','etc/hotplug.d','etc/modules.d','etc/modules-boot.d',
+                          'usr/sbin','usr/libexec','usr/share/ucode','www/luci-static/resources'):
             for path in (root/directory).rglob('*'):
                 if not path.is_file() or path.is_symlink() or path.stat().st_size>2<<20:continue
                 try:text=path.read_text()
@@ -98,8 +111,8 @@ def audit(root, model):
 
 
 def excluded(model):
-    return tuple((() if model['screen'] else SCREEN) +
-                 (() if model['battery'] else BATTERY) + COMPONENTS['legacy_sim']['files'] + COMPONENTS['product_form']['files'] + COMPONENTS['traffic_csv']['files'])
+    return tuple(path for name, spec in COMPONENTS.items() if not model.get(name, False)
+                 for path in spec['files'])
 
 
 def menu_for_product(menu, model):

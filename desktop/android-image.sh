@@ -37,6 +37,12 @@ M=$T/image-root; R=$M/openwrt
 mkdir -p "$R"
 tar -xzpf "$P/mu300-openwrt.tar.gz" -C "$R"
 (cd "$R" && sha256sum -c "$P/rootfs-critical.sha256")
+clean=0
+if [ -d "$R/f50pro-clean" ]; then
+    [ "$(cat "$R/etc/mu300/model")" = f50pro ]
+    case "$DESKTOP_MODE" in part|part-stage) ;; *) echo 'F50 Pro requires an internal partition' >&2; exit 1;; esac
+    clean=1
+fi
 # Use this device's libraries, firmware and Android property snapshot.
 rm -rf "$R/opt/mu300/android"
 sh "$P/mu300-vendor-from-device.sh" "$R" openwrt
@@ -45,7 +51,7 @@ echo openwrt > "$M/.mu300/boot-os"; echo 5 > "$M/.mu300/boot-attempts"; echo 0 >
 echo "$KERNEL" > "$M/boot/kernel"; echo "$KERNEL" > "$M/boot/installed.kernel"
 echo linux > "$R/etc/mu300/default-boot"
 echo "$DESKTOP_MODE" > "$R/etc/mu300/desktop-mode"
-if [ -z "${SSID:-}" ]; then
+if [ "$clean" = 0 ] && [ -z "${SSID:-}" ]; then
     X=/data/misc/apexdata/com.android.wifi/WifiConfigStoreSoftAp.xml
     SSID=$(sed -n 's/.*<string name="WifiSsid">&quot;\(.*\)&quot;<\/string>.*/\1/p; s/.*<string name="WifiSsid">\([^&<]*\)<\/string>.*/\1/p' "$X" 2>/dev/null | head -1)
     WIFI_KEY=$(sed -n 's/.*<string name="Passphrase">\(.*\)<\/string>.*/\1/p' "$X" 2>/dev/null | head -1 | sed "s/&amp;/\&/g; s/&lt;/</g; s/&gt;/>/g; s/&quot;/\"/g; s/&apos;/'/g")
@@ -65,12 +71,16 @@ if [ -n "${PWHASH:-}" ]; then
     sed -i "s|^root:[^:]*:|root:$PWHASH:|" "$R/etc/shadow"
     rm -f "$R/etc/.mu300-accounts-from-image"
 fi
-[ -x "$R/sbin/init" ] || [ -L "$R/sbin/init" ]
-if [ "$(cat "$R/etc/mu300/platform" 2>/dev/null)" = u30pro ]; then
+if [ "$clean" = 1 ]; then
+    . "$P/f50pro-seed.sh"
+    f50pro_seed "$M" "$R" "$KERNEL" "${PWHASH:-}"
+elif [ "$(cat "$R/etc/mu300/platform" 2>/dev/null)" = u30pro ]; then
+    [ -x "$R/sbin/init" ] || [ -L "$R/sbin/init" ]
     [ -s "$R/opt/mu300/vendor/u30pro/modem/map.tsv" ] &&
         [ -s "$R/opt/mu300/vendor/u30pro/modem/modem_cp_info.xml" ] &&
         [ -x "$R/usr/sbin/u30-modemd" ]
 else
+    [ -x "$R/sbin/init" ] || [ -L "$R/sbin/init" ]
     [ -s "$R/lib/firmware/wcnmodem.bin" ] && [ -x "$R/opt/mu300/android/vendor/bin/modem_control" ]
 fi
 (cd "$M" && find . -type f -exec sha256sum {} +) > "$T/image.sha256"

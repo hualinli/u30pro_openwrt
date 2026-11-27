@@ -34,7 +34,7 @@ REQUIRED = (
     'CONFIG_U30PRO_SIM_MUX=y',
     'CONFIG_NEW_LEDS=y', 'CONFIG_LEDS_CLASS=y', 'CONFIG_LEDS_GPIO=m',
     'CONFIG_F50PRO_LED_HANDOFF=m',
-    'CONFIG_F50PRO_NFC_GPIO=m',
+    '# CONFIG_F50PRO_NFC_GPIO is not set',
     'CONFIG_F50PRO_SHELL_THERMAL_DT=y',
     'CONFIG_BT=y', 'CONFIG_BT_HCIUART_H4=y', 'CONFIG_U30PRO_AIC_BT=m',
     '# CONFIG_DRM is not set', '# CONFIG_FB is not set',
@@ -112,9 +112,8 @@ def load_layout(config, workspace=None):
 def installer_paths(paths):
     """Use the same explicit native inputs as release assembly, without copies."""
     selected = {'windows': 'OPENWRT_GUI_ARTIFACT',
-                'macos-arm64': 'OPENWRT_GUI_MACOS_ARTIFACT',
-                'android': 'OPENWRT_GUI_ANDROID_ARTIFACT'}
-    return {name: Path(os.environ.get(variable, str(paths['installer_artifacts']/name)))
+                'macos-arm64': 'OPENWRT_GUI_MACOS_ARTIFACT'}
+    return {name: Path(os.environ.get(variable, str(Path(paths['installer_artifacts'])/name)))
             for name, variable in selected.items()}
 
 

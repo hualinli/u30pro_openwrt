@@ -3,7 +3,7 @@
 支持 Linux x86_64；Windows 可使用 WSL2 的 Ubuntu。构建不需要连接设备，
 不需要个人分区备份、NV、其他固件仓库或 GitHub 登录。
 
-原生硬件输入随仓库提供。安装器子模块、三平台预编译输入和下载摘要使用同一固定
+原生硬件输入随仓库提供。安装器子模块、预编译运行时和下载摘要使用同一固定
 提交；安装器缓存目录由该提交自动生成。源码指纹或文件摘要不一致时仍会停止，
 不能跳过校验或用旧二进制冒充新版。
 缓存位于 `{workspace}/artifacts/openwrt-tools/<提交前7位>/`，与 E5 使用相同目录规则。
@@ -16,7 +16,7 @@ Ubuntu 22.04 / 24.04 安装依赖：
 sudo apt-get update
 sudo apt-get install -y git python3 nodejs build-essential clang llvm lld cmake ninja-build \
   pkg-config bc bison flex libelf-dev libssl-dev libncurses-dev rsync cpio \
-  xz-utils zstd lz4 patch curl ca-certificates openssl file kmod gawk unzip wget \
+  xz-utils zstd lz4 squashfs-tools patch curl ca-certificates openssl file kmod gawk unzip wget \
   docker.io qemu-user-static binfmt-support
 ```
 
@@ -71,13 +71,16 @@ python3 tools/build-release.py status
 | AT 传输和硬件服务 | 本仓库和已固定的原生源码，现场编译 |
 | 启动模板、AIC 固件和基带 XML | 本仓库 `platforms/ums9632/build-inputs/`，13 个必要文件的精简归档，按成员摘要提取 |
 | Aurora 主题 | 作者公开的固定版本 APK |
-| Windows / Mac / Android 安装器 | `kanoqwq/openwrt-tools` 的 `build-tools-57e159c` 公开 Release，与安装器子模块提交及构建指纹绑定 |
+| Windows / Apple Silicon 控制台安装运行时 | `kanoqwq/openwrt-tools` 的 `build-tools-57e159c` 公开 Release，与安装器子模块提交及构建指纹绑定 |
 
 构建会校验下载文件及提取成员，复核安装器文件和源码指纹。失败即报告具体输入，
 不会读取旁边的 E5/MU300 目录、旧安装包、个人备份或任意其他缓存来填补缺失项。
-安装器二进制来自对应原生平台的构建；Linux 不伪造 macOS App，APK 不包含私钥。
+控制台安装器运行时来自对应原生平台的构建。
 安装器源码始终通过 `installer/` 子模块公开；需要修改安装器时，应在相应原生
 平台重编并更新所选构建输入的版本及校验值。
+
+需要从原厂 Android 管理面板刷入时，生成带 Ed25519 签名的完整 ZIP。
+密钥生成、构建命令、产物验签和面板部署见[从源码生成 Android 重装 ZIP](F50PRO-ANDROID-REINSTALL.zh-CN.md)。
 
 原生输入已经纳入普通 Git 文件，不通过 Git LFS 或私有 Release 下载。
 原作者的 `u30pro-build-inputs-20261025.tar.xz` 仅是历史来源，已不是普通用户的构建依赖。

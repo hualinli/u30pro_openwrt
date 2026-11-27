@@ -45,7 +45,12 @@ desktop_mount_root() {
             d=$(desktop_part mu300root) || return 1
             desktop_ext4_check "$d" || return 1
             mount -t ext4 -o noatime "$d" /disk || return 1
-            [ -x /disk/openwrt/sbin/init ] && [ -f /disk/.mu300/boot-os ] || { umount /disk; return 1; }
+            if [ "${model:-}" = f50pro ] && [ -f /disk/f50pro-system/state ]; then
+                # The F50 Pro root loader verifies and mounts the ROM later.
+                [ -f /disk/.mu300/boot-os ] || { umount /disk; return 1; }
+            else
+                [ -x /disk/openwrt/sbin/init ] && [ -f /disk/.mu300/boot-os ] || { umount /disk; return 1; }
+            fi
             rootloop=$d ;;
         data-image)
             d=$(desktop_part userdata) || return 1

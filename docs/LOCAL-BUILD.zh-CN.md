@@ -60,8 +60,8 @@ python3 tools/build-release.py run --config tools/build-layout.local.json --work
 
 ## 发布状态
 
-U30 Pro 采用 MU300 mu300root 容器，根文件系统内是 /openwrt，绝不采用参考库
-的独立 overlay 或固定扇区。动态三镜像只适配启动硬件，原 Android 槽不写入。
+F50 Pro 使用 mu300root 容器保存一份只读系统和本次安装的独立数据层。
+动态三镜像适配启动硬件，原 Android 槽不写入。
 
 准备依赖后的固定根 staging 分阶段操作：
 
@@ -76,14 +76,16 @@ python3 tools/build-release.py package --config tools/build-layout.local.json --
 
 首次且 staging 不存在时，先在 runner 中运行 bootstrap、dependencies；不能在准备根
 上重新解包基础归档。sources 仅刷新本工具所管理的源/模块；finish 物化配置和服务。
+单独运行 finish 前，通过同一 runner 执行 `python3 tools/f50pro-wifi.py` 生成或核对
+Wi-Fi APK。完整构建已经包含这一步。
 失败的 package staging 保留供检查，不得手动覆盖。发布只包含一个 rootfs 和一个
 规范 boot，实际设备三镜像在电脑端使用本机模板构造。
 
-Windows/Android/macOS 安装器复用公开 Release 中经源码指纹和文件摘要校验的
-固定产物；变化才重编，绝不调用旧目录的构建 worker。
+Windows 和 Apple Silicon 控制台安装器复用公开 Release 的固定运行时，
+按源码指纹和文件摘要校验。
 
 也支持与 E5/MU300 相同的 `OPENWRT_GUI_ARTIFACT`、
-`OPENWRT_GUI_MACOS_ARTIFACT`、`OPENWRT_GUI_ANDROID_ARTIFACT` 显式输入。
+`OPENWRT_GUI_MACOS_ARTIFACT` 显式输入。
 本机三仓库安装器提交一致时，也可显式指向某个已验证的共用产物目录；
 默认由公开 Release 下载，不需要 E5 仓库或被 Git 忽略的 `installer/artifacts/`。
 只构建一次，不复制 SDK、Cargo、

@@ -1,24 +1,42 @@
-# Independent U30 Pro port
+# F50 Pro OpenWrt (`f50pro-slim`)
 
-- This branch is F50 Pro / MU3356 only. Read docs/F50PRO-SLIM.zh-CN.md,
-  docs/F50PRO-PORTING.zh-CN.md and devices/f50pro/profile.json. The only
-  build profile is f50pro-6.12. Reusable UMS9632 sources and provenance live
-  under platforms/ums9632; product services live under devices/f50pro/overlay.
-  u30pro remains an existing platform/installer/cache ABI, not a product choice.
-  Do not restore retired screen, battery UI or MU5358 card mapping sources.
-  Preserve USB/Type-C/power/thermal dependencies and native transport ownership.
+## Branch scope and upstream policy
 
-- This repository is https://github.com/kanoqwq/u30pro_openwrt, maintained on
-  main at D:/Git/u30pro_openwrt. Its starting branch was
-  u30pro-bringup, based on kanoqwq/mu300-linux minikano-openwrt-feats at
-  29061dc8, never the MU300 main branch.
-- Read docs/U30PRO-PORT.zh-CN.md. U30 Pro uses UMS9632, Linux 6.12.94,
-  AIC8800 SDIO and its own native panel. Never assemble MU300 hardware images
-  as a U30 Pro release or run the inherited MU300 platform services blindly.
+- `f50pro-slim` is the downstream firmware branch for ZTE F50 Pro (MU3356).
+  `f50pro-6.12` is its only build profile. Use `devices/f50pro/profile.json`
+  for the product definition, `devices/f50pro/overlay` for product services,
+  and `platforms/ums9632` for shared platform sources. The `u30pro` identifier
+  remains part of the platform, installer and build-cache interfaces.
+- Preserve MU3356 SIM routing, USB/Type-C, power, thermal and native transport
+  ownership. Keep the retired screen, battery UI, MU5358 card mapping and
+  traffic CSV features out of this branch.
+- Distribute one complete installer ZIP. Install it from Android into a fresh
+  `mu300root` filesystem. A reinstall replaces all previous OpenWrt data.
+  Keep LuCI firmware flashing, OTA, diff and configuration migration out of
+  the F50 Pro release.
+- Preserve the read-only SquashFS, exact kernel hash check, separate writable
+  data layer and data-only factory reset. The complete installer seeds the ROM
+  and data layer together.
+- Review `kanoqwq/u30pro_openwrt` `main`, `kanoqwq/mu300-linux`
+  `minikano-openwrt-feats`, and `dikeckaan/mu300-linux` `main` as upstream
+  references. Backport individual fixes after verifying their applicability to
+  the F50 Pro build, runtime or installer path. Avoid whole-branch merges and
+  importing other products' defaults. Record source commits and validation in
+  `docs/F50PRO-UPSTREAM-INTEGRATION.zh-CN.md`.
+- Read `docs/F50PRO-SLIM.zh-CN.md`, `docs/F50PRO-PORTING.zh-CN.md` and
+  `docs/F50PRO-IMMUTABLE.zh-CN.md` for the product scope, hardware evidence and
+  release behavior. Use the U30 Pro port documentation as historical platform
+  reference.
+
+## Platform provenance and device access
+
+- The U30 Pro upstream began as `u30pro-bringup` from `kanoqwq/mu300-linux`
+  `minikano-openwrt-feats` at `29061dc8`. Its UMS9632, Linux 6.12.94 and
+  AIC8800 SDIO port is documented in `docs/U30PRO-PORT.zh-CN.md`.
 - platforms/ums9632/native source provenance is in platforms/ums9632/reference.json;
   local adaptations must carry their original and current hashes and rationale.
-- Existing U30Pro, MU300 and E5 repositories and the user's clean reference
-  checkout are read-only for this task. Do not change or push them.
+- Use the U30 Pro, MU300 and E5 upstream checkouts and the user's clean
+  reference checkout as read-only source references.
 - Device access is read-only until the user authorizes the particular write,
   reboot or hardware trial. Do not change IMEI/NV. No fastboot or SPD.
 - Android/Linux slots and storage geometry must be verified per device.
@@ -28,11 +46,11 @@
   ownership, SPACTCARD selection, transaction ordering, boot replay and event
   recovery. Hardware adapters may map native ports and load CP firmware; they
   must not remove protocol steps based solely on physical-channel grouping.
-- On U30 Pro one MU300 bridge owns general/data ports nr2/nr0 for bank 0 and
-  nr5/nr3 for bank 1. Physical bank identity alone does not select the firmware
-  SIM context: preserve SPACTCARD. Never start the reference native atd/celld.
-  CP loading, NV notification, display and hardware drivers come from U30 Pro;
-  installation/update/storage remain MU300 mu300root, not reserve2/overlay.
+- In the inherited UMS9632 transport, one MU300 bridge owns general/data ports
+  nr2/nr0 for bank 0 and nr5/nr3 for bank 1. Preserve SPACTCARD to select the
+  firmware SIM context. Never start the reference native atd/celld.
+  CP loading, NV notification and hardware drivers use the UMS9632 port.
+  Clean installation uses the existing mu300root container layout.
 
 
 # Hardware and modem fixes

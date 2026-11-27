@@ -37,6 +37,20 @@ class Hardware(ShellTest):
             self.assertIn('f50pro-sim-key.uc list',(self.tmp/'actions').read_text())
             (self.tmp/'f50pro_button_cycle').unlink()
             self.assertNotIn('mu300-at',(self.tmp/'actions').read_text())
+    def test_retired_nfc_button_bindings_are_inert_and_cannot_be_saved(self):
+        short=self.tmp/'f50pro_button_short'
+        short.write_text('nfc-toggle')
+        (self.tmp/'f50pro_button_long').write_text('wifi-band')
+        for shell in self.each_shell():
+            settings=self.script(shell,SETTINGS,'get')
+            self.assertEqual(json.loads(settings.stdout),
+                             dict(ok=1,supported=True,short='none',long='wifi-band',cycle='pair'))
+            action=self.script(shell,KEY,'short')
+            self.assertEqual(action.returncode,0,action.stderr)
+            saved=self.script(shell,SETTINGS,'set',stdin='{"short":"nfc-toggle","long":"none"}')
+            self.assertEqual(json.loads(saved.stdout)['error'],'invalid_button_action')
+            self.assertEqual(short.read_text(),'nfc-toggle')
+        self.assertFalse((self.tmp/'actions').exists())
     def test_settings_allowlist_and_non_f50_isolation(self):
         for shell in self.each_shell():
             r=self.script(shell,SETTINGS,'get');self.assertEqual(json.loads(r.stdout)['short'],'none')

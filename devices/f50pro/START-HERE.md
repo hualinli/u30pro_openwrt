@@ -4,16 +4,25 @@
 与 U30 Pro 共用原生启动适配器和 MU300 的分区安装流程；F50 Pro 使用独立
 卡板映射与指示灯配置，无屏幕、无电池，不启动相应服务。
 
-## 安装、更新与卸载
+## 安装
 
-完整解压 ZIP，打开根目录 OpenWrt-Installer.exe（Windows）或
-OpenWrt-Installer.app（Apple Silicon）。Android 控制手机可安装根目录
-OpenWrt-Tools.apk 后选择本安装包；Python 入口为 OpenWrt-Installer.py。
+已有 OpenWrt 分区且安装了支持本机重装的 Android 管理面板时，可以切回原厂 Android，
+在面板「系统」页上传完整 ZIP。面板验签后输入「清空 OpenWrt」，写入回读通过后重启。
+此方式需要使用已配置的发布签名密钥生成的包。
 
-在目标设备 Android 中开启 root 和 ADB，核对设备后查看安装计划。
-内部安装使用 mu300root 分区及其 /openwrt，优先尝试保留 Android 数据的
-在线缩容；格式化方案需要单独明确确认。安装、更新和卸载均从同一安装器进入。
-建议保留安装记录与自动备份，卸载可以归还安装占用的空间。
+把 ZIP 完整解压到新目录。电脑需要 Python 3.10 或更新版本，以及 LZ4。若电脑没有 `lz4`
+命令，可在所用 Python 环境运行 `python -m pip install lz4`（Windows 则用
+`py -3 -m pip install lz4`）。Windows 打开 `launchers/start-installer.cmd`，
+Apple Silicon 在终端运行 `sh launchers/start-installer.sh`，这两个平台的 ADB
+随包提供。其他电脑可在安装 ADB 后运行 `python3 OpenWrt-Installer.py`。
+
+将 F50 Pro 启动到原厂 Android，开启 root 和 ADB。在安装菜单中选择首次内置安装，
+或选择干净重装已有的 `mu300root` 分区。干净重装替换整个 OpenWrt 文件系统，
+清空配置、密码、插件和旧镜像，同时保留 Android 数据和 NV。首次安装优先使用
+现有未分配空间，其余方案在确认前显示对 Android 分区的影响。
+
+安装完成后按提示重启，直接进入配套的只读 OpenWrt。每个版本使用一份完整 ZIP
+从 Android 安装。
 
 Android 与 Linux 槽动态识别。安装器读取本机启动模板，构造另一槽的
 boot、vendor_boot、init_boot，保留 vendor_boot 内的本机 DTB，并同步本机 BSP 和 DTBO；
@@ -22,22 +31,28 @@ boot、vendor_boot、init_boot，保留 vendor_boot 内的本机 DTB，并同步
 
 ## 首次进入
 
-- 管理地址 192.168.77.1，账号 root，初始密码 root；保留配置更新沿用原密码。
-- 默认热点 F50Pro-OpenWrt；未导入 Android 密码时默认密码 openwrt1234。
+- 管理地址 192.168.77.1，账号 root，初始密码 root。
+- 默认热点 F50Pro-OpenWrt，默认密码 openwrt1234。
 - 卡位根据 MU3356 的 board_id 映射，不按运营商名称猜测。
 - 原厂外置 SIM 1 对应 IMEI2，外置 SIM 2 对应 IMEI1；看板按实际卡源显示。
 - 双卡双待默认关闭，可在“蜂窝 → SIM 卡管理”更改并保存射频及卡源组合。
 - 默认实体按键无动作，可在设备管理中设置短按和长按功能。
+- 此固件关闭 NFC 配网，设备管理和按键动作中没有 NFC 开关。
 - 默认 Wi-Fi 灯绿色表示 2.4 GHz、白色表示 5 GHz；颜色与亮度可在 LED 设置调整。
 
-## 本版验证范围
+## 自定义短信转发脚本
 
-已在 MU3356 / board 4 的 RAM 试运行中验证启动、蜂窝联网、热点、卡源切换、
-USB 数据角色和指示灯；用户确认 NFC、实体长按可用。完整安装和卸载流程
-通过离线回归，本版仍需进行 F50 Pro 首次正式安装验证；带供电扩展坞的实物
-验证按用户安排延后。其他板号已按原厂 APK 做离线映射检查，不等于全部实机验收。
+通过 SSH 创建 `/etc/sms-forward.d/` 目录并设为 `0755`。把脚本放进去，
+例如 `notify.sh`，设为 `root:sms-forward`、权限 `0640`，推送密钥可以写在脚本里。
+在 LuCI 的「蜂窝 → 短信转发」选择「自定义脚本」，填写 `notify.sh` 并保存。
 
-包内附带 Diff Studio、系统补丁插件及桌面/Android 安装器。
-一般操作见 docs/GUI-GUIDE.md，差异更新工具见 docs/DIFF-STUDIO.md；
-三镜像适配原理见 docs/U30PRO-INSTALLER-20261102.zh-CN.md，
-其中 u30pro 是共享平台接口名称，实际产品标识仍是 f50pro。
+每次投递时，脚本从标准输入读取一个 JSON 对象。`text` 是短信正文，`from` 是发件人，
+`sim` 是卡槽（1 或 2），`time` 是短信时间。`kind` 区分 `sms`、`test`（发送测试）
+和 `call`（启用来电提醒时）。可以用 `jsonfilter -e '@.text'` 读取正文。
+在脚本内等待各个推送命令结束，全部成功后返回 0。15 秒内没有结束会显示超时。
+配置页的投递记录只显示结果。
+
+## 版本信息
+
+包内 `docs/KERNEL-BUILD.json` 和 `docs/HARDWARE-RUNTIME.json` 记录配套内核与硬件
+运行时。其中 u30pro 是共享平台接口名称，设备标识为 f50pro。

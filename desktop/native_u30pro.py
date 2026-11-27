@@ -9,6 +9,7 @@ import importlib.util
 import json
 from pathlib import Path
 import struct
+import tempfile
 
 
 def enabled(root):
@@ -27,7 +28,8 @@ def images(root, canonical, templates):
     return codec(root).native_images(canonical, templates)
 
 
-def flash(android, canonical, bc, root, gui, *, dry_run=False, before_write='', before_misc='', preserve_bcb=False):
+def flash(android, canonical, bc, root, gui, *, dry_run=False, before_write='', before_misc='',
+          preserve_bcb=False, disk_images=False):
     root = Path(root)
     if android.slot not in ('a', 'b') or android.linux == android.slot:
         raise ValueError('Unconfirmed Android/Linux slot relation')
@@ -78,18 +80,38 @@ def flash(android, canonical, bc, root, gui, *, dry_run=False, before_write='', 
             record_path.write_text(json.dumps(record, indent=2) + '\n')
             if slot == android.slot:
                 if name != 'dtbo':
-                    templates[name] = path.read_bytes()
+                    templates[name] = path
                 else:
                     dtbo_source = path
             else:
                 before[name] = path
-    outputs = images(root, canonical, templates)
-    outputs['dtbo'] = dtbo_source.read_bytes()
-    for name, data in outputs.items():
-        if len(data) != sizes[name + '_' + android.linux]:
-            raise ValueError('Native image/target size mismatch before writing: ' + name)
+    generated = destination.parent / 'native-boot'
+    if disk_images:
+        # On the router, map the stock templates and materialize one output
+        # at a time. Avoid keeping all stock and replacement images in RAM.
+        with tempfile.TemporaryDirectory(prefix='native-images-',dir=destination) as folder:
+            scratch = Path(folder)
+            base = scratch/'canonical.img'
+            base.write_bytes(canonical)
+            files = codec(root).native_image_files(base,templates,scratch/'bound')
+            files['dtbo'] = dtbo_source
+            manifest = {}
+            for name, path in files.items():
+                if path.stat().st_size != sizes[name + '_' + android.linux]:
+                    raise ValueError('Native image/target size mismatch before writing: ' + name)
+                with path.open('rb') as stream:
+                    manifest[name] = hashlib.file_digest(stream,'sha256').hexdigest()
+                if not dry_run:
+                    android.push(path,'native-'+name+'.img')
+    else:
+        outputs = images(root, canonical, {name:path.read_bytes() for name,path in templates.items()})
+        outputs['dtbo'] = dtbo_source.read_bytes()
+        for name, data in outputs.items():
+            if len(data) != sizes[name + '_' + android.linux]:
+                raise ValueError('Native image/target size mismatch before writing: ' + name)
+        manifest = {name:hashlib.sha256(data).hexdigest() for name,data in outputs.items()}
     if not (dry_run and pending):
-        record['planned'] = {name: hashlib.sha256(data).hexdigest() for name, data in outputs.items()}
+        record['planned'] = manifest
         record['canonical_sha256'] = canonical_sha
     record_path.write_text(json.dumps(record, indent=2) + '\n')
     checks_path = destination / 'checksums.json'
@@ -107,16 +129,15 @@ def flash(android, canonical, bc, root, gui, *, dry_run=False, before_write='', 
         temporary.replace(checks_path)
     if dry_run:
         return {'verified': True, 'device_writes': False, 'backup': str(destination)}
-    generated = destination.parent / 'native-boot'
-    generated.mkdir(exist_ok=True)
-    for name, data in outputs.items():
-        path = generated / (name + '.img')
-        path.write_bytes(data)
-        android.push(path, 'native-' + name + '.img')
+    if not disk_images:
+        generated.mkdir(exist_ok=True)
+        for name, data in outputs.items():
+            path = generated / (name + '.img')
+            path.write_bytes(data)
+            android.push(path, 'native-' + name + '.img')
     for name, path in before.items():
         android.push(path, 'native-before-' + name + '.img')
     android.put(bc, 'misc-linux.bin')
-    manifest = {name: hashlib.sha256(data).hexdigest() for name, data in outputs.items()}
     sums = ''.join(digest + '  native-' + name + '.img\n' for name, digest in manifest.items())
     android.put(sums, 'native-SHA256SUMS')
     record.update(write_started=True, committed=False,worker=android.p+'/run.sh')
@@ -190,9 +211,10 @@ rm -f "$P/native-SHA256SUMS" "$P/misc-linux.bin" "$T/misc-before.bin" "$T/misc-c
         raise ValueError('Native boot writer did not confirm completion; keep backups and recheck / 原生启动写入未确认完成，请保留备份并重新检查')
     record['committed'] = True
     save_record()
-    try:
-        for name in outputs:
-            (generated/(name+'.img')).unlink(missing_ok=True)
-        generated.rmdir()
-    except OSError as error:
-        print('Boot verified; local generated-image cleanup can be retried / 启动已校验，本地生成文件可稍后清理: '+str(error))
+    if not disk_images:
+        try:
+            for name in outputs:
+                (generated/(name+'.img')).unlink(missing_ok=True)
+            generated.rmdir()
+        except OSError as error:
+            print('Boot verified; local generated-image cleanup can be retried / 启动已校验，本地生成文件可稍后清理: '+str(error))

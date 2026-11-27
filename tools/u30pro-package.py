@@ -36,6 +36,8 @@ BOARD = Path(LAYOUT['board_bundle'])
 RUNTIME = WORK / 'artifacts/u30pro-runtime'
 KERNEL = Path(LAYOUT['kernel_objects'])
 ROOT_IMAGE = LAYOUT['rootfs_image']
+F50PRO_VIF_PATCH = 'wifi-scripts-f50pro-vif.patch'
+EASYTIER_DEPS = ('luci-compat', 'luci-lua-runtime') if MODEL['id'] == 'f50pro' else ()
 PACKAGES = ('dnsmasq-full', 'bluez-daemon', 'luci', 'luci-i18n-base-zh-cn', 'luci-i18n-firewall-zh-cn',
             'luci-i18n-package-manager-zh-cn', 'bash', 'ip-full', 'iw-full',
             'iwinfo', 'wireless-regdb', 'wifi-scripts', 'wpad-basic-mbedtls', 'openssl-util',
@@ -80,8 +82,11 @@ def verified_kernel():
             digest(KERNEL/'.config') != report['config_sha256'] or
             current != report.get('source_overlay')):
         raise ValueError('Kernel/Image/config/source receipt mismatch; rebuild current native drivers')
-    if 'CONFIG_ZRAM_DEF_COMP="zstd"' not in (KERNEL/'.config').read_text().splitlines():
+    config = (KERNEL/'.config').read_text().splitlines()
+    if 'CONFIG_ZRAM_DEF_COMP="zstd"' not in config:
         raise ValueError('F50 Pro requires Zstd as the native zram default; rebuild the kernel')
+    if '# CONFIG_F50PRO_NFC_GPIO is not set' not in config:
+        raise ValueError('F50 Pro requires the NFC GPIO driver disabled; rebuild the kernel')
     return report
 
 
@@ -159,6 +164,29 @@ def install_lpac():
     runpy.run_path(str(TOP/'openwrt/stage-lpac.py'))['install'](ROOT, LAYOUT['lpac_apks'], ROOT_IMAGE)
 
 
+def install_wifi():
+    policy = runpy.run_path(str(TOP/'tools/stage-wifi-patches.py'))
+    runpy.run_path(str(TOP/'tools/f50pro-wifi.py'))['install'](
+        ROOT, WORK, ROOT_IMAGE, STAGE/'shared-patches.json',
+        {**dict.fromkeys(policy['PATCHES'], policy['RELATIVE']),
+         F50PRO_VIF_PATCH: 'usr/share/hostap/common.uc'})
+
+
+def require_wifi():
+    wifi = runpy.run_path(str(TOP/'tools/f50pro-wifi.py'))
+    if (STAGE/wifi['INSTALL_JOURNAL']).exists():
+        raise ValueError('Wi-Fi installation is incomplete; run finish')
+    wifi['audit'](ROOT)
+    policy = runpy.run_path(str(TOP/'tools/stage-wifi-patches.py'))
+    records = json.loads((STAGE/'shared-patches.json').read_text())
+    for names, path in ((policy['PATCHES'], policy['RELATIVE']),
+                        ((F50PRO_VIF_PATCH,), 'usr/share/hostap/common.uc')):
+        for name in names:
+            expected = {'patch': digest(TOP/'openwrt/patches'/name), 'result': digest(ROOT/path)}
+            if records.get(name) != expected:
+                raise ValueError('Prepared Wi-Fi patch differs from its receipt: ' + name)
+
+
 def apk_command():
     # Use the pinned base image's distribution feeds for firmware packages.
     # Keep application feeds in the prepared root for use on the device.
@@ -196,7 +224,7 @@ def dependencies():
     owned()
     command = apk_command()
     subprocess.run(command + ['update'], check=True)
-    subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', *PACKAGES], check=True)
+    subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', *PACKAGES, *EASYTIER_DEPS], check=True)
     require_dnsmasq_full()
     install_lpac()
     materialize_package_users()
@@ -245,7 +273,7 @@ def sources(refresh=False):
         if (ROOT/'etc/mu300/platform').read_text().strip()!='u30pro':
             raise ValueError('Retained root is not the registered U30 Pro profile')
     installed = installed_packages()
-    missing = []
+    missing = [name for name in EASYTIER_DEPS if name not in installed]
     if not dnsmasq_full_installed():
         missing.append('dnsmasq-full')
     if 'bluez-daemon' not in installed:
@@ -282,9 +310,7 @@ def sources(refresh=False):
     if digest(wheel) != DBUS_WHEEL_SHA:
         raise ValueError('Bluetooth Python dependency checksum mismatch')
     copy_tree(BLUETOOTH_OVERLAY, ROOT)
-    if MODEL['id']=='f50pro':
-        runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['install_runtime'](ROOT)
-    else:
+    if MODEL['id']!='f50pro':
         if digest(BASE)!=BASE_SHA:raise ValueError('Invalid registered baseline')
         runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['restore_runtime'](ROOT,BASE)
     # Both Pro products now use the same pre-CP entry, with separate mux maps.
@@ -503,6 +529,12 @@ def finish():
     owned()
     if json.loads((STAGE/'state.json').read_text())['step'] != 'sources-installed':
         raise ValueError('Apply current sources before root finalization')
+    install_wifi()
+    report = verified_kernel()
+    if MODEL['id']=='f50pro':
+        runpy.run_path(str(TOP/'tools/f50pro-tailscale.py'))['install'](ROOT, WORK, KERNEL, ROOT_IMAGE, target)
+        runpy.run_path(str(TOP/'tools/f50pro-easytier.py'))['install'](ROOT, WORK, ROOT_IMAGE)
+        runpy.run_path(str(TOP/'tools/f50pro-vpn-firewall.py'))['install'](target)
     runpy.run_path(str(TOP/'tools/stage-ra-renew.py'))['stage'](ROOT)
     bb = ROOT / 'opt/mu300/bin/busybox'
     shutil.copyfile(LAYOUT['busybox'], bb); bb.chmod(0o755)
@@ -524,6 +556,9 @@ def finish():
     defaults.chmod(0o755)
     defaults.write_text(defaults.read_text().replace("hostname='U30Pro'", "hostname='"+MODEL['hostname']+"'"))
     if MODEL['id']=='f50pro':
+        # LuCI otherwise displays its own lzo fallback even though the board boots with Zstd.
+        target("uci -c /target/etc/config set 'system.@system[0].zram_comp_algo=zstd'; "
+               "uci -c /target/etc/config commit system")
         # Standard route priority only; no reachability monitor or Wi-Fi scanner.
         defaults.write_text(defaults.read_text().replace('exit 0\n',
             "uci set network.wan.metric='100'\nuci commit network\n"+
@@ -539,23 +574,23 @@ def finish():
         'mu300-atd','mu300-smsd','mu300-network-recovery','mu300-accounts','mu300-user-packages','ttyd',
         'mu300-ndp','mu300-post','unisoc-modem-ui',
         'unisoc-cpu','unisoc-cpu-cores','unisoc-network-performance','unisoc-sms-forward',
-        'unisoc-traffic','unisoc-ttl','u30pro-nfc','unisoc-ra-renew')
+        'unisoc-traffic','unisoc-ttl','unisoc-ra-renew')
     rc = ROOT/'etc/rc.d'; rc.mkdir(exist_ok=True)
     configure_bluetooth()
     selected+=('f50pro-leds','f50pro-led-ready','f50pro-buttons','f50pro-system',
                'dbus','bluetoothd','f50pro-bluetooth')
+    if MODEL['id']=='f50pro':
+        selected+=('tailscale-settings','easytier')
     for name in ('S09mu300-vendor', 'S15mu300-wifi-client'):
         old=rc/name
         if old.is_symlink() and os.readlink(old)=='../init.d/'+name[3:]:old.unlink()
     for name in selected:
         enable_service(ROOT, name)
     apply_alternatives(ROOT)
-    report = verified_kernel()
     subprocess.run(['depmod','-b',str(ROOT),'-F',str(KERNEL/'System.map'),report['version']],check=True)
-    sys.path.insert(0,str(TOP/'installer'))
-    runpy.run_path(str(TOP/'installer/stage-ota.py'))['stage'](ROOT)
-    if MODEL['id']=='f50pro':
-        runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['install_runtime'](ROOT)
+    if MODEL['id']!='f50pro':
+        sys.path.insert(0,str(TOP/'installer'))
+        runpy.run_path(str(TOP/'installer/stage-ota.py'))['stage'](ROOT)
     theme=Path(LAYOUT['theme'])
     subprocess.run(['docker','run','--rm','--platform','linux/arm64','-v',str(ROOT)+':/target',
         '-v',str(theme)+':/theme.apk:ro','--entrypoint','/usr/bin/apk',
@@ -572,7 +607,7 @@ def finish():
         patched.write_text(json.dumps(applied,indent=2)+'\n')
     runpy.run_path(str(TOP/'tools/stage-wifi-patches.py'))['stage'](ROOT,TOP/'openwrt/patches',patched)
     applied=json.loads(patched.read_text())
-    for name, relative in (('wifi-scripts-f50pro-vif.patch','usr/share/hostap/common.uc'),):
+    for name, relative in ((F50PRO_VIF_PATCH,'usr/share/hostap/common.uc'),):
         source=TOP/'openwrt/patches'/name; file=ROOT/relative
         before=applied.get(name)
         if before:
@@ -586,6 +621,8 @@ def finish():
     if not baseline.strip():raise ValueError('Image package baseline is empty')
     (etc/'image-packages').write_text(baseline)
     (ROOT/'etc/.mu300-accounts-from-image').touch()
+    if MODEL['id']=='f50pro':
+        runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['install_runtime'](ROOT)
     # This native board does not use the SC2355 firmware-SAE bridge.
     bad = [p for p in ROOT.rglob('*') if p.is_file() and p.name in ('xray','sing-box','singbox','openvpn')]
     if bad: raise ValueError('Unexpected bundled VPN engine')
@@ -723,6 +760,11 @@ def package():
     if json.loads((STAGE/'state.json').read_text())['step'] != 'root-ready':
         raise ValueError('Root is not finalized')
     require_dnsmasq_full()
+    require_wifi()
+    if MODEL['id']=='f50pro':
+        runpy.run_path(str(TOP/'tools/f50pro-tailscale.py'))['audit'](ROOT)
+        runpy.run_path(str(TOP/'tools/f50pro-easytier.py'))['audit'](ROOT)
+        runpy.run_path(str(TOP/'tools/f50pro-vpn-firewall.py'))['audit'](target)
     package_root = STAGE/'package'
     if package_root.exists():
         raise ValueError('Package staging already exists; inspect it before clean-staging')
@@ -738,7 +780,8 @@ def package():
     for platform,key in (('windows-x64','OPENWRT_GUI_ARTIFACT'),('macos-arm64','OPENWRT_GUI_MACOS_ARTIFACT')):
         gui['validate_artifact'](selected[key],platform,gui['sources']())
     os.environ.update({key:str(path) for key,path in selected.items()})
-    runpy.run_path(str(TOP/'installer/package_android.py'))['artifact'](selected['OPENWRT_GUI_ANDROID_ARTIFACT'])
+    if MODEL['id']!='f50pro':
+        runpy.run_path(str(TOP/'installer/package_android.py'))['artifact'](selected['OPENWRT_GUI_ANDROID_ARTIFACT'])
     canonical_boot()
     report = json.loads((KERNEL/'u30pro-build.json').read_text())
     if (ROOT/'etc/mu300/model').read_text().strip()!=MODEL['id']:
@@ -746,16 +789,27 @@ def package():
     release = runpy.run_path(str(TOP/'tools/release-identity.py'))['identify'](TOP,MODEL['id'],report['version'])
     release['android_models']=MODEL['android_models']
     release['distribution'] = 'full-installer'
+    clean = MODEL['id']=='f50pro'
     release['storage_layout'] = 'mu300root-container'
+    if clean:
+        release['install_policy'] = 'clean-only'
     release['hardware_reference'] = json.loads((TOP/'platforms/ums9632/profile.json').read_text())['hardware_reference']['commit']
     (ROOT/'etc/mu300/release.json').write_text(json.dumps(release,indent=2)+'\n')
     (ROOT/'etc/mu300/image-version').write_text(release['image_version']+'\n')
-    (ROOT/'etc/unisoc-ota/current.json').write_text(json.dumps({'family':'mu300','profile':MODEL['id'],
-        'version':release['image_version'],'kernel_release':report['version']})+'\n')
     package_root.mkdir()
-    # Only one root archive and one canonical boot in the distribution.
-    with tarfile.open(package_root/'mu300-openwrt.tar.gz','w:gz',compresslevel=3,dereference=False) as archive:
-        for path in sorted(ROOT.iterdir()): archive.add(path,arcname=path.name,filter=root_archive_member)
+    archive_path = package_root/'mu300-openwrt.tar.gz'
+    if clean:
+        config = (KERNEL/'.config').read_text().splitlines()
+        for flag in ('CONFIG_SQUASHFS=y','CONFIG_SQUASHFS_ZLIB=y','CONFIG_OVERLAY_FS=y'):
+            if flag not in config:
+                raise ValueError('Missing kernel capability: '+flag)
+        image = runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))
+        image['clean_payload'](ROOT,archive_path,report['version'],digest(STAGE/'Image.wrapped'))
+    else:
+        (ROOT/'etc/unisoc-ota/current.json').write_text(json.dumps({'family':'mu300','profile':MODEL['id'],
+            'version':release['image_version'],'kernel_release':report['version']})+'\n')
+        with tarfile.open(archive_path,'w:gz',compresslevel=3,dereference=False) as archive:
+            for path in sorted(ROOT.iterdir()): archive.add(path,arcname=path.name,filter=root_archive_member)
     shutil.copyfile(STAGE/'boot-linux.img',package_root/'boot-linux.img')
     shutil.copyfile(LAYOUT['busybox'],package_root/'busybox')
     files = {
@@ -763,8 +817,10 @@ def package():
         'locale.sh':TOP/'android/magisk/mu300-openwrt-tf/locale.sh',
         'switch.sh':TOP/'android/magisk/mu300-linux-switch/switch.sh',
         'bootchain.sh':TOP/'android/magisk/mu300-linux-switch/bootchain.sh'}
-    for name in ('android-install.sh','android-bootchain.sh','mu300-vendor-from-device.sh',
-                 'tf-storage.sh','tf-stage.sh','tf-install-worker.sh'):
+    names = ('android-bootchain.sh','mu300-vendor-from-device.sh')
+    if not clean:
+        names += ('android-install.sh','tf-storage.sh','tf-stage.sh','tf-install-worker.sh')
+    for name in names:
         files[name]=TOP/'tools'/name
     for name,path in files.items(): shutil.copyfile(path,package_root/name)
     shutil.copyfile(ROOT/'opt/mu300/vendor/u30pro/modem/map.tsv',package_root/'u30pro-map.tsv')
@@ -772,14 +828,14 @@ def package():
     # A Magisk shell cannot construct U30 Pro's three boot containers. Do not
     # let the legacy MU300 single-boot worker flash an incomplete chain.
     (package_root/'customize.sh').write_text("#!/system/bin/sh\nabort '"+MODEL['label']+": extract ZIP and use OpenWrt Installer; direct Magisk flashing is not supported.'\n")
-    runpy.run_path(str(TOP/'tools/tf-payload-manifest.py'))['manifest'](package_root)
-    runpy.run_path(str(TOP/'desktop/package.py'))['assemble'](package_root,Path(LAYOUT['maintenance']),report['version'])
+    runpy.run_path(str(TOP/'tools/tf-payload-manifest.py'))['manifest'](package_root, clean=clean)
+    runpy.run_path(str(TOP/'desktop/package.py'))['assemble'](
+        package_root,Path(LAYOUT['maintenance']),report['version'],clean=clean)
     (package_root/'desktop/release.json').write_text(json.dumps(release,indent=2)+'\n')
     (package_root/'START-HERE.md').write_text((TOP/'devices'/MODEL['id']/'START-HERE.md').read_text(),encoding='utf-8')
-    shutil.copyfile(TOP/'docs/U30PRO-INSTALLER-20261102.zh-CN.md',
-                    package_root/'docs/U30PRO-INSTALLER-20261102.zh-CN.md')
-    shutil.copyfile(TOP/'docs/U30PRO-NFC-20261103.zh-CN.md',
-                    package_root/'docs/U30PRO-NFC-20261103.zh-CN.md')
+    if not clean:
+        shutil.copyfile(TOP/'docs/U30PRO-INSTALLER-20261102.zh-CN.md',
+                        package_root/'docs/U30PRO-INSTALLER-20261102.zh-CN.md')
     shutil.copyfile(TOP/'docs/DATA-ROAMING-20261103.zh-CN.md',
                     package_root/'docs/DATA-ROAMING-20261103.zh-CN.md')
     for name in ('EUICC.zh-CN.md','INCOMING-CALL-ALERTS.zh-CN.md','FLOW-OFFLOAD-SWITCH.zh-CN.md','EXTERNAL-MODULE-ABI.zh-CN.md'):
@@ -792,6 +848,10 @@ def package():
     manifest=json.loads(manifest_path.read_text())
     manifest['product']=MODEL['id']
     manifest['android_models']=MODEL['android_models']
+    mobile_key = os.environ.get('F50PRO_REINSTALL_SIGNING_KEY')
+    if clean and mobile_key:
+        runpy.run_path(str(TOP/'tools/f50pro-android-payload.py'))['sign'](
+            package_root,ROOT,release,Path(mobile_key))
     for path in package_root.rglob('*'):
         if path.is_file() and path!=manifest_path:
             name=path.relative_to(package_root).as_posix()
@@ -811,7 +871,7 @@ def package():
                 normalize_zip_timestamp(path)
                 write_member(archive,path,path.relative_to(package_root).as_posix())
     runpy.run_path(str(TOP/'tools/build-release.py'))['verify_archive'](
-        candidate,require_diff=True,require_android=True)
+        candidate,require_diff=not clean,require_android=not clean,require_clean=clean)
     candidate.rename(output)
     sha=digest(output)
     Path(str(output)+'.sha256').write_text(sha+'  '+output.name+'\n')

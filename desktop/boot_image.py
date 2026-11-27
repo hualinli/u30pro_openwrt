@@ -47,7 +47,7 @@ fi
     return (original[:start]+addon+original[end:]).encode()
 
 
-def build(base, assets, mode, live, android_slot, prepare=None, identity=None):
+def build(base, assets, mode, live, android_slot, prepare=None, identity=None, *, compress=None):
     if mode not in ('sd','part','data-image','prepare','install-part','legacy'): raise ValueError('unsupported desktop target')
     if base[:8]!=b'ANDROID!' or len(base)!=(64<<20) or base[-64:-60]!=b'AVBf' or struct.unpack_from('<I',base,40)[0]!=4: raise ValueError('64 MiB boot v4 with AVB footer required')
     assets=Path(assets)
@@ -85,7 +85,8 @@ def build(base, assets, mode, live, android_slot, prepare=None, identity=None):
     ks,rs=struct.unpack_from('<II',base,8)
     offset=4096+((ks+4095)&~4095)
     if offset+rs>len(base)-64: raise ValueError('invalid boot ramdisk bounds')
-    ram=base[offset:offset+rs]+builder.lz4_legacy(builder.cpio_archive(dirs,files))
+    compressor = builder.lz4_legacy if compress is None else compress
+    ram=base[offset:offset+rs]+compressor(builder.cpio_archive(dirs,files))
     hdr=bytearray(base[:4096]);struct.pack_into('<I',hdr,12,len(ram))
     body=bytes(hdr)+base[4096:offset]+ram
     body=body.ljust((len(body)+4095)&~4095,b'\0');original_size=len(body)

@@ -13,8 +13,10 @@ import os
 from pathlib import Path
 import re
 import runpy
+import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 
@@ -22,7 +24,7 @@ TOP = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 
 
-def verify_archive(path, require_diff=False, require_android=False):
+def verify_archive(path, require_diff=False, require_android=False, *, require_clean=False):
     with zipfile.ZipFile(path) as archive:
         if require_android:
             runpy.run_path(str(TOP/'installer/package_android.py'))['verify_archive'](archive)
@@ -51,6 +53,34 @@ def verify_archive(path, require_diff=False, require_android=False):
                     h.update(chunk)
             if h.hexdigest() != wanted:
                 raise ValueError('ZIP checksum mismatch: ' + name)
+        if require_clean or manifest.get('install_policy') == 'clean-only':
+            if manifest.get('install_policy') != 'clean-only' or manifest.get('product') != 'f50pro':
+                raise ValueError('Clean F50 Pro install policy missing')
+            forbidden = {'diff-tool.json', 'local-update.sh', 'mu300-update-library.sh',
+                         'OpenWrt-Installer.exe', 'OpenWrt-Tools.apk', 'android-install.sh'}
+            if any(Path(n).name in forbidden or n.startswith(('OpenWrt-Diff-Studio', 'OpenWrt-Installer.app/',
+                     'tools/backend/', 'tools/macos/backend/',
+                     'launchers/update-openwrt', 'launchers/install-to-tf-card', 'launchers/install-to-userdata-image'))
+                   for n in names):
+                raise ValueError('Unsupported installer or upgrade entry in clean F50 Pro archive')
+            clean = runpy.run_path(str(TOP/'tools/tf-payload-manifest.py'))['clean_critical']
+            with archive.open(shared_root) as stream, tarfile.open(fileobj=stream, mode='r:gz') as payload:
+                members = payload.getmembers()
+                critical, rom = clean(payload, {member.name:member for member in members})
+                if len(members) != len(critical)+1:
+                    raise ValueError('Duplicate members in clean F50 Pro payload')
+            checks = ''.join(f'{digest}  {name}\n' for name, digest in critical.items())
+            if archive.read(manifest['magisk_layout']['rootfs-critical.sha256']).decode() != checks:
+                raise ValueError('F50 Pro payload verification file differs')
+            with archive.open(shared_boot) as stream:
+                header = stream.read(4096)
+                size = struct.unpack_from('<I', header, 8)[0]
+                if not 0 < size < 48 << 20:
+                    raise ValueError('Invalid wrapped kernel size')
+                kernel = stream.read(size)
+            if (len(kernel) != size or hashlib.sha256(kernel).hexdigest() != rom['kernel_sha256']
+                    or rom['kernel_release'] != manifest['kernel']):
+                raise ValueError('F50 Pro ROM and install kernel differ')
         if require_diff:
             tool=json.loads(archive.read('diff-tool.json'))
             required={'OpenWrt-Diff-Studio.exe','OpenWrt-Diff-Studio.py',

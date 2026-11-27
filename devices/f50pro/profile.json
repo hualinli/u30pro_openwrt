@@ -10,6 +10,7 @@
   "sim_layout": "mu3356",
   "screen": false,
   "battery": false,
+  "nfc": false,
   "kernel_profile": "f50pro-6.12",
   "boot_images": [
     "boot",

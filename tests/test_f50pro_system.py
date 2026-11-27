@@ -205,7 +205,7 @@ class State(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             store=Mock();store.base=Path(d);(store.base/'state').touch();store.lock.return_value=nullcontext()
             store.state.return_value=[FORMAT,RID,GID,'legacy','legacy','0','0']
-            for command in ('rollback','reset','commit'):
+            for command in ('reset','commit'):
                 with patch.dict(api['main'].__globals__,Store=lambda _:store,runtime_identity=Mock(side_effect=AssertionError('boot read')),commit_with_retry=Mock(),publish=Mock()),patch('os.geteuid',return_value=0),patch.object(Path,'exists',return_value=True),patch('sys.argv',['f50pro-system',command,'--confirm']):
                     api['main']()
                 store.initialize.assert_not_called()

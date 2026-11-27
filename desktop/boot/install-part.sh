@@ -236,19 +236,25 @@ install_part_pending() {
     fi
     echo "6/6 finishing the new root" > /run/part-status
     if mount -t ext4 "$lo" /part-root; then
-        if [ -f "$dft" ]; then
-            tar -xf "$dft" -C /part-root || { umount /part-root; losetup -d "$lo"; umount "$mp"; part_fail 'firmware archive'; return 1; }
-            sha256sum "$dft" | cut -d' ' -f1 > /part-root/openwrt/etc/mu300/device-files.stamp
-            log "stage=part-install device-files"
+        if [ "${model:-}" = f50pro ] && [ -f /part-root/f50pro-system/state ]; then
+            [ -s /part-root/f50pro-system/device/vendor/modem/map.tsv ] &&
+                [ -f /part-root/.mu300/boot-os ] ||
+                { umount /part-root; losetup -d "$lo"; umount "$mp"; part_fail 'incomplete F50 Pro container'; return 1; }
+        else
+            if [ -f "$dft" ]; then
+                tar -xf "$dft" -C /part-root || { umount /part-root; losetup -d "$lo"; umount "$mp"; part_fail 'firmware archive'; return 1; }
+                sha256sum "$dft" | cut -d' ' -f1 > /part-root/openwrt/etc/mu300/device-files.stamp
+                log "stage=part-install device-files"
+            fi
+            [ -x /part-root/openwrt/sbin/init ] && [ -s /part-root/openwrt/lib/firmware/wcnmodem.bin ] ||
+                { umount /part-root; losetup -d "$lo"; umount "$mp"; part_fail 'incomplete system'; return 1; }
+            mkdir -p /part-root/.mu300
+            echo openwrt > /part-root/.mu300/boot-os
+            echo 5 > /part-root/.mu300/boot-attempts
+            echo 0 > /part-root/.mu300/boot-tries
+            echo linux > /part-root/openwrt/etc/mu300/default-boot
+            echo part > /part-root/openwrt/etc/mu300/desktop-mode
         fi
-        [ -x /part-root/openwrt/sbin/init ] && [ -s /part-root/openwrt/lib/firmware/wcnmodem.bin ] ||
-            { umount /part-root; losetup -d "$lo"; umount "$mp"; part_fail 'incomplete system'; return 1; }
-        mkdir -p /part-root/.mu300
-        echo openwrt > /part-root/.mu300/boot-os
-        echo 5 > /part-root/.mu300/boot-attempts
-        echo 0 > /part-root/.mu300/boot-tries
-        echo linux > /part-root/openwrt/etc/mu300/default-boot
-        echo part > /part-root/openwrt/etc/mu300/desktop-mode
         sync
         umount /part-root || { part_fail 'root unmount'; return 1; }
     else

@@ -30,11 +30,10 @@ class PublicInputs(unittest.TestCase):
 
     def test_explicit_native_inputs_do_not_require_an_unused_default_cache(self):
         build=runpy.run_path(str(TOP/'tools/u30pro-build.py'))
-        fields={'windows':'OPENWRT_GUI_ARTIFACT','macos-arm64':'OPENWRT_GUI_MACOS_ARTIFACT',
-                'android':'OPENWRT_GUI_ANDROID_ARTIFACT'}
+        fields={'windows':'OPENWRT_GUI_ARTIFACT','macos-arm64':'OPENWRT_GUI_MACOS_ARTIFACT'}
         roots={name:self.root/name for name in fields}
         with mock.patch.dict(os.environ,{variable:str(roots[name]) for name,variable in fields.items()}):
-            self.assertEqual(build['installer_paths']({'installer_artifacts':self.root/'unused'}),roots)
+            self.assertEqual(build['installer_paths']({'installer_artifacts':str(self.root/'unused')}),roots)
             for path in roots.values():path.mkdir()
             lpac=self.root/'lpac';lpac.mkdir()
             artifact=lpac/'lpac-2.3.0-r1002.apk';artifact.write_bytes(b'TEST ONLY')
@@ -48,7 +47,7 @@ class PublicInputs(unittest.TestCase):
     def test_missing_explicit_native_input_cannot_use_an_available_default(self):
         build=runpy.run_path(str(TOP/'tools/u30pro-build.py'))
         base=self.root/'defaults'
-        for name in ('windows','macos-arm64','android'):(base/name).mkdir(parents=True)
+        for name in ('windows','macos-arm64'):(base/name).mkdir(parents=True)
         with mock.patch.dict(os.environ,{'OPENWRT_GUI_ARTIFACT':str(self.root/'explicit-missing')}):
             with self.assertRaisesRegex(ValueError,'explicit-missing'):
                 build['check_inputs']({'installer_artifacts':base})

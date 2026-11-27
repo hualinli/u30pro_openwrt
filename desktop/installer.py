@@ -70,6 +70,14 @@ def payload_file(root,name):
     layout=json.loads(metadata.read_text()).get('magisk_layout',{}) if metadata.is_file() else {}
     return Path(root)/layout.get(name,name)
 
+
+def clean_install_only(root):
+    metadata = Path(root)/'desktop/manifest.json'
+    return metadata.is_file() and json.loads(metadata.read_text()).get('install_policy') == 'clean-only'
+
+
+CLEAN_INSTALL_MESSAGE = 'Use Android and choose an internal clean install or reinstall / 请回到 Android，选择内部安装或干净重装。'
+
 def public_rootfs(source,target):
     # One shared rootfs in the ZIP. Desktop paths filter this on the computer,
     # so installation/update never uses the build machine's modem runtime.
@@ -91,7 +99,7 @@ def public_rootfs(source,target):
 @contextmanager
 def payload_rootfs(root,tf=False):
     source=payload_file(root,'mu300-openwrt.tar.gz')
-    if tf:
+    if tf or clean_install_only(root):
         yield source
         return
     print('Preparing shared rootfs / 准备共享系统包，剔除构建机固件…',flush=True)
@@ -185,8 +193,9 @@ def android_profile(model,platform=''):
 def env(values):
     return ''.join(k+'='+shlex.quote(str(v))+'\n' for k,v in values.items())
 
-def settings(args, image_mib, mode, kernel):
-    ssid='' if GUI else input('Hotspot name / 热点名称 [import Android]: ').strip()
+def settings(args, image_mib, mode, kernel, *, clean=False):
+    default_ssid = 'F50Pro-OpenWrt' if clean else 'import Android'
+    ssid='' if GUI else input(f'Hotspot name / 热点名称 [{default_ssid}]: ').strip()
     key=input('Hotspot key / 热点密码 (visible / 明文输入): ') if ssid else ''
     if ssid and (len(ssid.encode())>32 or '\n' in ssid or '\r' in ssid): raise ValueError('SSID must be 1–32 UTF-8 bytes')
     if ssid and (not 8<=len(key)<=63 or any(ord(c)<32 or ord(c)>126 for c in key)): raise ValueError('Wi-Fi key must be 8–63 ASCII characters')
@@ -291,6 +300,14 @@ class Android:
             p=Path(t)/'upload';p.write_bytes(data.encode() if isinstance(data,str) else data)
             return self.push(p,name)
 
+    def discard_payload(self):
+        if not re.fullmatch(r'/data/local/tmp/mu300-desktop-[a-f0-9]{12}',self.p):
+            raise ValueError('Unexpected installation staging path')
+        try:
+            self.shell('rm -rf -- '+shlex.quote(self.p))
+        except Exception as error:
+            print('Could not remove the completed Android upload '+self.p+': '+str(error))
+
     def download(self,command,destination,expected_size=None):
         helper=package_root()/'desktop/binary_io.py'
         spec=importlib.util.spec_from_file_location('desktop_binary_io',helper)
@@ -363,6 +380,8 @@ class Android:
         self.shell('chmod 755 '+self.bb+' '+self.p+'/*.sh')
         if not tf:
             for n in ('android-image.sh','android-write-part.sh','android-write-free.sh','android-loop.sh'):self.push(root/'desktop'/n,n)
+            if clean_install_only(root):
+                self.push(root/'desktop/f50pro-seed.sh','f50pro-seed.sh')
             self.push(root/'desktop/files/boot/ext4-geometry.sh','ext4-geometry.sh')
             for p in (root/'desktop/files/boot/repair').rglob('*'):
                 if p.is_file():self.push(p,p.relative_to(root).as_posix())
@@ -526,7 +545,15 @@ def check_boot(root):
         print('Desktop boot build verified:',mode,'Android slot',slot,'(no device writes)')
 
 def install(args,root,manifest):
+    clean = manifest.get('install_policy') == 'clean-only'
+    if clean:
+        if args.tf or args.data:
+            raise ValueError(CLEAN_INSTALL_MESSAGE)
+        if not args.boot_openwrt and not shutil.which('lz4') and importlib.util.find_spec('lz4') is None:
+            raise ValueError('Boot image assembly requires lz4. In your Python environment run: python -m pip install lz4')
     a=Android(args);m=module(root)
+    if clean and a.profile != 'f50pro':
+        raise ValueError('This package requires ZTE F50 Pro (MU3356)')
     print('Device / 设备:',a.model,'Android',a.slot,'Linux',a.linux)
     if args.boot_openwrt:
         helper=importlib.util.spec_from_file_location('desktop_boot_control',root/'desktop/boot_control.py')
@@ -597,10 +624,10 @@ def install(args,root,manifest):
     # A new partition in a GPT gap never needs to access the encrypted raw
     # userdata. Decide this path before requesting a shrink/reset.
     if not args.data:
-        if s.get('ROOT'):raise ValueError('mu300root exists; choose reinstall or update')
+        if s.get('ROOT'):raise ValueError('mu300root exists; choose reinstall')
         space=a.gpt(s)
         if any(p['name']=='mu300root' for p in space['parts']):
-            raise ValueError('GPT already has mu300root; reboot Android to refresh partition nodes, then choose reinstall/update')
+            raise ValueError('GPT already has mu300root; reboot Android to refresh partition nodes, then choose reinstall')
         if not space['empty']:raise ValueError('GPT has no unused partition entry; nothing was changed')
         free_max=space['largest']//2048//4*4
         shrink_max=(s['SIZE']//2048-2048)//4*4
@@ -651,19 +678,23 @@ def install(args,root,manifest):
         bind_resume_package(root,manifest,r,backup/'transaction.json')
         a.prepare_payload(root,with_rootfs=False)
         a.flash(boot(root,m,'prepare',live,a.slot,prepare=request),m.boot_control(live,a.slot))
+        if clean:
+            a.discard_payload()
         print('Saved resume transaction / 续装记录:',backup/'transaction.json')
         print('Rebooting to offline partition preparation and stock recovery. Complete Android setup, USB debugging and su; then run resume-internal-install / 重置后重新启用 USB 调试和 root，运行续装入口。')
         print('First boot resizes offline and can take several minutes. Keep power connected; it reboots after resizing. / 首次开机离线缩容通常需数分钟，请勿断电；缩容完成后自动重启，原厂恢复出厂可能另有重启。')
         a.reboot()
         return Outcome('pending','Preparation written; offline resize/reset is starting / 准备阶段已写入，设备将离线缩容并重置 Android。',
-                       'Allow several minutes for offline resizing and its automatic reboot. Finish Android setup, enable USB debugging and root, then choose 5 to resume / 等待数分钟离线缩容及自动重启，完成 Android 初始化，启用 USB 调试和 root，再选 5 续装。')
+                       'Allow several minutes for offline resizing and its automatic reboot. Finish Android setup, enable USB debugging and root, then choose Resume / 等待离线缩容和自动重启，完成 Android 初始化、启用 USB 调试和 root 后，选择续装。')
     # Use a small, fully verified initial image; offline resize fills ALL space.
     a.prepare_payload(root)
-    a.put(settings(args,2048,'part-stage',manifest['kernel']),'desktop-settings.env')
+    a.put(settings(args,2048,'part-stage',manifest['kernel'],clean=clean_install_only(root)),'desktop-settings.env')
     a.run('"$BB" sh "$P/android-image.sh"')
     a.run('printf "PART_MIB='+str(size)+'\\nDATA_MIB='+str(target//2048)+'\\nGROW_FS='+str(int(getattr(args,'grow_fs',True)))+'\\nFORMAT_DATA=0\\n" > /data/mu300linux/part-install.conf\nsync')
     identity=':'.join(map(str,(s['CID'],s['NODE'],s['START'],s['SIZE'],target)))
     a.flash(boot(root,m,'install-part',live,a.slot,identity=identity),m.boot_control(live,a.slot))
+    if clean:
+        a.discard_payload()
     print('Offline shrink/install starts after reboot; progress at http://192.168.77.1:8089/progress.txt. / 重启后开始离线安装。')
     print('First boot may take several minutes or longer; do not interrupt power. After installation it reboots once into OpenWrt. / 首次开机缩容安装通常需数分钟，数据多或闪存慢时更久；完成后自动重启一次进入 OpenWrt，请勿中断。')
     a.reboot()
@@ -674,11 +705,13 @@ def direct_write(a,root,m,manifest,s,sectors,record=None,r=None):
     node=s['ROOT']
     verified=bool(GUI and GUI.ctx.record['effects'].get('root-part-write',{}).get('state')=='done')
     if not verified:
-        a.put(settings(a.args,2048,'part',manifest['kernel']),'desktop-settings.env')
+        a.put(settings(a.args,2048,'part',manifest['kernel'],clean=clean_install_only(root)),'desktop-settings.env')
         a.run('"$BB" sh "$P/android-image.sh"')
         checksum=a.shell('sha256sum '+a.t+'/openwrt.ext4.new').split()[0]
         a.run('"$BB" sh "$P/android-write-part.sh" /dev/block/'+node+' '+s['CID']+' '+str(sectors)+' '+checksum,**({'effect':'root-part-write'} if GUI else {}))
     live=a.live();a.flash(boot(root,m,'part',live,a.slot),m.boot_control(live,a.slot))
+    if clean_install_only(root):
+        a.discard_payload()
     if record:r['state']='installed';transaction(record,r)
     return Outcome('success',f'Independent partition installed and verified: {sectors/2097152:.2f} GiB / 独立分区已安装、扩容并校验。',
                    'Reboot the device manually / 请手动重启设备。')
@@ -688,7 +721,7 @@ def free_write(a,root,m,manifest,s,space,offset,sectors):
     for name,data in (('gpt-before-first.bin',space['first']),('gpt-before-last.bin',space['last']),
                       ('gpt-new-first.bin',first),('gpt-new-last.bin',last)):
         a.put(data,name)
-    a.put(settings(a.args,2048,'part',manifest['kernel']),'desktop-settings.env')
+    a.put(settings(a.args,2048,'part',manifest['kernel'],clean=clean_install_only(root)),'desktop-settings.env')
     a.run('"$BB" sh "$P/android-image.sh"')
     checksum=a.shell('sha256sum '+a.t+'/openwrt.ext4.new').split()[0]
     if not re.fullmatch('[a-f0-9]{64}',checksum):raise ValueError('Invalid image checksum')
@@ -701,6 +734,8 @@ def free_write(a,root,m,manifest,s,space,offset,sectors):
             f'dd if={disk} bs=512 skip={space["tail"]} count={s["DISK_SIZE"]-space["tail"]} 2>/dev/null')!=last:
         raise ValueError('GPT readback failed; boot selection was not changed')
     live=a.live();a.flash(boot(root,m,'part',live,a.slot),m.boot_control(live,a.slot))
+    if clean_install_only(root):
+        a.discard_payload()
     return Outcome('success',f'Installed in unallocated internal storage: {sectors/2097152:.2f} GiB; Android preserved / 未分配空间安装完成，Android 数据保留。',
                    'Reboot the device manually; the new partition appears after reboot / 手动重启后新分区生效。')
 
@@ -708,6 +743,10 @@ def env_args(values):
     return ' '.join(shlex.quote(str(v)) for v in values)
 
 def ssh_exec(c,command,timeout=1800):
+    # The shared graphical updater calls this package hook before staging
+    # anything on the device. Clean installs use Android/ADB instead.
+    if clean_install_only(package_root()):
+        raise ValueError(CLEAN_INSTALL_MESSAGE)
     _,out,_=c.exec_command(command,timeout=timeout)
     channel=out.channel;channel.set_combine_stderr(True);start=time.monotonic();last=start
     parts=[]
@@ -760,6 +799,8 @@ def ssh_upload(c,path,destination):
 
 
 def update(args,root):
+    if clean_install_only(root):
+        raise ValueError(CLEAN_INSTALL_MESSAGE)
     # Same implementation as the GUI backend, including older hidden-area roots.
     import importlib
     source=Path(__file__).resolve().parents[1]/'installer/backend'
@@ -772,9 +813,13 @@ def update(args,root):
 
 
 def main(argv=None):
+    root = package_root()
+    clean = clean_install_only(root)
     p=argparse.ArgumentParser(description=__doc__)
     actions=p.add_mutually_exclusive_group()
-    for n in ('tf','data','part','reinstall-part','resume','update','boot-openwrt','check','check-boot','check-rootfs','check-resume','probe'):
+    options = ('part','reinstall-part','resume','boot-openwrt','check','check-boot','check-rootfs','check-resume','probe')
+    p.set_defaults(tf=False,data=False,update=False)
+    for n in options + (() if clean else ('tf','data','update')):
         help_text = 'EXPERIMENTAL userdata image: may damage Android F2FS; unencrypted data only' if n=='data' else None
         actions.add_argument('--'+n,action='store_true',help=help_text)
     pause=p.add_mutually_exclusive_group()
@@ -783,7 +828,7 @@ def main(argv=None):
     p.add_argument('--adb');p.add_argument('--serial');p.add_argument('--host');p.add_argument('--size')
     p.add_argument('--format-userdata',action='store_true');p.add_argument('--transaction')
     p.add_argument('--backup-dir',default=str(Path.home()/'mu300-backups'))
-    args=p.parse_args(argv);root=package_root();manifest=verify(root)
+    args=p.parse_args(argv);manifest=verify(root)
     print('MU300 desktop package verified; kernel',manifest['kernel'])
     if args.check:return Outcome('checked','Package checksums passed / 安装包校验通过。')
     if args.check_rootfs:
@@ -816,10 +861,23 @@ def main(argv=None):
                           'device_writes':False},ensure_ascii=False,indent=2))
         return Outcome('checked','Read-only device preflight passed / 设备只读预检通过。')
     if not any(getattr(args,n) for n in ('tf','data','part','reinstall_part','resume','update','boot_openwrt')):
-        choices=('tf','data','part','reinstall_part','resume','update','boot_openwrt')
-        print('1 TF card / TF 卡\n2 Userdata image [EXPERIMENTAL] / userdata 镜像【实验性：可能损坏 Android F2FS】\n3 Independent internal partition / 独立内置分区\n4 Reinstall internal system / 重装独立分区\n5 Resume after Android reset / 重置后续装\n6 Update OpenWrt / 更新\n7 Boot OpenWrt once / 临时启动 OpenWrt（启动异常可修复，无需重装）')
-        selected=input('Choose / 选择 [1]: ').strip() or '1'
-        if selected not in tuple(map(str,range(1,8))):raise ValueError('Invalid menu choice')
+        part = ('part', 'Independent internal partition / 独立内置分区')
+        reinstall = ('reinstall_part', 'Clean reinstall / 干净重装并清除原 OpenWrt 数据')
+        resume = ('resume', 'Resume interrupted initial installation / 继续中断的首次安装')
+        boot_once = ('boot_openwrt', 'Boot OpenWrt once / 临时启动 OpenWrt')
+        clean = manifest.get('install_policy') == 'clean-only'
+        actions = [part, reinstall, resume, boot_once] if clean else [
+            ('tf', 'TF card / TF 卡'),
+            ('data', 'Userdata image [EXPERIMENTAL] / userdata 镜像【实验性：可能损坏 Android F2FS】'),
+            part, reinstall, resume, ('update', 'Update OpenWrt / 更新'), boot_once,
+        ]
+        for number, (_, label) in enumerate(actions, 1):
+            print(f'{number} {label}')
+        selected = input('Choose / 选择: ' if clean else 'Choose / 选择 [1]: ').strip()
+        if not selected and not clean:
+            selected = '1'
+        if selected not in tuple(map(str,range(1,len(actions)+1))):raise ValueError('Invalid menu choice')
+        choices = [action for action, _ in actions]
         setattr(args,choices[int(selected)-1],True)
     if args.update:return update(args,root)
     return install(args,root,manifest)

@@ -10,7 +10,6 @@ var words={
  '短按':['Short press','Kısa basma'],'长按':['Long press','Uzun basma'],
  '无动作':['No action','İşlem yok'],'切换上网卡':['Switch data SIM','Veri SIM’ini değiştir'],
  '切换 Wi-Fi 频段':['Switch Wi-Fi band','Wi-Fi bandını değiştir'],
- '切换 NFC 开关':['Toggle NFC','NFC’yi aç/kapat'],
  '快捷键切卡方式':['SIM shortcut mode','SIM kısayol modu'],
  '当前两张卡':['Current SIM pair','Geçerli SIM çifti'],
  '循环全部卡源':['Cycle all SIM sources','Tüm SIM kaynakları arasında geçiş'],
@@ -29,7 +28,7 @@ return baseclass.extend({mount:function(root){
  ['短按','长按'].forEach(function(label,index){
   var row=node('div',null,'mud-device-field'),title=node('label',label),select=node('select');
   select.id='mud-button-'+index;title.htmlFor=select.id;
-  [['none','无动作'],['data-switch','切换上网卡'],['wifi-band','切换 Wi-Fi 频段'],['nfc-toggle','切换 NFC 开关']].forEach(function(item){var option=node('option',item[1]);option.value=item[0];select.append(option);});
+  [['none','无动作'],['data-switch','切换上网卡'],['wifi-band','切换 Wi-Fi 频段']].forEach(function(item){var option=node('option',item[1]);option.value=item[0];select.append(option);});
   row.append(title,select);fields.append(row);selects.push(select);
  });
  var modeRow=node('div',null,'mud-device-field'),modeLabel=node('label','快捷键切卡方式'),cycle=node('select');
@@ -40,7 +39,7 @@ return baseclass.extend({mount:function(root){
  var save=node('button','保存按键设置','mud-btn'),result=node('p',null,'mud-note');save.type='button';result.setAttribute('role','status');card.append(save,result);root.append(card);
  var disposed=false,busy=true,loaded=false,writable=typeof L.hasViewPermission!=='function'||L.hasViewPermission();
  function disable(){save.disabled=busy||!loaded||!writable;selects.concat(cycle).forEach(function(s){s.disabled=busy||!loaded||!writable;});card.setAttribute('aria-busy',String(busy));}
- function paint(r){if(!r||!r.ok)throw Error('invalid reply');card.hidden=!r.supported;if(!r.supported)return;selects.forEach(function(s,i){var value=r[i?'long':'short'];if(!['none','data-switch','wifi-band','nfc-toggle'].includes(value))throw Error('invalid action');s.value=value;});if(!['pair','list'].includes(r.cycle))throw Error('invalid cycle');cycle.value=r.cycle;loaded=true;}
+ function paint(r){if(!r||!r.ok)throw Error('invalid reply');card.hidden=!r.supported;if(!r.supported)return;selects.forEach(function(s,i){var value=r[i?'long':'short'];if(!['none','data-switch','wifi-band'].includes(value))throw Error('invalid action');s.value=value;});if(!['pair','list'].includes(r.cycle))throw Error('invalid cycle');cycle.value=r.cycle;loaded=true;}
  disable();get().then(function(r){if(!disposed)paint(r);}).catch(function(){if(!disposed){card.hidden=false;result.textContent=t('按键设置读取失败');}}).finally(function(){busy=false;if(!disposed)disable();});
  save.onclick=function(){
   if(disposed||busy||!loaded||!writable)return;busy=true;disable();result.textContent=t('正在保存…');

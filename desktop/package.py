@@ -20,7 +20,7 @@ def sha(path):
 def original_files(stage):
     return {p.relative_to(stage).as_posix(): sha(p) for p in stage.rglob('*') if p.is_file()}
 
-def assemble(stage, repair, kernel, exe=None):
+def assemble(stage, repair, kernel, exe=None, *, clean=False):
     stage = Path(stage)
     if (stage/'desktop').exists(): raise ValueError('desktop already exists; use a clean Magisk staging tree')
     before = original_files(stage)
@@ -45,7 +45,10 @@ MODPATH=$MU300_DEPLOY_ROOT
 unset MU300_DEPLOY_ROOT
 ''',newline='\n')
     dest = stage/'desktop'; assets = dest/'files/boot'; assets.mkdir(parents=True)
-    for n in ('installer.py', 'binary_io.py', 'boot_control.py', 'boot_image.py', 'android-image.sh', 'android-write-part.sh', 'android-write-free.sh', 'android-loop.sh', 'local-update.sh', 'configure.sh', 'PORT-SOURCES.json'):
+    support = ('installer.py', 'binary_io.py', 'boot_control.py', 'boot_image.py',
+               'android-image.sh', 'android-write-part.sh', 'android-write-free.sh',
+               'android-loop.sh', 'configure.sh', 'PORT-SOURCES.json')
+    for n in support + (('f50pro-seed.sh',) if clean else ('local-update.sh',)):
         shared={'binary_io.py':'binary_io.py','boot_control.py':'boot_image.py'}
         shutil.copyfile(TOP/'installer/backend'/shared[n] if n in shared else TOP/'desktop'/n, dest/n)
     if (TOP/'platforms/ums9632/profile.json').is_file():
@@ -67,12 +70,14 @@ unset MU300_DEPLOY_ROOT
         (assets/'native-u30pro').write_text('1\n')
     shutil.copyfile(TOP/'boot/internal-ext4.sh', assets/'internal-ext4.sh')
     shutil.copyfile(TOP/'boot/build-boot-image.py', assets/'build-boot-image.py')
-    shutil.copyfile(TOP/'rootfs/overlay/opt/mu300/bin/mu300-update', dest/'mu300-update-library.sh')
+    if not clean:
+        shutil.copyfile(TOP/'rootfs/overlay/opt/mu300/bin/mu300-update', dest/'mu300-update-library.sh')
     spec=importlib.util.spec_from_file_location('repair_prepare',TOP/'desktop/prepare-tools.py')
     mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
     (assets/'repair').mkdir(); mod.prepare(Path(repair),assets/'repair')
     (stage/'docs').mkdir()
-    shutil.copyfile(TOP/'desktop/README.md',stage/'docs/DESKTOP-INSTALL.md')
+    if not clean:
+        shutil.copyfile(TOP/'desktop/README.md',stage/'docs/DESKTOP-INSTALL.md')
     shutil.copyfile(TOP/'desktop/START-HERE.md',stage/'START-HERE.md')
     shutil.copyfile(TOP/'desktop/installer.py',stage/'OpenWrt-Installer.py')
     extras=stage/'extras/android';extras.mkdir(parents=True,exist_ok=True)
@@ -87,14 +92,22 @@ unset MU300_DEPLOY_ROOT
     actions={'start-installer':'','install-to-tf-card':'--tf','install-to-internal-storage':'--part',
              'install-to-userdata-image':'--data','reinstall-internal-system':'--reinstall-part',
              'resume-internal-install':'--resume','switch-to-openwrt':'--boot-openwrt','update-openwrt':'--update'}
+    if clean:
+        for name in ('install-to-tf-card','install-to-userdata-image','update-openwrt'):
+            del actions[name]
     launchers=stage/'launchers';launchers.mkdir()
     for name,flags in actions.items():
-        cmd='@echo off\r\ncd /d "%~dp0.."\r\nif exist "tools\\backend\\openwrt-backend.exe" (\r\n  "tools\\backend\\openwrt-backend.exe" --cli --package-root "%cd%" '+flags+' --no-pause %*\r\n) else (\r\n  py -3 "OpenWrt-Installer.py" '+flags+' --no-pause %*\r\n)\r\npause\r\n'
+        if clean:
+            cmd='@echo off\r\ncd /d "%~dp0.."\r\npy -3 "OpenWrt-Installer.py" '+flags+' --no-pause %*\r\npause\r\n'
+            shell='#!/bin/sh\ncd "$(dirname "$0")/.." || exit 1\nexec python3 OpenWrt-Installer.py '+flags+' "$@"\n'
+        else:
+            cmd='@echo off\r\ncd /d "%~dp0.."\r\nif exist "tools\\backend\\openwrt-backend.exe" (\r\n  "tools\\backend\\openwrt-backend.exe" --cli --package-root "%cd%" '+flags+' --no-pause %*\r\n) else (\r\n  py -3 "OpenWrt-Installer.py" '+flags+' --no-pause %*\r\n)\r\npause\r\n'
+            shell=('#!/bin/sh\ncd "$(dirname "$0")/.." || exit 1\n'
+                   'if [ "$(uname -s)" = Darwin ] && [ -x ./tools/macos/backend/openwrt-backend ]; then\n'
+                   '  exec ./tools/macos/backend/openwrt-backend --cli --package-root "$PWD" '+flags+' "$@"\n'
+                   'fi\nexec python3 OpenWrt-Installer.py '+flags+' "$@"\n')
         (launchers/(name+'.cmd')).write_bytes(cmd.encode())
-        (launchers/(name+'.sh')).write_text('#!/bin/sh\ncd "$(dirname "$0")/.." || exit 1\n'
-            'if [ "$(uname -s)" = Darwin ] && [ -x ./tools/macos/backend/openwrt-backend ]; then\n'
-            '  exec ./tools/macos/backend/openwrt-backend --cli --package-root "$PWD" '+flags+' "$@"\n'
-            'fi\nexec python3 OpenWrt-Installer.py '+flags+' "$@"\n',newline='\n')
+        (launchers/(name+'.sh')).write_text(shell,newline='\n')
         (launchers/(name+'.sh')).chmod(0o755)
     adb_dir=os.environ.get('MU300_DESKTOP_ADB_DIR')
     if adb_dir:
@@ -102,8 +115,27 @@ unset MU300_DEPLOY_ROOT
         for n in ('adb.exe','AdbWinApi.dll','AdbWinUsbApi.dll'):
             shutil.copyfile(Path(adb_dir)/n,stage/'tools'/n)
     if os.environ.get('OPENWRT_GUI_OPTIONAL') != '1':
-        runpy.run_path(str(TOP/'installer/package_gui.py'))['attach'](stage,exe if exe and Path(exe).is_dir() else None)
-        runpy.run_path(str(TOP/'tools/package-diff-studio.py'))['attach'](stage)
+        gui = runpy.run_path(str(TOP/'installer/package_gui.py'))
+        if clean:
+            # The shared backend embeds an independent OTA tool. Reuse only
+            # the checked ADB binaries and their platform support files.
+            for key, platform, files in (
+                ('OPENWRT_GUI_ARTIFACT', 'windows-x64',
+                 ('tools/adb.exe', 'tools/AdbWinApi.dll', 'tools/AdbWinUsbApi.dll', 'tools/ADB-NOTICE.txt')),
+                ('OPENWRT_GUI_MACOS_ARTIFACT', 'macos-arm64',
+                 ('tools/macos/adb', 'tools/macos/ADB-NOTICE.txt')),
+            ):
+                artifact = Path(os.environ[key])
+                metadata = gui['validate_artifact'](artifact, platform, gui['sources']())
+                if not set(files).issubset(json.loads(metadata.read_text())['files']):
+                    raise ValueError('Missing checked ADB files: '+platform)
+                for name in files:
+                    target = stage/name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(artifact/name, target)
+        else:
+            gui['attach'](stage,exe if exe and Path(exe).is_dir() else None)
+            runpy.run_path(str(TOP/'tools/package-diff-studio.py'))['attach'](stage)
     # This guide is packaged per firmware; keep the shared GUI sources unchanged.
     guide = stage/'START-HERE.md'
     login = ('**MU300 / F50 / V50 / U30Air initial login:** username `root`, password `root`. '
@@ -119,6 +151,8 @@ unset MU300_DEPLOY_ROOT
               'source':{n:sha(TOP/'desktop'/n) for n in ('installer.py','boot_image.py')}}
     if (TOP/'platforms/ums9632/profile.json').is_file():
         manifest['platform']='u30pro'
+    if clean:
+        manifest['install_policy']='clean-only'
     (dest/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     return manifest
 

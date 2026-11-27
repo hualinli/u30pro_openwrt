@@ -86,7 +86,7 @@ class MountedRoot(unittest.TestCase):
                      'etc/config/test':'factory\n','etc/uci-defaults/90-mu300':'#!/bin/sh\nprintf overwritten > "$F50_TEST_ROOT/etc/config/test"\n','sbin/init':'#!/bin/sh\n',
                      'sbin/sysupgrade':'#!/bin/sh\nexit 0\n','bin/busybox':'fixture','usr/sbin/u30-modemd':'fixture','lib/modules/test/modem.ko':'fixture'}.items():
                     dest=source/path;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(data);dest.chmod(0o755)
-                policies = ('96-mu300-wifi-ciphers', '97-unisoc-upgrade-policy',
+                policies = ('96-mu300-wifi-ciphers',
                             '99-disable-channel-analysis', '99-unisoc-wifi-widths')
                 (source/'www').mkdir()
                 for name in policies:
