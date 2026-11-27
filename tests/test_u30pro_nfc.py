@@ -177,7 +177,14 @@ PY''')
         self.stub('hotspot', 'cat "$STUBLOG/fields"; exit "${HOTSPOT_FAIL:-0}"')
         # stdin belongs to the Wi-Fi key, so use a script file (not a heredoc).
         helper = self.stubs/'nfc-helper.py'
-        helper.write_text('import json,os,sys\nfrom pathlib import Path\np=Path(os.environ["STUBLOG"])/"calls"\nwith p.open("a") as f: f.write(json.dumps({"args":sys.argv[1:],"stdin":sys.stdin.read()})+"\\n")\nsys.exit(int(os.environ.get("NFC_FAIL","0")))\n')
+        helper.write_text('''import json, os, sys
+from pathlib import Path
+p = Path(os.environ["STUBLOG"]) / "calls"
+with p.open("a") as stream:
+    stream.write(json.dumps({"args": sys.argv[1:], "stdin": sys.stdin.read()}) + "\\n")
+sys.stderr.write(os.environ.get("NFC_DIAGNOSTIC", ""))
+sys.exit(int(os.environ.get("NFC_FAIL", "0")))
+''')
         self.stub('nfc', 'exec python3 "$STUBLOG/stubs/nfc-helper.py" "$@"')
         (self.tmp/'messages').touch()
         for cmd in ('logger', 'ubus'):
@@ -226,6 +233,26 @@ PY''')
         self.assertIn('NFC synchronization failed', r.stderr)
         self.assertNotIn('u30pro.panel', (self.tmp/'messages').read_text())
         self.assertFalse(list((self.tmp/'run').glob('error.*')))
+
+    def test_native_diagnostic_is_kept_without_logging_unrelated_output(self):
+        detail = 'no tag on /dev/i2c-4 at 0x57'
+        password = 'private dummy password'
+        result = self.call('sync', NFC_FAIL='1',
+                           NFC_DIAGNOSTIC=f'{password}\nu30pro-nfc: {detail}: {password}\n'
+                                          f'u30pro-nfc: unexpected output {password}\n')
+        log = (self.tmp/'messages').read_text()
+        self.assertEqual(result.returncode, 1)
+        for output in (result.stderr, log):
+            self.assertIn(f'NFC synchronization failed: {detail}', output)
+            self.assertNotIn('unexpected output', output)
+            self.assertNotIn(password, output)
+
+    def test_successful_sak_update_is_not_a_failure_diagnostic(self):
+        result = self.call('sync', NFC_FAIL='1',
+                           NFC_DIAGNOSTIC='u30pro-nfc: SAK set to 0x00 (Type 2 tag)\n')
+        for output in (result.stderr, (self.tmp/'messages').read_text()):
+            self.assertIn('tag operation exited with status 1', output)
+            self.assertNotIn('SAK set', output)
 
     def test_disabled_ap_and_other_platform(self):
         self.fields.write_text('available\n1\nsection\nselected\nenabled\n0\n')

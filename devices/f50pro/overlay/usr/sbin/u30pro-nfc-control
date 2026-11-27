@@ -28,9 +28,10 @@ if [ "${1:-}" != --locked ]; then
     exec flock -x "$RUN/lock" "$SELF" --locked "$action"
 fi
 fail() {
+    local detail=$1
     printf '%s\n' error > "$RUN/result"
-    logger -t u30pro-nfc 'NFC synchronization failed; Wi-Fi settings were not changed'
-    echo 'NFC synchronization failed' >&2
+    logger -t u30pro-nfc "NFC synchronization failed: $detail"
+    printf 'NFC synchronization failed: %s\n' "$detail" >&2
     exit 1
 }
 case $action in
@@ -38,9 +39,9 @@ case $action in
     toggle|on|off)
         enabled=1
         case $action in off) enabled=0;; toggle) [ "$(desired)" = 0 ] || enabled=0;; esac
-        uci -q set u30pro_native_control.nfc=nfc || fail
-        uci -q set "u30pro_native_control.nfc.enabled=$enabled" || fail
-        uci -q commit u30pro_native_control || fail
+        uci -q set u30pro_native_control.nfc=nfc || fail 'could not set NFC configuration'
+        uci -q set "u30pro_native_control.nfc.enabled=$enabled" || fail 'could not set NFC state'
+        uci -q commit u30pro_native_control || fail 'could not save NFC state'
         ;;
     *) exit 2;;
 esac
@@ -50,11 +51,11 @@ field() { printf '%s\n' "$fields" | awk -v key="$1" 'NR % 2 == 1 && $0 == key { 
 if [ "$enabled" = 1 ]; then
     # An unavailable RPC is not evidence that the AP was disabled. Retain the
     # last valid token; a later real configuration/net event will retry.
-    fields=$("$HOTSPOT" fields) || fail
+    fields=$("$HOTSPOT" fields) || fail 'could not read hotspot state'
     if [ "$(field available)" = 1 ]; then
         section=$(field section)
-        case $section in ''|*[!a-zA-Z0-9_]*) fail;; esac
-        ssid=$(uci -q get "wireless.$section.ssid") || fail
+        case $section in ''|*[!a-zA-Z0-9_]*) fail 'invalid hotspot section';; esac
+        ssid=$(uci -q get "wireless.$section.ssid") || fail 'could not read hotspot name'
         reason=hotspot_disabled
         if [ "$(field enabled)" = 1 ]; then
             enc=$(field enc); reason=unsupported_encryption
@@ -69,16 +70,29 @@ err=$RUN/error.$$
 trap 'rm -f "$err"' EXIT
 rc=0
 if [ -z "$auth" ]; then
-    "$NFC" clear >"$err" 2>&1 || rc=$?
+    "$NFC" clear >/dev/null 2>"$err" || rc=$?
 elif [ "$auth" = open ]; then
-    "$NFC" wifi "$ssid" open >"$err" 2>&1 || rc=$?
+    "$NFC" wifi "$ssid" open >/dev/null 2>"$err" || rc=$?
 else
     # Only the selected AP's saved key, passed over stdin, never argv/logs.
-    key=$(uci -q get "wireless.$section.key") || fail
-    printf '%s' "$key" | "$NFC" wifi "$ssid" wpa2 >"$err" 2>&1 || rc=$?
+    key=$(uci -q get "wireless.$section.key") || fail 'could not read hotspot credentials'
+    printf '%s' "$key" | "$NFC" wifi "$ssid" wpa2 >/dev/null 2>"$err" || rc=$?
     unset key
 fi
 if [ "$rc" != 0 ]; then
-    fail
+    # Map known failure messages to fixed text. Never relay helper output,
+    # including successful SAK updates or any credentials it might print.
+    detail=$(awk '
+        /^u30pro-nfc: no tag on \/dev\/i2c-4 at 0x57:/ { reason="no tag on /dev/i2c-4 at 0x57" }
+        /^u30pro-nfc: F50 Pro reset owner unavailable:/ { reason="NFC reset interface unavailable" }
+        /^u30pro-nfc: capability container .*: not a writable NDEF tag$/ { reason="invalid or read-only NFC capability container" }
+        /^u30pro-nfc: could not set the SAK at / { reason="could not set the NFC tag type" }
+        /^u30pro-nfc: write at / { reason="NFC tag write failed" }
+        /^u30pro-nfc: the tag does not read back what was written$/ { reason="NFC tag readback mismatch" }
+        /^u30pro-nfc: the key must have / { reason="invalid hotspot key format" }
+        /^u30pro-nfc: the SSID must have / { reason="invalid hotspot name length" }
+        END { if (reason != "") print reason }
+    ' "$err")
+    fail "${detail:-tag operation exited with status $rc}"
 fi
 printf '%s\n' "${auth:-$reason}" > "$RUN/result"
