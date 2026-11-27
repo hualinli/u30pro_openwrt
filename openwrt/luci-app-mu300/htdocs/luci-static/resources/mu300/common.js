@@ -35,12 +35,13 @@ function selectViewedSlot(slot, followData) {
         return true;
     } catch(e) { return false; }
 }
-function scopedRpc(options) {
+function scopedRpc(options, bindView) {
     var count = (options.params || []).length;
     options.params = (options.params || []).concat(['slot']);
     var call = rpc.declare(options);
     return function() {
         var args = Array.prototype.slice.call(arguments, 0, count);
+        var viewed = bindView && dataSlot != null ? selectedSlot() : null;
         while (args.length < count) args.push('');
         function invoke() {args.push(selectedSlot());return call.apply(null,args);}
         if(viewChoice()!=='auto')return invoke();
@@ -48,6 +49,8 @@ function scopedRpc(options) {
         // Concurrent page requests share this read-only, AT-free query.
         return callSimGet().then(function(){
             if(dataSlot==null)throw new Error(translate('当前上网卡状态暂不可用'));
+            if (viewed != null && selectedSlot() !== viewed)
+                throw new Error(translate('查看卡槽已改变，请重新确认操作'));
             return invoke();
         });
     };
@@ -142,13 +145,17 @@ var callCells = scopedRpc({ object: 'mu300status', method: 'cells', nobatch: tru
 var callStatus = scopedRpc({ object: 'mu300status', method: 'status', nobatch: true, expect: { '': {} } });
 var callSignal = scopedRpc({ object: 'mu300.modem', method: 'signal', nobatch: true, expect: { '': {} } });
 var callSysinfo = rpc.declare({ object: 'mu300status', method: 'sysinfo', nobatch: true, expect: { '': {} } });
-var callAct    = scopedRpc({ object: 'mu300dash', method: 'act', params: [ 'op', 'arg' ], expect: { '': {} } });
-var callAt     = scopedRpc({ object: 'mu300dash', method: 'at', nobatch: true, params: [ 'cmd' ], expect: { '': {} } });
+var callSimAct = scopedRpc({ object: 'mu300dash', method: 'act', params: [ 'op', 'arg' ], expect: { '': {} } }, true);
+var callBootAct = rpc.declare({ object: 'mu300dash', method: 'act', params: [ 'op', 'arg' ], expect: { '': {} } });
+function callAct(op, arg) {
+    return (op === 'os' || op === 'reboot' || op === 'poweroff') ? callBootAct(op, arg) : callSimAct(op, arg);
+}
+var callAt     = scopedRpc({ object: 'mu300dash', method: 'at', nobatch: true, params: [ 'cmd' ], expect: { '': {} } }, true);
 var callAtHist = scopedRpc({ object: 'mu300dash', method: 'at_history', expect: { '': {} } });
 var callLockGet = scopedRpc({ object: 'mu300dash', method: 'lock_get', nobatch: true, expect: { '': {} } });
 var callLockFresh = scopedRpc({ object: 'mu300dash', method: 'lock_get', nobatch: true, params: [ 'fresh' ], expect: { '': {} } });
-var callLockSet = scopedRpc({ object: 'mu300dash', method: 'lock_set', nobatch: true, params: [ 'kind', 'val' ], expect: { '': {} } });
-var callLockStatus = scopedRpc({ object: 'mu300dash', method: 'lock_status', nobatch: true, params: [ 'id' ], expect: { '': {} } });
+var callLockSet = scopedRpc({ object: 'mu300dash', method: 'lock_set', nobatch: true, params: [ 'kind', 'val' ], expect: { '': {} } }, true);
+var callLockStatus = scopedRpc({ object: 'mu300dash', method: 'lock_status', nobatch: true, params: [ 'id' ], expect: { '': {} } }, true);
 function waitLockJob(started, active) {
 	return new Promise(function(resolve, reject) {
 		if (!started || !started.ok || !started.id) { reject(new Error(started && started.error || '网络设置提交失败')); return; }
@@ -176,11 +183,11 @@ function waitLockJob(started, active) {
 var callSmsHead = scopedRpc({ object: 'mu300status', method: 'sms_head', nobatch: true, expect: { '': {} } });
 var callSmsList = scopedRpc({ object: 'mu300dash', method: 'sms_list', params: [ 'page' ], expect: { '': {} } });
 var callSmsShow = scopedRpc({ object: 'mu300dash', method: 'sms_show', params: [ 'id' ], expect: { '': {} } });
-var callSmsSend = scopedRpc({ object: 'mu300dash', method: 'sms_send', params: [ 'num', 'text' ], expect: { '': {} } });
+var callSmsSend = scopedRpc({ object: 'mu300dash', method: 'sms_send', params: [ 'num', 'text' ], expect: { '': {} } }, true);
 var smsJobRpc = rpc.declare({ object: 'mu300dash', method: 'sms_job', params: [ 'slot' ], nobatch: true, expect: { '': {} } });
 function callSmsJob(slot) { return smsJobRpc(slot == null ? selectedSlot() : String(slot)); }
-var callSmsDel  = scopedRpc({ object: 'mu300dash', method: 'sms_delete', params: [ 'id', 'sim' ], expect: { '': {} } });
-var callSmsSync = scopedRpc({ object: 'mu300dash', method: 'sms_sync', expect: { '': {} } });
+var callSmsDel  = scopedRpc({ object: 'mu300dash', method: 'sms_delete', params: [ 'id', 'sim' ], expect: { '': {} } }, true);
+var callSmsSync = scopedRpc({ object: 'mu300dash', method: 'sms_sync', expect: { '': {} } }, true);
 var callForwardGet = rpc.declare({ object: 'mu300dash', method: 'forward_get', params: [ 'profile' ], expect: { '': {} } });
 var callForwardStatus = rpc.declare({ object: 'mu300dash', method: 'forward_status', params: [ 'profile' ], expect: { '': {} } });
 var callForwardSet = rpc.declare({ object: 'mu300dash', method: 'forward_set', params: [ 'payload' ], expect: { '': {} } });

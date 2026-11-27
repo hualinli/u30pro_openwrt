@@ -36,6 +36,13 @@ function fixture() {
  f.failure(true);f.calls.length=0;
  await assert.rejects(M.callAt('AT+CFUN?'),/unavailable/);
  assert.deepEqual(f.calls.map(x=>x[0]),['sim_get'],'failed discovery must not send an AT to an implicit SIM1');
+ const switched=fixture();await switched.M.callStatus();switched.calls.length=0;
+ const changed=switched.defer(),write=switched.M.callSmsSend('10010','test');
+ changed({slots:2,saved_sim:0,actual_sim:0});
+ await assert.rejects(write,/viewed SIM slot changed/);
+ assert.deepEqual(switched.calls.map(x=>x[0]),['sim_get']);
+ switched.failure(true);switched.calls.length=0;await switched.M.callAct('os','android');
+ assert.deepEqual(switched.calls,[['act',['os','android']]]);
  const single=fixture();single.set({slots:1,saved_sim:0,actual_sim:0});await single.M.callStatus();assert.equal(single.M.selectedSlot(),'0');
  const noSlot=fixture();noSlot.set({slots:2});await assert.rejects(noSlot.M.callAt('AT'),/temporarily unavailable/);
  assert(!noSlot.calls.some(x=>x[0]==='at'));
