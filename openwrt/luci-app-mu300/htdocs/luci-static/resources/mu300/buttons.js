@@ -3,7 +3,7 @@
 'require rpc';
 'require mu300.common as M';
 var get=rpc.declare({object:'mu300dash',method:'button_get',nobatch:true,expect:{'':{}}});
-var set=rpc.declare({object:'mu300dash',method:'button_set',params:['short','long'],nobatch:true,expect:{'':{}}});
+var set=rpc.declare({object:'mu300dash',method:'button_set',params:['short','long','cycle'],nobatch:true,expect:{'':{}}});
 var words={
  '实体按键':['Physical button','Fiziksel tuş'],
  '切卡键默认不执行任何动作。可分别设置短按和长按（3 秒），重启后保留。':['The SIM key has no action by default. Set short and long press (3 seconds) separately; settings survive reboot.','SIM tuşu varsayılan olarak işlem yapmaz. Kısa ve uzun basmayı (3 saniye) ayrı ayarlayın; yeniden başlatmada korunur.'],
@@ -11,6 +11,10 @@ var words={
  '无动作':['No action','İşlem yok'],'切换上网卡':['Switch data SIM','Veri SIM’ini değiştir'],
  '切换 Wi-Fi 频段':['Switch Wi-Fi band','Wi-Fi bandını değiştir'],
  '切换 NFC 开关':['Toggle NFC','NFC’yi aç/kapat'],
+ '快捷键切卡方式':['SIM shortcut mode','SIM kısayol modu'],
+ '当前两张卡':['Current SIM pair','Geçerli SIM çifti'],
+ '循环全部卡源':['Cycle all SIM sources','Tüm SIM kaynakları arasında geçiş'],
+ '切卡按列表序号闪灯，内置绿、外置白、失败红。':['The signal lamp flashes the list position: green for built-in SIM, white for removable SIM, red on failure.','Sinyal ışığı liste sırasına göre yanıp söner: dahili SIM yeşil, çıkarılabilir SIM beyaz, hata kırmızı.'],
  '保存按键设置':['Save button settings','Tuş ayarlarını kaydet'],
  '正在保存…':['Saving…','Kaydediliyor…'],'已保存':['Saved','Kaydedildi'],
  '按键设置读取失败':['Unable to read button settings','Tuş ayarları okunamadı'],
@@ -28,14 +32,19 @@ return baseclass.extend({mount:function(root){
   [['none','无动作'],['data-switch','切换上网卡'],['wifi-band','切换 Wi-Fi 频段'],['nfc-toggle','切换 NFC 开关']].forEach(function(item){var option=node('option',item[1]);option.value=item[0];select.append(option);});
   row.append(title,select);fields.append(row);selects.push(select);
  });
+ var modeRow=node('div',null,'mud-device-field'),modeLabel=node('label','快捷键切卡方式'),cycle=node('select');
+ cycle.id='mud-button-cycle';modeLabel.htmlFor=cycle.id;
+ [['pair','当前两张卡'],['list','循环全部卡源']].forEach(function(item){var option=node('option',item[1]);option.value=item[0];cycle.append(option);});
+ modeRow.append(modeLabel,cycle);fields.append(modeRow);
+ card.append(node('p','切卡按列表序号闪灯，内置绿、外置白、失败红。','mud-note'));
  var save=node('button','保存按键设置','mud-btn'),result=node('p',null,'mud-note');save.type='button';result.setAttribute('role','status');card.append(save,result);root.append(card);
  var disposed=false,busy=true,loaded=false,writable=typeof L.hasViewPermission!=='function'||L.hasViewPermission();
- function disable(){save.disabled=busy||!loaded||!writable;selects.forEach(function(s){s.disabled=busy||!loaded||!writable;});card.setAttribute('aria-busy',String(busy));}
- function paint(r){if(!r||!r.ok)throw Error('invalid reply');card.hidden=!r.supported;if(!r.supported)return;selects.forEach(function(s,i){var value=r[i?'long':'short'];if(!['none','data-switch','wifi-band','nfc-toggle'].includes(value))throw Error('invalid action');s.value=value;});loaded=true;}
+ function disable(){save.disabled=busy||!loaded||!writable;selects.concat(cycle).forEach(function(s){s.disabled=busy||!loaded||!writable;});card.setAttribute('aria-busy',String(busy));}
+ function paint(r){if(!r||!r.ok)throw Error('invalid reply');card.hidden=!r.supported;if(!r.supported)return;selects.forEach(function(s,i){var value=r[i?'long':'short'];if(!['none','data-switch','wifi-band','nfc-toggle'].includes(value))throw Error('invalid action');s.value=value;});if(!['pair','list'].includes(r.cycle))throw Error('invalid cycle');cycle.value=r.cycle;loaded=true;}
  disable();get().then(function(r){if(!disposed)paint(r);}).catch(function(){if(!disposed){card.hidden=false;result.textContent=t('按键设置读取失败');}}).finally(function(){busy=false;if(!disposed)disable();});
  save.onclick=function(){
   if(disposed||busy||!loaded||!writable)return;busy=true;disable();result.textContent=t('正在保存…');
-  return set(selects[0].value,selects[1].value).then(function(r){if(disposed)return;paint(r);result.textContent=t('已保存');}).catch(function(){if(!disposed)result.textContent=t('按键设置保存失败');}).finally(function(){busy=false;if(!disposed)disable();});
+  return set(selects[0].value,selects[1].value,cycle.value).then(function(r){if(disposed)return;paint(r);result.textContent=t('已保存');}).catch(function(){if(!disposed)result.textContent=t('按键设置保存失败');}).finally(function(){busy=false;if(!disposed)disable();});
  };
  return {dispose:function(){disposed=true;}};
 }});

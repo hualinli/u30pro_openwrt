@@ -548,7 +548,7 @@ echo 'PASS config backup/stdin restore, disk-flash rejection and legacy reset re
                     '-p','test_u30pro_nfc.py'],check=True)
     # Execute the real target ucode/UCI module with an isolated configuration
     # and mocked ubus, never attach a physical wireless interface.
-    for source in ('u30pro_wifi_native.uc','u30pro_channels.uc','u30pro_carrier.uc','roaming.uc','signal_queue.uc','f50pro_led.uc'):
+    for source in ('u30pro_wifi_native.uc','u30pro_channels.uc','u30pro_carrier.uc','roaming.uc','signal_queue.uc','f50pro_led.uc','f50pro_feedback.uc'):
         testfile=ROOT/'tmp'/source
         try:
             content=(TOP/'tests'/source).read_bytes()
@@ -567,6 +567,7 @@ echo 'PASS config backup/stdin restore, disk-flash rejection and legacy reset re
         daemon=(TOP/'devices/f50pro/overlay/usr/sbin/f50pro-leds').read_text()
         daemon='\n'.join(line for line in daemon.splitlines() if not line.startswith(('#!','import ')))
         lifecycle.write_text("import { colours,output,boot_colours } from 'mu300.f50pro-led';\n"+
+                             "import { feedback } from 'mu300.f50pro-feedback';\n"+
                              (TOP/'tests/f50pro_led_lifecycle.uc').read_text()+'\n'+daemon+'\n')
         for case in ('boot','ready','disabled','race','wireless'):
             print(run('chroot /target /usr/bin/ucode /tmp/f50pro-led-lifecycle.uc '+case),end='')

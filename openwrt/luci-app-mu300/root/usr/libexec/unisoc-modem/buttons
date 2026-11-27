@@ -5,6 +5,7 @@ if [ "$(cat "${MU300_SYSROOT:-}/etc/mu300/model" 2>/dev/null)" != f50pro ]; then
     printf '{"ok":1,"supported":false}\n'; exit 0
 fi
 valid() { case $1 in none|data-switch|wifi-band|nfc-toggle) return 0;; *) return 1;; esac; }
+valid_cycle() { case $1 in pair|list) return 0;; *) return 1;; esac; }
 error() { printf '{"ok":0,"error":"%s"}\n' "$1"; exit 0; }
 case ${1:-get} in
     get) ;;
@@ -13,11 +14,18 @@ case ${1:-get} in
         short=$(printf '%s' "$input" | jsonfilter -e '@.short')
         long=$(printf '%s' "$input" | jsonfilter -e '@.long')
         valid "$short" && valid "$long" || error invalid_button_action
+        type=$(printf '%s' "$input" | jsonfilter -t '@.cycle' || true)
+        cycle=$(printf '%s' "$input" | jsonfilter -e '@.cycle' || true)
+        if [ -n "$type" ]; then
+            [ "$type" = string ] && valid_cycle "$cycle" || error invalid_button_cycle
+        fi
         uci -q set "unisoc_modem.main.f50pro_button_short=$short" &&
         uci -q set "unisoc_modem.main.f50pro_button_long=$long" &&
+        { [ -z "$cycle" ] || uci -q set "unisoc_modem.main.f50pro_button_cycle=$cycle"; } &&
         uci -q commit unisoc_modem || {
             uci -q revert unisoc_modem.main.f50pro_button_short || true
             uci -q revert unisoc_modem.main.f50pro_button_long || true
+            [ -z "$cycle" ] || uci -q revert unisoc_modem.main.f50pro_button_cycle || true
             error storage_failed
         }
         ;;
@@ -27,4 +35,7 @@ short=$(uci -q get unisoc_modem.main.f50pro_button_short 2>/dev/null || true)
 long=$(uci -q get unisoc_modem.main.f50pro_button_long 2>/dev/null || true)
 short=${short:-none};long=${long:-none}
 valid "$short" && valid "$long" || error invalid_button_action
-printf '{"ok":1,"supported":true,"short":"%s","long":"%s"}\n' "$short" "$long"
+cycle=$(uci -q get unisoc_modem.main.f50pro_button_cycle 2>/dev/null || true)
+cycle=${cycle:-pair}
+valid_cycle "$cycle" || error invalid_button_cycle
+printf '{"ok":1,"supported":true,"short":"%s","long":"%s","cycle":"%s"}\n' "$short" "$long" "$cycle"
