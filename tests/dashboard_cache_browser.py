@@ -10,15 +10,19 @@ ap.add_argument('--common',type=Path,default=TOP/'openwrt/luci-app-mu300/htdocs/
 args=ap.parse_args();SOURCE=args.source
 
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(executable_path='C:/Program Files/Google/Chrome/Application/chrome.exe')
+    chrome=Path('C:/Program Files/Google/Chrome/Application/chrome.exe')
+    browser=pw.chromium.launch(**({'executable_path':str(chrome)} if chrome.exists() else {}))
     page=browser.new_page(viewport={'width':390,'height':844})
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.route('http://sim-cache.test/**', lambda route: route.fulfill(content_type='text/html', body='<main></main>'))
     page.goto('http://sim-cache.test/')
-    page.evaluate('''([source,sharedSource])=>{
+    page.evaluate('''async ([source,sharedSource])=>{
         window.neighborPaints=0;
+        let state={slots:2,saved_sim:0,actual_sim:0};
         const shared=new Function('rpc','baseclass','L',sharedSource)(
-            {declare:()=>()=>Promise.resolve({})},{extend:o=>o},{env:{lang:'zh'}});
+            {declare:({method})=>()=>Promise.resolve(method==='sim_get'?state:{})},{extend:o=>o},{env:{lang:'zh'}});
+        window.setDsds=enabled=>{state={...state,dsds_enabled:enabled};return shared.callSimGet();};
+        shared.injectCss();
         const M={...shared,
             v:id=>document.getElementById('mud-'+id),
             set:(id,text)=>{M.v(id).textContent=text ?? '--';},
@@ -31,6 +35,9 @@ with sync_playwright() as pw:
         };
         window.app=new Function('view','uci','M','SimRadio',source)({extend:o=>o},{},M,{});
         const root=document.querySelector('main');root.innerHTML=app.html();app._root=root;
+        app.refreshLock=()=>{};
+        M.simSelector(root,'hero');
+        await shared.callSimGet();
         app.identShown=true;
         window.show=st=>app.update({info:{modem:{alive:1,atd:1}},...st});
         window.text=id=>M.v(id).textContent;
@@ -39,7 +46,7 @@ with sync_playwright() as pw:
             return value;
         };
     }''',[SOURCE.read_text(encoding='utf-8'),args.common.read_text(encoding='utf-8')])
-    result=page.evaluate('''()=>{
+    result=page.evaluate('''async ()=>{
         const check=(ok,message)=>{if(!ok)throw Error(message);};
         const slow=freeze({ts:100,error:'AT backend did not answer'});
         const signal=freeze({ts:101,card:0,cfun:1,reg:{stat:1,act:7},reg5g:null,
@@ -52,6 +59,28 @@ with sync_playwright() as pw:
         check(text('rsrp').includes('-88.0'),'signal must repaint immediately');
         check(text('reg')==='已注册','registration must recover');
         check(!app.lastCell.error && slow.error,'must not mutate RPC snapshots');
+        const dual=[{slot:0,registered:true,lte:true,operator:{name:'电信'},sig:{rsrp:-88}},
+                    {slot:1,registered:true,nr:true,operator:{name:'联通'},sig:{rsrp:-101}}];
+        const chooser=document.querySelector('.mud-sim-hero');
+        check(chooser && !chooser.hidden,'single mode keeps the SIM selector');
+        chooser.open=true;
+        await setDsds(true);
+        const dataSignal={...signal,card:1};
+        show({slot:1,info:{modem:{alive:1,data_sim:1}},cell:dataSignal,sim_summaries:dual});
+        const summaries=()=>Array.from(document.querySelectorAll('.mud-sim-summary'));
+        const hero=document.querySelector('.mud-hero');
+        check(hero.classList.contains('is-dual') && getComputedStyle(document.querySelector('#mud-rat')).display==='none','dual mode hides single-card hero');
+        check(chooser.hidden && !chooser.open && getComputedStyle(chooser).display==='none','dual mode hides and closes the SIM selector');
+        check(summaries()[0].textContent.includes('电信') && summaries()[0].textContent.includes('4G') && summaries()[0].textContent.includes('-88.0 dBm'),'primary summary');
+        check(summaries()[1].textContent.includes('联通') && summaries()[1].textContent.includes('5G SA') && summaries()[1].textContent.includes('-101.0 dBm'),'peer summary');
+        check(!summaries()[0].querySelector('small') && summaries()[1].querySelector('small')?.textContent==='上网卡','badge must follow the actual data card');
+        check(app.lastCell.card===1,'dual mode details follow the data card');
+        show({slot:1,cell:dataSignal,sim_summaries:[dual[0],{slot:1,state:'absent'}]});
+        check(summaries()[1].textContent.includes('未插卡') && !summaries()[1].querySelector('.mud-bars'),'absent peer must lose old measurements');
+        await setDsds(false);
+        show({slot:0,cell:slow,sig:signal});
+        check(!hero.classList.contains('is-dual') && !summaries().length && getComputedStyle(document.querySelector('#mud-rat')).display!=='none','single-card hero must return on DSDS disable');
+        check(!chooser.hidden && getComputedStyle(chooser).display!=='none','single mode restores the SIM selector');
         const paints=neighborPaints;
         show({cell:slow,sig:{...signal,ts:102}});
         check(neighborPaints===paints,'fast-only polls must not repaint unchanged slow sections');

@@ -17,7 +17,7 @@ class Snapshot:
         self.responses={};self.stations=[];self.addresses=[]
         for name,source in {
             'loop':"export function process(exe,args,env,cb) {writefile(getenv('DASH_FIXTURE')+'/spawn.json',sprintf('%J',{exe,args,env}));return {pid:999};};",
-            'bus':"let live=0,opened=0,closed=0; export function counts(){return {live,opened,closed};}; export function connect(path,timeout) {live++;opened++;let active=true;return {disconnect:()=>{if(active){live--;closed++;active=false;}},call:(o,m,a)=>{if(!active)die('fixture connection already closed');let p=json(readfile(getenv('DASH_FIXTURE')+'/rpc.json'));writefile(getenv('DASH_FIXTURE')+'/last-call.json',sprintf('%J',{o,m,a,timeout}));if(p['fixture.throw'])die('fixture RPC failure');return p[o+'.'+m] ?? null;}};};",
+            'bus':"let live=0,opened=0,closed=0; export function counts(){return {live,opened,closed};}; export function connect(path,timeout) {live++;opened++;let active=true;return {disconnect:()=>{if(active){live--;closed++;active=false;}},call:(o,m,a)=>{if(!active)die('fixture connection already closed');let p=json(readfile(getenv('DASH_FIXTURE')+'/rpc.json'));writefile(getenv('DASH_FIXTURE')+'/last-call.json',sprintf('%J',{o,m,a,timeout}));if(o=='mu300.modem' && m=='collect')writefile(getenv('DASH_FIXTURE')+'/collect-call.json',sprintf('%J',a));if(p['fixture.throw'])die('fixture RPC failure');return p[o+'.'+m] ?? null;}};};",
             'nl':"export const constants={NL80211_CMD_GET_STATION:19,NLM_F_DUMP:768}; export function request(c,f,a) {return json(readfile(getenv('DASH_FIXTURE')+'/stations.json'));};",
             'rt':"export const constants={RTM_GETADDR:22,NLM_F_DUMP:768,AF_INET:2,AF_INET6:10}; export function request(c,f,a) {return filter(json(readfile(getenv('DASH_FIXTURE')+'/addresses.json')),r=>r.family==a.family);};"
         }.items():
@@ -28,7 +28,7 @@ class Snapshot:
         for name in ['hotspot','apn']:
             source=source.replace("'/usr/libexec/unisoc-modem/"+name+".uc'",json.dumps(str(APP/'usr/libexec/unisoc-modem'/(name+'.uc'))))
         (self.module/'dash.uc').write_text(source)
-        (self.module/'main.uc').write_text("import * as dash from './dash.uc'; let action=ARGV[0]; print(sprintf('%J\\n',dash[action](ARGV[1] ?? null,ARGV[2]=='cells')));\n")
+        (self.module/'main.uc').write_text("import * as dash from './dash.uc'; let action=ARGV[0]; print(sprintf('%J\\n',dash[action](ARGV[1] ?? null,ARGV[2]=='cells',null,null,ARGV[2]=='home')));\n")
         self.write('proc/uptime','123.4 5\n')
         self.write('proc/stat','cpu 10 0 5 85 0 0 0 0\n')
         self.write('proc/cpuinfo','processor : 0\nprocessor : 1\n')
@@ -59,12 +59,12 @@ class Snapshot:
     def write(self, name, text):
         p=self.root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text);return p
 
-    def run(self, action='info', slot=None, cells=False):
+    def run(self, action='info', slot=None, cells=False, home=False):
         cmd=ucode()
         if not cmd:raise unittest.SkipTest('ucode runtime required; covered in disposable ARM64 container')
         for name,value in [('rpc',self.responses),('stations',self.stations),('addresses',self.addresses)]:
             (self.root/(name+'.json')).write_text(json.dumps(value))
         env=dict(os.environ,MU300_DASH_SYSROOT=str(self.root),MU300_DASH_CONFIG=str(self.config),DASH_FIXTURE=str(self.root))
-        p=subprocess.run(cmd+[str(self.module/'main.uc'),action]+([] if slot is None else [slot])+(['cells'] if cells else []),env=env,capture_output=True,text=True,timeout=8)
+        p=subprocess.run(cmd+[str(self.module/'main.uc'),action]+([] if slot is None else [slot])+(['cells'] if cells else ['home'] if home else []),env=env,capture_output=True,text=True,timeout=8)
         if p.returncode:raise AssertionError(p.stderr)
         return json.loads(p.stdout)

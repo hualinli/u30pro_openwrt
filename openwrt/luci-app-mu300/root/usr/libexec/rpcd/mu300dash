@@ -464,6 +464,10 @@ call)
             extra=
             physical=$(/opt/mu300/bin/mu300-physical-sim status) || physical='{}'
             extra=",\"physical\":$physical"
+            if [ "$slots" = 2 ] && [ "$(cat /etc/mu300/model 2>/dev/null)" = f50pro ] &&
+               [ "$(uci -q get unisoc_modem.main.dual_standby)" = 1 ]; then
+                extra="$extra,\"dsds_enabled\":true"
+            fi
             printf '{"ok":1,"slots":%s,"saved_sim":%s,"actual_sim":%s%s}\n' "$slots" "$card" "$actual" "$extra"
             ;;
         ttl_get) "$DASH/ttl" get ;;

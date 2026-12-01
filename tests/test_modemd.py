@@ -701,6 +701,48 @@ class ModemdUbus(Base):
         self.assertTrue(all(n in ('stty_nr6','stty_nr7') and cmd.startswith('AT+SPACTCARD=1;') for n,cmd in self.bridge.tx))
         self.assertFalse((self.tmp/'dash'/'cell.json').exists())
 
+    def test_f50pro_home_collects_both_slots_serially_only_in_dual_standby(self):
+        model=Path('/etc/mu300/model')
+        if not model.exists() or model.read_text().strip()!='f50pro':
+            self.skipTest('F50 Pro target profile required')
+        config=self.tmp/'config'/'unisoc_modem'
+        config.write_text("config main 'main'\n option sim_slots '2'\n option dual_standby '1'\n")
+        self.start(f'name=atd6,dev=/dev/stty_nr6,dir={self.run_root}/mu300-at6',
+                   f'name=atd7,dev=/dev/stty_nr7,dir={self.run_root}/mu300-at7')
+        self.ready('stty_nr6');self.wait_object();self.bridge.tx.clear()
+        paired='{"slot":"0","mode":"full","peer":"1"}'
+        self.assertEqual(self.ubus('call','mu300.modem','collect',paired),{'started':1})
+        dash=self.tmp/'dash'
+        a,b=dash/'sig.json',dash/'sim1'/'sig.json'
+        self.assertTrue(wait_for(lambda: b.exists() and not (b.parent/'collect.lck').exists(),15))
+        self.assertEqual(json.loads(a.read_text())['card'],0)
+        summary=json.loads(b.read_text())
+        self.assertEqual((summary['card'],summary['operator']['plmn']),(1,'46001'))
+        self.assertFalse((b.parent/'cell.json').exists())
+        slots=[cmd[len('AT+SPACTCARD='):] for _,cmd in self.bridge.tx if cmd.startswith('AT+SPACTCARD=')]
+        order=[int(cmd[0]) for cmd in slots]
+        self.assertEqual(set(order),{0,1})
+        self.assertEqual(order,sorted(order))
+        self.assertFalse(any(cmd.startswith('1;') and any(word in cmd for word in
+                         ('CGSN','SPENGMD=0,6,6','SPENGMD=0,14,2','CGEQOSRDP','SFUN=')) for cmd in slots))
+
+        # A fresh viewed slot can be left alone while the other slot is refreshed.
+        a.unlink();self.bridge.tx.clear()
+        peer_only='{"slot":"1","mode":"","peer":"1"}'
+        self.assertEqual(self.ubus('call','mu300.modem','collect',peer_only),{'started':1})
+        self.assertTrue(wait_for(lambda: a.exists() and not (dash/'collect.lck').exists(),15))
+        self.assertEqual(json.loads(a.read_text())['operator']['plmn'],'46001')
+        self.assertTrue(self.bridge.tx)
+        self.assertFalse(any(cmd.startswith('AT+SPACTCARD=1;') for _,cmd in self.bridge.tx))
+
+        config.write_text(config.read_text().replace("dual_standby '1'","dual_standby '0'"))
+        b.unlink();self.bridge.tx.clear()
+        self.assertEqual(self.ubus('call','mu300.modem','collect',paired),{'started':1})
+        self.assertTrue(wait_for(lambda: not (dash/'collect.lck').exists(),15))
+        self.assertFalse(b.exists())
+        self.assertFalse(any(cmd.startswith('AT+SPACTCARD=1;') for _,cmd in self.bridge.tx))
+        self.assertEqual(self.ubus('call','mu300.modem','collect',peer_only)['started'],0)
+
     def test_pro_bearer_events_during_commands_and_idle(self):
         profile=Path('/etc/mu300/platform')
         if not profile.exists() or profile.read_text().strip()!='u30pro':

@@ -35,6 +35,49 @@ class NativeSnapshot(unittest.TestCase):
         self.snap.write('run/mu300/sim-active-unknown','1')
         self.assertIsNone(self.snap.run()['modem']['data_sim'])
 
+    def test_home_collects_peer_only_in_dual_standby_and_keeps_slot_bound_cache(self):
+        s=self.snap
+        s.write('etc/mu300/model','f50pro\n')
+        call=self.root/'collect-call.json'
+        self.assertNotIn('sim_summaries',s.run('status','0',home=True))
+        self.assertEqual(json.loads(call.read_text()),{'slot':'0','mode':'full'})
+        s.setup_config(" option dual_standby '1'\n")
+        self.assertNotIn('sim_summaries',s.run('status','0'))
+        self.assertEqual(json.loads(call.read_text()),{'slot':'0','mode':'full'})
+
+        wrong=s.write('tmp/unisoc-modem/sim1/sig.json',json.dumps({'card':0,'sig':{'rsrp':-80}}))
+        result=s.run('status','0',home=True)
+        self.assertEqual(result['slot'],0)
+        self.assertEqual(json.loads(call.read_text()),{'slot':'0','mode':'full','peer':'1'})
+        self.assertNotIn('sig',result['sim_summaries'][1])
+
+        first={'card':0,'cfun':1,'reg':{'stat':1,'act':7},'lte':{'band':3},'sig':{'rsrp':-91},
+               'operator':{'plmn':'46003'},'ident':{'imsi':'fixture-private'},'neigh':[]}
+        s.write('tmp/unisoc-modem/cell.json',json.dumps(first))
+        s.write('tmp/unisoc-modem/sig.json',json.dumps(first))
+        wrong.write_text(json.dumps({'card':1,'cfun':1,'reg5g':{'stat':1,'act':11},'nr':{'band':41},
+                                    'sig':{'rsrp':-102},'operator':{'plmn':'46001'}}))
+        call.unlink()
+        result=s.run('status','0',home=True)
+        primary,peer=result['sim_summaries']
+        self.assertEqual((primary['operator']['plmn'],primary['sig']['rsrp']),('46003',-91))
+        self.assertEqual((peer['operator']['plmn'],peer['sig']['rsrp'],peer['act']),('46001',-102,11))
+        self.assertNotIn('ident',primary)
+        self.assertNotIn('neigh',peer)
+        self.assertNotIn('peer',json.loads(call.read_text()) if call.exists() else {})
+        os.utime(wrong,(1,1))
+        result=s.run('status','0',home=True)
+        self.assertEqual(json.loads(call.read_text())['peer'],'1')
+        self.assertNotIn('sig',result['sim_summaries'][1])
+
+        wrong.write_text('{"card":1,"cfun":2,"sig":{"rsrp":-102}}')
+        self.assertEqual(s.run('status','0',home=True)['sim_summaries'][1],{'slot':1,'state':'radio_off'})
+        s.write('run/mu300-registration/sim1.json','{"slot":1,"state":"absent"}')
+        os.utime(wrong,(1,1))
+        if call.exists(): call.unlink()
+        self.assertEqual(s.run('status','0',home=True)['sim_summaries'][1],{'slot':1,'state':'absent'})
+        self.assertNotIn('peer',json.loads(call.read_text()) if call.exists() else {})
+
     def test_traffic_ledger_follows_view_and_actual_data_card(self):
         s=self.snap
         first={'slot':0,'today_used':0,'month_used':0,'remaining':None}

@@ -252,25 +252,62 @@ function owner(dir) {
     return match(pid,/^[1-9][0-9]*$/) && exists('/proc/'+pid) &&
         !!match(join(' ',split(rd('/proc/'+pid+'/cmdline'),'\x00')),/unisoc-modem\/cell|mu300-modemd/);
 };
-export function status(slot,cells,bus,settings) {
-    let c=settings || cursor(CONFIG);
-    if(!(slot in ['0','1']) || (slot=='1' && c.get('unisoc_modem','main','sim_slots')!='2'))return {error:'SIM 卡槽不可用'};
+function cell_cache(slot) {
     let dir='/tmp/unisoc-modem'+(slot=='1'?'/sim1':''), cage=age(dir+'/cell.json'), sage=age(dir+'/sig.json');
     let cell=obj(dir+'/cell.json'), sig=obj(dir+'/sig.json');
     // The unscoped compatibility API can publish the active data SIM in the
     // legacy path. A producer-supplied card ID must agree with this view.
     if(cell?.card!=null && cell.card!=int(slot)) { cell=null; cage=-1; }
     if(sig?.card!=null && sig.card!=int(slot)) { sig=null; sage=-1; }
-    let busy=exists('/run/unisoc-modem-lock-apply') || exists('/run/unisoc-data-sim-switch') || owner(dir+'/collect.lck');
+    return {dir,cell,sig,cage,sage};
+}
+
+function sim_summary(slot,cache,state,switching) {
+    let row={slot:int(slot),state};
+    if(switching || state in ['absent','locked'])return row;
+    let cell=cache.cell?.card===row.slot && cache.cage>=0 && cache.cage<15?cache.cell:null;
+    let sig=cache.sig?.card===row.slot && cache.sage>=0 && cache.sage<15?cache.sig:null;
+    let latest=sig && (sig.ts ?? 0)>=(cell?.ts ?? 0)?sig:cell;
+    if(!latest || latest.error)return { ...row, error:!!latest?.error };
+    if(latest.cfun in [0,2,4])return { ...row, state:'radio_off' };
+    let measurements=latest.partial && latest==sig && cell && !cell.error?cell:latest;
+    let operator=sig && 'operator' in sig && (!cell || sig.ts>=cell.ts)?sig.operator:cell?.operator;
+    let reg=latest.reg?.stat in [1,5,9,10], reg5g=latest.reg5g?.stat in [1,5,9,10];
+    return { ...row, operator, registered:reg || reg5g,
+        act:operator?.act ?? (reg5g?latest.reg5g?.act:null) ?? (reg?latest.reg?.act:null),
+        nr:!!measurements.nr?.band, lte:!!measurements.lte?.band,
+        sig:{rsrp:measurements.sig?.rsrp,rsrq:measurements.sig?.rsrq,sinr:measurements.sig?.sinr} };
+}
+
+export function status(slot,cells,bus,settings,home) {
+    let c=settings || cursor(CONFIG), slots=c.get('unisoc_modem','main','sim_slots');
+    if(!(slot in ['0','1']) || (slot=='1' && slots!='2'))return {error:'SIM 卡槽不可用'};
+    let cache=cell_cache(slot);
+    let dir=cache.dir, cell=cache.cell, sig=cache.sig, cage=cache.cage, sage=cache.sage;
+    let switching=exists('/run/unisoc-data-sim-switch');
+    let busy=exists('/run/unisoc-modem-lock-apply') || switching || owner(dir+'/collect.lck');
     let fast=busy || owner(dir+'/fast.lck'), failed=false;
     let mode=cage<0 || cage>=5?'full':sage<0 || sage>=1?'fast':null;
-    if(mode && !(mode=='full'?busy:fast)) {
-        let r=with_bus(bus,b=>b?.call('mu300.modem','collect',{slot,mode}));
-        failed=!r?.started && !r?.busy;
+    let summaries=null, peer=false;
+    if(home && !cells && slots=='2' && rd('/etc/mu300/model')=='f50pro' && c.get('unisoc_modem','main','dual_standby')=='1') {
+        let caches=map(['0','1'],n=>n==slot?cache:cell_cache(n));
+        let states=map(['0','1'],sim_state), other=1-int(slot);
+        switching=switching || exists('/run/mu300/sim-switching') || exists('/run/mu300/sim-active-unknown');
+        peer=!switching && !(states[other] in ['absent','locked']) &&
+            (caches[other].sig?.card!==other || caches[other].sage<0 || caches[other].sage>=2);
+        summaries=map(['0','1'],n=>sim_summary(n,caches[int(n)],switching?'unknown':states[int(n)],switching));
+    }
+    if((mode || peer) && !(mode=='full'?busy:fast)) {
+        let args=peer?{slot,mode:mode ?? '',peer:'1'}:{slot,mode};
+        let r=with_bus(bus,b=>b?.call('mu300.modem','collect',args));
+        failed=!!mode && !r?.started && !r?.busy;
         if(mode=='full' && (r?.started || r?.busy))busy=true;
     }
-    return {info:cells?null:info(slot,bus,c),cell:failed?{error:'Unable to read cellular status'}:cell,
+    let result={info:cells?null:info(slot,bus,c),cell:failed?{error:'Unable to read cellular status'}:cell,
         sig:failed?{error:'Unable to read cellular status'}:sig,cell_age:cage,sig_age:sage,refreshing:busy?1:0};
+    if(home && !cells)result.slot=int(slot);
+    if(summaries)result.sim_summaries=summaries;
+    return result;
 };
 
 export function sms_head(slot) {

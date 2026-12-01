@@ -27,6 +27,21 @@ function roamingLabel(cell, absent) {
     return '--';
 }
 
+function summaryNetwork(row) {
+    if (row.state === 'absent') return '未插卡';
+    if (row.state === 'locked') return 'SIM 已锁定';
+    if (row.state === 'radio_off') return '无线电已关';
+    if (row.error) return '无应答';
+    if (row.registered == null) return '正在更新…';
+    if (row.nr) return row.lte ? '5G NSA' : '5G SA';
+    if (row.act === 13) return '5G NSA';
+    if ([11, 18, 19].includes(row.act)) return '5G';
+    if (row.lte || [7, 10].includes(row.act)) return '4G';
+    if (row.act >= 2 && row.act <= 6) return '3G';
+    if (row.act === 0 || row.act === 1) return '2G';
+    return row.registered ? '已注册' : '未驻网';
+}
+
 var DEFAULT_POLL_S = 2;
 var RATE_WIN = 40;
 
@@ -85,13 +100,8 @@ return view.extend({
 		});
 		this._disposed = false;
 		var active = function() { return !self._disposed && root.isConnected; };
-		// Refresh routing with the existing visible-page status cycle, without AT.
-        // A card switched by another client must not keep an old IMEI caption.
-        var homeStatus=function() {
-            return Promise.all([M.callStatus(),M.callSimGet().catch(function(){return null;})])
-                .then(function(rows){return rows[0];});
-        };
-        this._stopStatus = R.poll(homeStatus, function(st) { self.update(st || {}); },
+		// Resolve the data slot before each visible-page status cycle.
+		this._stopStatus = R.poll(M.callHomeStatus, function(st) { self.update(st || {}); },
 			function() { return intervalMs; }, function() { self.paintHighRail(null); },
             function() { self.paintHighRail(null); }, active);
 		this._stopRates = R.poll(M.callRates, function(sample) { self.updateRates(sample); },
@@ -141,9 +151,10 @@ return view.extend({
     <div class="mud-hero-meta" style="font-size:.78rem;color:var(--text-muted,var(--text-light,#777))">
       <span class="mud-dot" id="mud-dot"></span><b id="mud-host" style="color:var(--text,#222)">--</b>
       <span id="mud-uptime"></span></div>
-    <div class="mud-rat" id="mud-rat">--<span class="mud-bars" id="mud-bars"><i style="height:25%"></i><i style="height:45%"></i><i style="height:65%"></i><i style="height:85%"></i><i style="height:100%"></i></span></div>
-    <div class="mud-op" id="mud-op">--</div>
-    <div class="mud-cellline" id="mud-cellline"></div>
+    <div class="mud-rat mud-single-sim" id="mud-rat">--<span class="mud-bars" id="mud-bars"><i style="height:25%"></i><i style="height:45%"></i><i style="height:65%"></i><i style="height:85%"></i><i style="height:100%"></i></span></div>
+    <div class="mud-op mud-single-sim" id="mud-op">--</div>
+    <div class="mud-cellline mud-single-sim" id="mud-cellline"></div>
+    <div class="mud-dual-sims" id="mud-dual-sims" hidden></div>
   </div>
   <div class="mud-hero-r">
     <div class="mud-rsrp" id="mud-rsrp">--</div>
@@ -290,16 +301,17 @@ return view.extend({
 		this.identShown = false;
 		this.dlHist = []; this.ulHist = [];
 		this.lastNet = null; this.lastCpu = null; this.lastFullTs = 0;
+		this.detailSlot = null;
 		this.lockedCell = '';
 		/* render() 在节点挂进文档之前运行，这里相对 root 查找（挂载后 update 用全文档查找） */
 		var q = function(id) { return root.querySelector('#mud-' + id); };
 
 		/* 统一反馈：按钮转圈（M.busy）+ 顶部 toast，与锁定/短信页同一框架 */
-		var act = function(op, arg, note, btn) {
+		var act = function(op, arg, note, btn, slot) {
 			if (op === 'wifi') { if (self._wifiBusy) return; self._wifiBusy = true; btn.disabled = true; }
 			M.busy(btn, true);
 			M.toast(note || ('正在执行 ' + op + ' …'), { type: 'busy' });
-			return L.resolveDefault(M.callAct(op, arg)).then(function(r) {
+			return L.resolveDefault(M.callAct(op, arg, true, slot)).then(function(r) {
                 if(op==='radio' && r && r.ok && r.id)
                     return SimRadio.wait(r,function(){return !self._disposed && root.isConnected;}).then(function(done) {
                         return done && Object.assign({},done,{op:'radio '+arg});
@@ -322,10 +334,11 @@ return view.extend({
 		 * this view must never turn into a control request. */
 		var confirmAction = function(btn, title, body, options, op, arg, note) {
 			if (self._disposed || self._quickPending || btn.disabled) return;
+			var slot = op === 'radio' ? self.detailSlot : null;
 			self._quickPending = true;
 			return M.confirmBox(title, body, options).then(function(go) {
 				if (!go || self._disposed || !root.isConnected) return;
-				return act(op, arg, note, btn);
+				return act(op, arg, note, btn, slot);
 			}).finally(function() { self._quickPending = false; });
 		};
 		q('btn-data').onclick = function() {
@@ -388,14 +401,15 @@ return view.extend({
 			var btn = ev.target;
 			if (!btn.getAttribute || !btn.getAttribute('data-lock')) return;
 			var key = btn.getAttribute('data-lock');
+			var slot = self.detailSlot;
 			M.confirmBox('锁定小区 ' + key.replace(':', ' ') + '?', '协议栈会重启（SFUN），蜂窝断开约半分钟。', { danger: true })
 				.then(function(go) {
 				if (!go || self._disposed || self._locking) return;
 				self._locking = true;
 				M.busy(btn, true);
 				self._lockToast = M.toast('正在确认设置结果…', { type: 'busy' });
-				M.callLockSet('cell', key).then(function(r) {
-					return M.waitLockJob(r, function() { return !self._disposed; });
+				M.callLockSet('cell', key, true, slot).then(function(r) {
+					return M.waitLockJob(r, function() { return !self._disposed; }, true);
 				}).then(function() {
 					if (!self._disposed) M.toast('已应用并核对模组状态', { type: 'success' });
 				}).catch(function(error) {
@@ -407,14 +421,14 @@ return view.extend({
 				});
 			});
 		});
-		this.refreshLock();
 	},
 
 	refreshLock: function() {
 		if (this._disposed) return;
 		var self = this;
-		L.resolveDefault(M.callLockGet()).then(function(l) {
-			if (self._disposed) return;
+		var slot = this.detailSlot;
+		L.resolveDefault(M.callLockGet(true)).then(function(l) {
+			if (self._disposed || self.detailSlot !== slot) return;
 			self.lockedCell = (l || {}).cells || [];
 			self.repaintNeigh();
 		});
@@ -431,7 +445,7 @@ return view.extend({
 		[0, 1].forEach(function(slot) {
 			M.set('imei-slot' + (slot + 1), 'IMEI' + (slot + 1) + ' (' + M.slotName(slot) + ')');
 			// A same-slot full snapshot can arrive before the background identity job.
-			var value = imeis[slot] || (cell && Number(cell.card != null ? cell.card : M.selectedSlot()) === slot && id && id.imei);
+			var value = imeis[slot] || (cell && Number(cell.card != null ? cell.card : M.selectedSlot(true)) === slot && id && id.imei);
 			M.set('imei' + (slot + 1), mask(value));
 			var badge = M.v('imei-active' + (slot + 1));
 			if (badge) {
@@ -458,15 +472,43 @@ return view.extend({
         el.hidden = !show;
         el.style.display = show ? 'flex' : 'none';
     },
+	paintSimSummaries: function(rows, dataSlot) {
+		var el = M.v('dual-sims');
+		var enabled = Array.isArray(rows) && rows.length === 2;
+		el.closest('.mud-hero').classList.toggle('is-dual', enabled);
+		el.hidden = !enabled;
+		el.innerHTML = enabled ? rows.map(function(row) {
+			var sig = row.sig || {}, score = M.qScore(sig);
+			var bars = score == null ? '' : '<span class="mud-bars" aria-hidden="true">' +
+				[25, 45, 65, 85, 100].map(function(height, index) {
+					var on = index < Math.max(1, Math.round(score / 2));
+					return '<i class="' + (on ? 'on' : '') + '" style="height:' + height + '%"></i>';
+				}).join('') + '</span>';
+			var operator = M.carrierName(row.operator);
+			return '<div class="mud-sim-summary">' +
+				'<div class="mud-sim-summary-title"><b>' + M.esc(M.slotName(String(row.slot))) + '</b>' +
+				(row.slot === dataSlot ? '<small>' + M.esc(M.translate('上网卡')) + '</small>' : '') + '</div>' +
+				'<div class="mud-sim-summary-signal"><b>' + M.esc(M.translate(summaryNetwork(row))) + '</b>' + bars +
+				(typeof sig.rsrp === 'number' ? '<span>' + sig.rsrp.toFixed(1) + ' dBm</span>' : '') + '</div>' +
+				(operator === '--' ? '' : '<div class="mud-sim-summary-op">' + M.esc(operator) + '</div>') + '</div>';
+		}).join('') : '';
+	},
 	update: function(st) {
 		var i = st.info || {};
         this.paintHighRail(i.modem && i.modem.high_rail);
+		this.paintSimSummaries(st.sim_summaries, i.modem && i.modem.data_sim);
 		this.lastInfo = i;
 		if (i.ts && this._bootEl) {
 			this._bootEl.classList.remove('mud-booting');
 			this._bootEl = null;
 		}
 		/* 快档覆盖：sig（服务小区/注册）盖在慢档缓存 c 的对应字段上 */
+		if (st.slot != null && this.detailSlot !== st.slot) {
+			this.detailSlot = st.slot;
+			this._slowCell = null;
+			this.lockedCell = [];
+			this.refreshLock();
+		}
 		this._slowCell = M.mergeCell(this._slowCell, st.cell);
 		var pending = !st.cell || !!st.cell.partial || !!st.refreshing;
 		var progress = M.v('slow-progress');
@@ -490,7 +532,7 @@ return view.extend({
 			/* A newer successful read supersedes the slow tier's old failure. */
 			delete c.error;
 		}
-		var viewedSlot = Number(c && c.card != null ? c.card : M.selectedSlot());
+		var viewedSlot = Number(c && c.card != null ? c.card : M.selectedSlot(true));
 		var sim = i.modem && i.modem.sims && i.modem.sims[viewedSlot];
 		var absent = !!(sim && sim.state === 'absent' && Number(sim.slot) === viewedSlot);
 		// SIM removal clears subscription/network data, while equipment identity

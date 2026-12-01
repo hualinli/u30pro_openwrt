@@ -25,6 +25,8 @@ function fixture() {
  assert.equal(M.selectedSlot(),'1','legacy implicit SIM1 default must not override actual data SIM');
  assert.deepEqual(f.calls.find(x=>x[0]==='at')[1],['AT','1']);
  assert.deepEqual(f.calls.find(x=>x[0]==='status')[1],['1']);
+ f.calls.length=0;await M.callHomeStatus();
+ assert.deepEqual(f.calls.find(x=>x[0]==='status')[1],['1','1'],'only the home request opts into a dual summary');
  f.set({slots:2,saved_sim:1,actual_sim:0});await M.callStatus();
  assert.equal(M.selectedSlot(),'0','automatic mode follows the actual, not saved stack');
  M.selectViewedSlot('1');f.calls.length=0;await M.callAt('AT+CSQ');
@@ -51,5 +53,19 @@ function fixture() {
  await oneSource.M.callSimGet();
  assert.equal(oneSource.storage.get('mu300-view-choice'),'auto','a single-source board must not retain a nonexistent manual peer');
  assert.equal(oneSource.M.selectedSlot(),'0');
+ const dual=fixture();
+ dual.M.selectViewedSlot('1');
+ dual.set({slots:2,saved_sim:0,actual_sim:0,dsds_enabled:true});
+ await dual.M.callHomeStatus();
+ assert.deepEqual(dual.calls.find(x=>x[0]==='status')[1],['1','0'],'dual home follows the data SIM');
+ assert.equal(dual.M.selectedSlot(),'1','other pages retain their explicit SIM selection');
+ await dual.M.callAct('radio','off',true,0);
+ assert.deepEqual(dual.calls.find(x=>x[0]==='act')[1],['radio','off','0']);
+ dual.set({slots:2,saved_sim:1,actual_sim:1,dsds_enabled:true});
+ await assert.rejects(dual.M.callLockSet('cell','1:2',true,0),/viewed SIM slot changed/);
+ assert(!dual.calls.some(x=>x[0]==='lock_set'),'a switch must invalidate a confirmation for the prior card');
+ dual.set({slots:2,saved_sim:0,actual_sim:0});dual.calls.length=0;
+ await dual.M.callHomeStatus();
+ assert.deepEqual(dual.calls.find(x=>x[0]==='status')[1],['1','1'],'single home restores the explicit SIM selection');
  console.log('PASS data SIM follow: initial SIM2, actual vs saved, concurrency, external change, manual view, restore auto, post-switch follow, failed discovery, single SIM');
 })().catch(e=>{console.error(e);process.exitCode=1;});

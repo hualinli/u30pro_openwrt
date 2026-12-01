@@ -817,7 +817,11 @@ function round_end(R, silent) {
         R.timer?.cancel();
         rm_rf(R.dir);
         if (!silent && !R.replied) R.reply(round_current(R) ? (R.result || {error:'live signal read failed'}) : {error:'SIM changed during live signal read'});
-    } else { round = null; signal_queue?.resume(); }
+    } else {
+        round = null;
+        signal_queue?.resume();
+        if (!silent && round_current(R)) R.after?.();
+    }
 }
 
 function round_publish(R, path, text) {
@@ -874,7 +878,7 @@ function run_round(R) {
 	let jstr = (v) => sprintf('%J', v);
 	let X = { CFUN: '', CEREG: '', C5GREG: '', CESQ: '', COPS: '', SP_LTE: '', SP_LTEPHY: '', SP_NR: '', SP_LN: '',
 		SP_NRNB: '', QOS: '', OPN: [ '', '' ], IDENT_JSON: null, msisdn: '', msisdn_src: '' };
-	let full = (R.mode == 'full');
+	let full = (R.mode == 'full'), summary = (R.mode == 'summary');
 	let write_out;
 	let boot_id = rd('/proc/sys/kernel/random/boot_id');
 	let steps = [
@@ -893,6 +897,7 @@ function run_round(R) {
 					sig: x.CESQJ, lte: null, nr: null }) + '\n');
 			let R4 = cp.reg_stat(x.CEREG), R5 = cp.reg_stat(x.C5GREG);
 			x.REGISTERED = (R4 in [ '1', '5', '10' ]) || (R5 in [ '1', '5', '10' ]);
+			if (summary && x.CFUNN in [0, 2, 4]) x.REGISTERED = false;
 			x.NR_SA = x.REG != null && x.REG.act == 11;
 			next();
 		}),
@@ -908,11 +913,13 @@ function run_round(R) {
         (x, next) => { if (full) write_out(x, 1, 1, true); next(); },
 		// Read charset and operator atomically, without changing the modem's format.
 		(x, next) => {
-			if (!full) { next(); return; }
+			if (!full && !(summary && x.REGISTERED)) { next(); return; }
 			round_at(R, 'AT+CSCS?;+COPS?', 2, (r) => {
 				x.COPS = cp.first_with(r, '+COPS:');
 				let m = match(cp.after_prefix(r, '+CSCS:'), /^"([A-Za-z0-9_]*)"/);
-				x.OPN = ['', m ? uc(m[1]) : 'unknown']; write_out(x, 1, 1); next();
+				x.OPN = ['', m ? uc(m[1]) : 'unknown'];
+				if (full) write_out(x, 1, 1);
+				next();
 			});
 		},
 		(x, next) => {
@@ -1020,7 +1027,9 @@ function run_round(R) {
 		let SIG = x.CESQJ, SRC = 'cesq';
 		if (NR != null) { SIG = NR; SRC = 'nr'; }
 		else if (LTE != null) { SIG = LTE; SRC = 'lte'; }
-		round_publish(R, SIGF, jstr({ ts: time(), card: int(R.slot), cfun: x.CFUNN, reg: x.REG, reg5g: x.REG5, sig_src: SRC, sig: SIG, lte: LTE, nr: NR }) + '\n');
+		let signal = { ts: time(), card: int(R.slot), cfun: x.CFUNN, reg: x.REG, reg5g: x.REG5, sig_src: SRC, sig: SIG, lte: LTE, nr: NR };
+		if (summary) signal.operator = cp.cops_fragment(x.COPS, x.OPN[0], x.OPN[1]);
+		round_publish(R, SIGF, jstr(signal) + '\n');
 		if (!full || signal_only)
 			return;
 		let NEIGH = [ ...cp.nr_neighbours(x.SP_NRNB, x.SP_NRNB_SOURCE), ...cp.sp_ltenb(x.SP_LN) ];
@@ -1048,7 +1057,7 @@ function run_round(R) {
 	});
 }
 
-function start_round(mode, requested_slot, reply) {
+function start_round(mode, requested_slot, reply, after) {
     let live=type(reply)=='function';
     if ((!live && round) || exists(RUN + '/unisoc-modem-lock-apply') || exists(RUN + '/unisoc-data-sim-switch') ||
         exists(RUN + '/mu300/sim-switching') || exists(RUN + '/mu300/sim-active-unknown')) return 'busy';
@@ -1086,7 +1095,7 @@ function start_round(mode, requested_slot, reply) {
 	}
 	write_small(LOCK + '/pid', MYPID + '\n');
 	let R = { mode: mode, dir: DIR, ident: IDENT, ident_dir: ident_dir, slot: slot, held: [ LOCK ], cands: [],
-		deadline: time() + ((mode == 'fast') ? 12 : 25), live, reply };
+		deadline: time() + ((mode == 'full') ? 25 : 12), live, reply, after };
 	let card_profile = trim(fs.readfile('/etc/mu300/platform') || '') == 'u30pro' ? 'u30pro' : 'v50';
 	if (card_profile == 'u30pro' && trim(fs.readfile('/etc/mu300/model') || '') == 'f50pro') card_profile = 'f50pro';
 	R.epoch_path = env('MU300_CARD_EPOCH_PATH', exists('/sys/bus/platform/devices/sim_gpio_ctl/chip_select') ? RUN + '/mu300/' + card_profile + '-generation' + slot : '');
@@ -1132,6 +1141,13 @@ function start_round(mode, requested_slot, reply) {
 	if (!live) round = R;
 	run_round(R);
 	return null;
+}
+
+function start_peer(slot) {
+    // A queued peer may reach the head of the queue after DSDS was turned off.
+    if (rd('/etc/mu300/model') != 'f50pro' || uget('unisoc_modem', 'main', 'dual_standby') != '1' ||
+        uget('unisoc_modem', 'main', 'sim_slots') != '2') return 'dual standby is not enabled';
+    return start_round('summary', slot == '0' ? '1' : '0');
 }
 
 
@@ -1194,11 +1210,13 @@ function ubus_setup() {
             }
         },
         collect: {
-            args: { mode: '', slot: '' },
+            args: { mode: '', slot: '', peer: '' },
             call: (req, msg) => {
                 msg ??= req.args;
                 if (msg?.slot != '0' && msg?.slot != '1') return req.reply({started:0,error:'invalid SIM slot'});
-                let why = start_round(msg?.mode == 'full' ? 'full' : 'fast', msg.slot);
+                let peer = msg.peer == '1';
+                let why = peer && msg.mode == '' ? start_peer(msg.slot) :
+                    start_round(msg.mode == 'full' ? 'full' : 'fast', msg.slot, null, peer ? () => start_peer(msg.slot) : null);
                 req.reply(why == null ? {started:1} : {started:0,busy:why == 'busy' ? 1 : 0,error:why});
             }
         },

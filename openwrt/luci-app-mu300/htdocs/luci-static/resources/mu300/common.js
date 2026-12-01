@@ -12,13 +12,14 @@
  * 深浅两套模式都跟随主题。 */
 
 var dataSlot=null, simSelectorUpdate=null;
-function viewChoice() {
+function viewChoice(home) {
+    if(home && simInfo && simInfo.dsds_enabled === true)return 'auto';
     // The old key mixed the implicit SIM1 default with explicit choices.
     // Only this new key records a deliberate manual override.
     try { var value=sessionStorage.getItem('mu300-view-choice');return value==='0'||value==='1'?value:'auto'; }
     catch(e) { return 'auto'; }
 }
-function selectedSlot() { var choice=viewChoice();return choice==='auto'?(dataSlot || '0'):choice; }
+function selectedSlot(home) { var choice=viewChoice(home);return choice==='auto'?(dataSlot || '0'):choice; }
 function resolveSelectedSlot() {
     if(viewChoice()!=='auto')return Promise.resolve(selectedSlot());
     return callSimGet().then(function(){
@@ -41,15 +42,17 @@ function scopedRpc(options, bindView) {
     var call = rpc.declare(options);
     return function() {
         var args = Array.prototype.slice.call(arguments, 0, count);
-        var viewed = bindView && dataSlot != null ? selectedSlot() : null;
+        var home = arguments[count] === true;
+        var viewed = bindView && dataSlot != null ? selectedSlot(home) : null;
+        if(bindView && home && arguments[count+1] != null)viewed=String(arguments[count+1]);
         while (args.length < count) args.push('');
-        function invoke() {args.push(selectedSlot());return call.apply(null,args);}
-        if(viewChoice()!=='auto')return invoke();
+        function invoke() {args.push(selectedSlot(home));return call.apply(null,args);}
+        if(!home && viewChoice()!=='auto')return invoke();
         // Resolve the actual data stack before the first AT/status request.
         // Concurrent page requests share this read-only, AT-free query.
         return callSimGet().then(function(){
-            if(dataSlot==null)throw new Error(translate('当前上网卡状态暂不可用'));
-            if (viewed != null && selectedSlot() !== viewed)
+            if(viewChoice(home)==='auto' && dataSlot==null)throw new Error(translate('当前上网卡状态暂不可用'));
+            if (viewed != null && selectedSlot(home) !== viewed)
                 throw new Error(translate('查看卡槽已改变，请重新确认操作'));
             return invoke();
         });
@@ -111,6 +114,8 @@ function simSelector(root, layout) {
         ['0','1'].forEach(function(v) { var o=document.createElement('option');o.value=v;o.textContent=slotName(v,info);select.appendChild(o); });
         select.value=viewChoice();label.appendChild(select);
         function update(current) {
+            panel.hidden=!!anchor && current.dsds_enabled===true;
+            if(panel.hidden)panel.open=false;
             var caption=translate('正在查看')+' '+slotName(selectedSlot(),current);
             summary.textContent=anchor?slotName(selectedSlot(),current):caption;
             summary.title=caption;summary.setAttribute('aria-label',caption);
@@ -143,12 +148,14 @@ function simSelector(root, layout) {
 var callRates = rpc.declare({ object: 'mu300rates', method: 'rates', nobatch: true, expect: { '': {} } });
 var callCells = scopedRpc({ object: 'mu300status', method: 'cells', nobatch: true, expect: { '': {} } });
 var callStatus = scopedRpc({ object: 'mu300status', method: 'status', nobatch: true, expect: { '': {} } });
+var homeStatusRpc = scopedRpc({ object: 'mu300status', method: 'status', params: ['home'], nobatch: true, expect: { '': {} } });
+function callHomeStatus() { return homeStatusRpc('1',true); }
 var callSignal = scopedRpc({ object: 'mu300.modem', method: 'signal', nobatch: true, expect: { '': {} } });
 var callSysinfo = rpc.declare({ object: 'mu300status', method: 'sysinfo', nobatch: true, expect: { '': {} } });
 var callSimAct = scopedRpc({ object: 'mu300dash', method: 'act', params: [ 'op', 'arg' ], expect: { '': {} } }, true);
 var callBootAct = rpc.declare({ object: 'mu300dash', method: 'act', params: [ 'op', 'arg' ], expect: { '': {} } });
-function callAct(op, arg) {
-    return (op === 'os' || op === 'reboot' || op === 'poweroff') ? callBootAct(op, arg) : callSimAct(op, arg);
+function callAct(op, arg, home, slot) {
+    return (op === 'os' || op === 'reboot' || op === 'poweroff') ? callBootAct(op, arg) : callSimAct(op, arg, home, slot);
 }
 var callAt     = scopedRpc({ object: 'mu300dash', method: 'at', nobatch: true, params: [ 'cmd' ], expect: { '': {} } }, true);
 var callAtHist = scopedRpc({ object: 'mu300dash', method: 'at_history', expect: { '': {} } });
@@ -156,7 +163,7 @@ var callLockGet = scopedRpc({ object: 'mu300dash', method: 'lock_get', nobatch: 
 var callLockFresh = scopedRpc({ object: 'mu300dash', method: 'lock_get', nobatch: true, params: [ 'fresh' ], expect: { '': {} } });
 var callLockSet = scopedRpc({ object: 'mu300dash', method: 'lock_set', nobatch: true, params: [ 'kind', 'val' ], expect: { '': {} } }, true);
 var callLockStatus = scopedRpc({ object: 'mu300dash', method: 'lock_status', nobatch: true, params: [ 'id' ], expect: { '': {} } }, true);
-function waitLockJob(started, active) {
+function waitLockJob(started, active, home) {
 	return new Promise(function(resolve, reject) {
 		if (!started || !started.ok || !started.id) { reject(new Error(started && started.error || '网络设置提交失败')); return; }
 		var done = false, next, limit;
@@ -168,7 +175,7 @@ function waitLockJob(started, active) {
 		limit = setTimeout(function() { finish(new Error('应用超时，请刷新确认模组状态')); }, 240000);
 		var check = function() {
 			if (active && !active()) { finish(new Error('页面已关闭')); return; }
-			callLockStatus(started.id).then(function(r) {
+			callLockStatus(started.id, home).then(function(r) {
 				if (done) return;
 				if (active && !active()) { finish(new Error('页面已关闭')); return; }
 				if (r && r.id === started.id && r.state === 'done' && r.ok) finish(null, r);
@@ -1368,7 +1375,15 @@ Object.assign(DASH_I18N, {
   "射频设置请求无效": [
     "Invalid radio request",
     "Radyo isteği geçersiz"
-  ]
+  ],
+  "上网卡": ["Data SIM", "Veri SIM'i"],
+  "未插卡": ["No SIM", "SIM yok"],
+  "SIM 已锁定": ["SIM locked", "SIM kilitli"],
+  "无线电已关": ["Radio off", "Radyo kapalı"],
+  "无应答": ["No response", "Yanıt yok"],
+  "正在更新…": ["Refreshing…", "Güncelleniyor…"],
+  "已注册": ["Registered", "Kayıtlı"],
+  "未驻网": ["Not registered", "Kayıtlı değil"]
 });
 
 var DASH_KEYS = Object.keys(DASH_I18N).sort(function(a, b) { return b.length - a.length; });
@@ -1609,6 +1624,18 @@ html.mud-bootstrap-theme{--surface:var(--background-color-high);--surface-sunken
 .mud-lockbtn.locked{opacity:.45;pointer-events:none;background:var(--surface-sunken,rgba(127,127,127,.1));color:var(--text-muted,var(--text-light,#888));border-color:transparent}
 .mud-hero-l{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:5px}
 .mud-hero-r{flex:0 0 auto;text-align:right;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.mud-hero.is-dual>.mud-hero-r,.mud-hero.is-dual>.mud-hero-l>.mud-single-sim{display:none}
+.mud-hero.is-dual .mud-hero-meta{padding-right:0}
+.mud-hero.is-dual .mud-sim-hero,.mud-sim-hero[hidden]{display:none}
+.mud-dual-sims{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:6px}
+.mud-dual-sims[hidden]{display:none}
+.mud-sim-summary{min-width:0;padding:10px 12px;border:1px solid var(--hairline,var(--border,#ccc));border-radius:8px;overflow-wrap:anywhere}
+.mud-sim-summary-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;font-size:.82rem}
+.mud-sim-summary-title small{color:var(--brand,var(--primary,#00877f))}
+.mud-sim-summary-signal{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;margin-top:4px}
+.mud-sim-summary-signal .mud-bars{margin-left:0}
+.mud-sim-summary-op{font-size:.8rem;color:var(--text-muted,var(--text-light,#777))}
+@media(max-width:390px){.mud-dual-sims{gap:8px}.mud-sim-summary{padding:7px 8px}}
 .mud-rat{font-size:1.7rem;font-weight:700;line-height:1.1;letter-spacing:.01em}
 .mud-op{color:var(--text-muted,var(--text-light,#777));font-size:.85rem}
 .mud-cellline{font-size:.78rem;color:var(--text-muted,var(--text-light,#777));font-variant-numeric:tabular-nums;line-height:1.55}
@@ -2086,7 +2113,7 @@ function choiceBox(title, message, choices, opts) {
 
 /* LuCI 的 require 把模块当类工厂：必须返回 baseclass 派生的类，加载后拿到的是它的实例 */
 return baseclass.extend({
-	callRates: callRates, callCells: callCells, mergeCell: mergeCell, callStatus: callStatus, callSignal: callSignal, callSysinfo: callSysinfo, callAct: callAct, callAt: callAt, callAtHist: callAtHist,
+	callRates: callRates, callCells: callCells, mergeCell: mergeCell, callStatus: callStatus, callHomeStatus: callHomeStatus, callSignal: callSignal, callSysinfo: callSysinfo, callAct: callAct, callAt: callAt, callAtHist: callAtHist,
 	callLockGet: callLockGet, callLockFresh: callLockFresh, callLockSet: callLockSet,
 	callLockStatus: callLockStatus, waitLockJob: waitLockJob,
 	callSmsList: callSmsList, callSmsShow: callSmsShow, callSmsSend: callSmsSend, callSmsJob: callSmsJob,
