@@ -15,3 +15,6 @@ upstream/patches/*.patch whitespace=-blank-at-eol,-space-before-tab,-blank-at-eo
 platforms/ums9632/overlay/** text eol=lf
 openwrt/*.patch whitespace=-blank-at-eol,-space-before-tab,-blank-at-eof
 openwrt/patches/*.patch whitespace=-blank-at-eol,-space-before-tab,-blank-at-eof
+# Preserve the imported audio sources byte for byte for the provenance check.
+platforms/ums9632/native/kernel/ums9632/overlay/drivers/unisoc_platform/nest/audio/** -text whitespace=-blank-at-eol,-blank-at-eof
+platforms/ums9632/native/kernel/ums9632/sprd-dma-agcp.patch whitespace=-blank-at-eol,-space-before-tab,-blank-at-eof

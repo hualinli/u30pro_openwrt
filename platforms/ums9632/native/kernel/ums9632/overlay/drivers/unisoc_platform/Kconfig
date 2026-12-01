@@ -67,4 +67,5 @@ source "drivers/unisoc_platform/ase/Kconfig"
 source "drivers/unisoc_platform/pmu/Kconfig"
 source "drivers/unisoc_platform/scufreq/Kconfig"
 source "drivers/unisoc_platform/hw_random/Kconfig"
+source "drivers/unisoc_platform/nest/audio/Kconfig"
 endif

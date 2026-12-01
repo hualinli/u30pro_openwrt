@@ -1,0 +1,14 @@
+{
+  "admin/modem/voice": {
+    "title": "电话设置",
+    "order": 15,
+    "action": { "type": "view", "path": "f50pro-voice/settings" },
+    "depends": { "acl": ["luci-app-f50pro-voice"] }
+  },
+  "admin/modem/voicemail": {
+    "title": "语音信箱",
+    "order": 16,
+    "action": { "type": "view", "path": "f50pro-voice/voicemail" },
+    "depends": { "acl": ["luci-app-f50pro-voice"] }
+  }
+}

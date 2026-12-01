@@ -1,13 +1,13 @@
 {
   "kernel/ums9632/apply_overlay.py": {
     "source_sha256": "23eaf32671720ae4774749bef34d30bbfe2c226ab5ae621e9a43a8886c6f1602",
-    "sha256": "82d811bdec81d06ffd0c0663cd9c6388301d1d02337219e5fefbceb60b0a7b4f",
-    "reason": "Use explicitly registered existing source/object directories in the shared workspace; no author-home fallback or new kernel tree.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "00d462f108b723b064d9d8323fbb1448519dec573dc5f7ffc05f4017ecd05900",
+    "reason": "Use explicitly registered existing source/object directories in the shared workspace; no author-home fallback or new kernel tree.; F50-only source ownership, no display or battery fuel gauge Apply the pinned Linux 6.12.94 AGCP DMA patch to defer audio-island clock access to runtime channel allocation."
   },
   "kernel/ums9632/build_linux.py": {
     "source_sha256": "cbef9e90afb42e0999f4166b1a58b1dc5eb1e08853ae7a975cd604bec1ca7216",
-    "sha256": "6f8f7a0a0d3973e1783677a56e095fcfa8ae547ac2d177b72ee92c1d56a091ae",
-    "reason": "Use the registered existing source/object cache. Carry U30 Pro hardware bring-up flags in compiled CMDLINE_EXTEND while retaining the MU300 boot header and installer/storage ABI; do not inherit the upstream RAM-root write guard.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "4ea3f27ef58345bcca77d97db6040e3463f07c3099438fa40a28f839c03423fe",
+    "reason": "Use the registered existing source/object cache. Carry U30 Pro hardware bring-up flags in compiled CMDLINE_EXTEND while retaining the MU300 boot header and installer/storage ABI; do not inherit the upstream RAM-root write guard.; F50-only source ownership, no display or battery fuel gauge Allow modular DMA for the explicit F50 Pro audio trial. Record the exact AGCP DMA patch and module hashes in the experimental kernel receipt."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/usb/musb/musb_trace.h": {
     "source_sha256": "910b376b7ed3b209f6074530029074420c9e302babc1ca8e638d8487ac215674",
@@ -106,13 +106,13 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/Kconfig": {
     "source_sha256": "be2eeea729c778ef8009779f8b378325f3f0ded2bb5796bad8a4c823a13007ff",
-    "sha256": "7fa3e27c1b063273f8dbeaf1a628474c81448b1ae5d46074ac78b98c0c9e4113",
-    "reason": "Enable opt-in F50 Pro PMIC white LEDs and DT-derived NFC reset ownership as modules; other product autoload remains disabled.; F50-only source ownership, no display or battery fuel gauge. Enable an F50 Pro shell thermal device-tree fixup in the product configuration."
+    "sha256": "c02071ba1328c2551a4d0fd6664536b1e767499a6df55438cfad6b75f39b9df4",
+    "reason": "Enable opt-in F50 Pro PMIC white LEDs and DT-derived NFC reset ownership as modules; other product autoload remains disabled.; F50-only source ownership, no display or battery fuel gauge. Enable an F50 Pro shell thermal device-tree fixup in the product configuration. Expose the optional Unisoc audio Kconfig."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/Makefile": {
     "source_sha256": "32bbe6fc27f198862235d1db5f06e0ca71557fa7dde8e4f2421aaa9f93bba4e5",
-    "sha256": "57fb91e39dbd93d5fe67e0c208d00f601a8f5d54293b11637bc17932686df789",
-    "reason": "Wire opt-in F50 Pro LED and NFC reset modules into the shared native build. Share explicit MU3356 external-power-only boot policy across MUSB and PD. Keep incoming VBUS detection/data host, never enable internal boost; original U30 Pro path stays default.; F50-only source ownership, no display or battery fuel gauge. Link the F50 Pro shell thermal device-tree fixup into the kernel."
+    "sha256": "a4c66b086d46ac3ee016055e8c34dd6d4e6122f57c522acc2a5c10eeaf1716b9",
+    "reason": "Wire opt-in F50 Pro LED and NFC reset modules into the shared native build. Share explicit MU3356 external-power-only boot policy across MUSB and PD. Keep incoming VBUS detection/data host, never enable internal boost; original U30 Pro path stays default.; F50-only source ownership, no display or battery fuel gauge. Link the F50 Pro shell thermal device-tree fixup into the kernel. Link the Unisoc audio module directory only when enabled."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/sprd_charger/power_delivery/sc27xx_pd.c": {
     "source_sha256": "12c53116980b96cea02a3fcfc670a254eb1df8e2cf5be7ad58bfa4e6dd11e9a1",

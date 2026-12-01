@@ -1,0 +1,632 @@
+#!/usr/bin/python3
+"""Bridge one F50 Pro voice call to an authenticated Asterisk endpoint."""
+import argparse
+from array import array
+import asyncio
+from contextlib import asynccontextmanager, nullcontext
+import csv
+from dataclasses import dataclass, field
+import hmac
+import json
+import logging
+from math import sin, tau
+from pathlib import Path
+import re
+import runpy
+import signal
+import struct
+import subprocess
+import sys
+import time
+import uuid
+
+NOTIFY = '/usr/libexec/unisoc-modem/call-notify'
+AGI_PORT = 4574
+MEDIA_PORT = 9019
+AGI_KEY = Path('/etc/f50pro-voice/agi.key')
+DSP_READY = Path('/sys/devices/platform/audiocp_boot/ipc_ready')
+PCM_SCENE = Path(__file__).with_name('pcm-scene')
+SETUP_TIMEOUT = 45
+VOICEMAIL_SECONDS = 60
+NUMBER = re.compile(r'\+?[0-9]{1,20}')
+CHANNEL = re.compile(r'[A-Za-z0-9_.:-]{1,100}')
+MODEM_ERRORS = (OSError, RuntimeError, ValueError, csv.Error, subprocess.SubprocessError)
+END = b'\x00\x00\x00'
+LOG = logging.getLogger('f50pro-voice')
+VOICE_SCENE_ROUTE = (
+    ('agdsp_access_en', 'on'),
+    ('VBC_DA0_CODEC VOICE_DA0_CODEC', 'on'),
+    ('VOICE VOICE_AD0_AD1_CODEC', 'on'),
+)
+VOICE_MEDIA_ROUTE = (
+    ('VBC_DSP_VOICE_CAPTURE_TYPE', '0'),
+    ('VBC_DSP_VOICE_PCM_PLAY_MODE', '1'),
+    ('DSP_VOICE_CAP VOICE_CAP', 'on'),
+    ('DSP_VOICE_PLAY VOICE_PLAY', 'on'),
+)
+
+
+class CallError(Exception):
+    pass
+
+
+@dataclass
+class Call:
+    direction: str
+    number: str
+    channel: str | None = None
+    invite_channel: str | None = None
+    index: int | None = None
+    token: uuid.UUID = field(default_factory=uuid.uuid4)
+    deadline: float = field(default_factory=lambda: time.monotonic() + SETUP_TIMEOUT)
+    connected: asyncio.Event = field(default_factory=asyncio.Event)
+    ended: asyncio.Event = field(default_factory=asyncio.Event)
+    media_claimed: bool = False
+    release_requested: bool = False
+    voicemail: bool = False
+
+
+class Gateway:
+    def __init__(self, slot, modem, normalized_number, invite, cancel_invite, pcm_ready,
+                 ring_seconds=25, mailbox=None):
+        self.slot = slot
+        self.modem = modem
+        self.normalized_number = normalized_number
+        self.invite = invite
+        self.cancel_invite = cancel_invite
+        self.pcm_ready = pcm_ready
+        self.ring_seconds = ring_seconds
+        self.mailbox = mailbox
+        self.current = None
+        self.lock = asyncio.Lock()
+        self.refresh = asyncio.Event()
+        self.closing = False
+
+    def owns(self, row, call):
+        if row['direction'] != call.direction:
+            return False
+        if call.index is not None and row['index'] != call.index:
+            return False
+        if not row['number'] or not call.number:
+            return True
+        return self.normalized_number(row['number']) == self.normalized_number(call.number)
+
+    async def finish(self, call):
+        call.ended.set()
+        if self.current is call:
+            self.current = None
+        if call.invite_channel is not None:
+            await self.cancel_invite(call.invite_channel)
+
+    async def snapshot(self, confirm=False):
+        rows = await asyncio.to_thread(self.modem.snapshot, self.slot)
+        if not rows and confirm:
+            rows = await asyncio.to_thread(self.modem.snapshot, self.slot)
+        return rows
+
+    async def command(self, body):
+        try:
+            return await asyncio.to_thread(self.modem.command, self.slot, body)
+        except MODEM_ERRORS:
+            raise CallError('modem') from None
+
+    def require_pcm(self):
+        if not self.pcm_ready():
+            raise CallError('audio')
+
+    async def start(self, action, argument, channel):
+        if not CHANNEL.fullmatch(channel):
+            raise CallError('request')
+        if action == 'dial' and not NUMBER.fullmatch(argument):
+            raise CallError('number')
+        async with self.lock:
+            if self.closing:
+                raise CallError('stopping')
+            self.require_pcm()
+            rows = await self.snapshot(confirm=self.current is not None)
+            if action == 'dial':
+                if self.current is not None or rows:
+                    raise CallError('busy')
+                call = Call('outgoing', argument, channel=channel)
+                body = 'D' + argument + ';'
+                self.current = call
+            else:
+                call = self.current
+                if (call is None or call.token.hex != argument or call.direction != 'incoming'
+                        or call.channel is not None or not any(
+                            self.owns(row, call) and row['state'] == 'ringing-in' for row in rows)):
+                    raise CallError('gone')
+                if len(rows) != 1:
+                    raise CallError('busy')
+                call.channel = channel
+                call.deadline = time.monotonic() + SETUP_TIMEOUT
+                body = 'A'
+            try:
+                await self.command(body)
+            except CallError:
+                # The modem may have acted before its final result was lost.
+                # Discover the resulting call before admitting a new request.
+                call.release_requested = True
+                self.refresh.set()
+                raise
+            self.refresh.set()
+            return call
+
+    async def release(self, channel):
+        async with self.lock:
+            call = self.current
+            if call is not None and call.channel == channel:
+                call.release_requested = True
+                call.ended.set()
+                self.refresh.set()
+
+    async def reconcile(self):
+        async with self.lock:
+            call = self.current
+            rows = await self.snapshot(confirm=call is not None and call.index is not None)
+            if call is not None:
+                matches = [row for row in rows if self.owns(row, call)]
+                row = matches[0] if len(matches) == 1 else None
+                if row is not None:
+                    call.index = row['index']
+                has_expired = time.monotonic() >= call.deadline and (
+                    not call.connected.is_set() or not call.media_claimed)
+                if call.channel and (call.release_requested or has_expired):
+                    call.ended.set()
+                    if row is not None and len(rows) == 1:
+                        await self.command('+CHUP')
+                        # Wait for CLCC to confirm the call cleared. Do not
+                        # retry the write or admit a new call in the meantime.
+                        call.channel = None
+                        call.release_requested = True
+                        return
+                    if row is None and call.index is None and not has_expired:
+                        return
+                    if row is not None:
+                        return
+                    await self.finish(call)
+                elif (row is None and (call.index is not None or has_expired)):
+                    await self.finish(call)
+                elif row is not None and call.channel and row['state'] == 'active':
+                    call.connected.set()
+                return
+
+            if self.closing or len(rows) != 1 or rows[0]['state'] != 'ringing-in' or not self.pcm_ready():
+                return
+            row = rows[0]
+            call = Call('incoming', row['number'], index=row['index'])
+            self.current = call
+            # Keep the same lifetime even if nobody answers the SIP call.
+            await self.invite(call.token.hex)
+
+    async def monitor(self):
+        unavailable = False
+        while True:
+            if self.current is None:
+                await self.refresh.wait()
+            else:
+                try:
+                    await asyncio.wait_for(self.refresh.wait(), 1)
+                except TimeoutError:
+                    pass
+            self.refresh.clear()
+            try:
+                await self.reconcile()
+                unavailable = False
+            except (CallError, *MODEM_ERRORS):
+                if not unavailable:
+                    LOG.warning('Call state unavailable')
+                unavailable = True
+
+    async def claim_media(self, token):
+        async with self.lock:
+            call = self.current
+            if (call is None or call.token.bytes != token or call.ended.is_set()
+                    or not call.connected.is_set() or call.media_claimed):
+                raise CallError('media')
+            self.require_pcm()
+            call.media_claimed = True
+            return call
+
+    async def caller(self, token, channel):
+        async with self.lock:
+            call = self.current
+            if (call is None or call.token.hex != token or call.direction != 'incoming'
+                    or call.ended.is_set()
+                    or not re.fullmatch(r'Local/' + token + r'@f50-invite-[0-9a-f]+;2', channel)):
+                raise CallError('gone')
+            call.invite_channel = channel
+            return call.number
+
+    async def select_voicemail(self, token, channel):
+        async with self.lock:
+            call = self.current
+            if (self.closing or call is None or call.token.hex != token or call.invite_channel != channel
+                    or call.ended.is_set() or call.channel is not None or not self.mailbox):
+                return False
+            self.require_pcm()
+            call.voicemail = self.mailbox.can_record()
+            return call.voicemail
+
+    async def shutdown(self):
+        self.closing = True
+        async with self.lock:
+            call = self.current
+            if call is None:
+                return
+            if call.channel is None:
+                await self.finish(call)
+                return
+            call.release_requested = True
+            call.ended.set()
+        await self.reconcile()
+
+
+async def read_agi(reader):
+    env = {}
+    for _ in range(64):
+        raw = await reader.readline()
+        if not raw:
+            raise CallError('connection')
+        if raw in (b'\n', b'\r\n'):
+            return env
+        name, colon, value = raw.decode().strip().partition(':')
+        if colon:
+            env[name] = value.strip()
+    raise CallError('request')
+
+
+async def agi_set(reader, writer, name, value):
+    writer.write(f'SET VARIABLE {name} {value}\n'.encode())
+    await writer.drain()
+    response = await asyncio.wait_for(reader.readline(), 5)
+    if response.rstrip() != b'200 result=1':
+        raise CallError('connection')
+
+
+async def wait_connected(reader, call):
+    tasks = [asyncio.create_task(promise) for promise in (
+        call.connected.wait(), call.ended.wait(), reader.readline())]
+    try:
+        done, _ = await asyncio.wait(tasks, timeout=SETUP_TIMEOUT,
+                                     return_when=asyncio.FIRST_COMPLETED)
+        return tasks[0] in done and tasks[2] not in done and not call.ended.is_set()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def fastagi(reader, writer, gateway, key):
+    channel, call = '', None
+    try:
+        request = await asyncio.wait_for(read_agi(reader), 5)
+        if not hmac.compare_digest(key, request.get('agi_arg_1', '').encode('utf-8')):
+            raise CallError('authentication')
+        action = request.get('agi_network_script', '').lstrip('/')
+        channel = request.get('agi_uniqueid', '')
+        arg = request.get('agi_extension', '')
+        if action == 'hangup':
+            await gateway.release(channel)
+            return
+        if action == 'caller':
+            number = await gateway.caller(arg, request.get('agi_channel', ''))
+            await agi_set(reader, writer, 'F50_CALLER', number if NUMBER.fullmatch(number) else 'anonymous')
+            await agi_set(reader, writer, 'F50_RING_SECONDS', gateway.ring_seconds)
+            await agi_set(reader, writer, 'F50_MAILBOX_ENABLED', int(gateway.mailbox is not None))
+            return
+        if action == 'voicemail':
+            allowed = await gateway.select_voicemail(arg, request.get('agi_channel', ''))
+            await agi_set(reader, writer, 'F50_VOICEMAIL', int(allowed))
+            return
+        if action not in ('dial', 'answer'):
+            raise CallError('request')
+        call = await gateway.start(action, arg, channel)
+        if not await wait_connected(reader, call):
+            raise CallError('gone')
+        await agi_set(reader, writer, 'F50_MEDIA', str(call.token))
+    except (CallError, *MODEM_ERRORS, TimeoutError, UnicodeError):
+        if call is not None:
+            await gateway.release(channel)
+    finally:
+        writer.close()
+        await asyncio.gather(writer.wait_closed(), return_exceptions=True)
+
+
+async def pcm_process(tool, card, device):
+    playback = tool == 'aplay'
+    # MU3356 Android's INCALL_RECORD and INCALL_MUSIC hardware parameters.
+    rate, period, buffer = ('16000', '640', '1280') if playback else ('8000', '320', '2560')
+    return await asyncio.create_subprocess_exec(
+        tool, '-q', '-D', f'hw:CARD={card},DEV={device}', '-t', 'raw',
+        '-c', '1', '-r', rate, '-f', 'S16_LE', '--period-size', period, '--buffer-size', buffer,
+        stdin=asyncio.subprocess.PIPE if playback else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL if playback else asyncio.subprocess.PIPE)
+
+
+async def stop_process(process):
+    if process.returncode is None:
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            pass
+        try:
+            await asyncio.wait_for(process.wait(), 2)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+
+
+async def mixer(card, operation, name, *values):
+    process = await asyncio.create_subprocess_exec(
+        'amixer', '-c', card, operation, f'name={name}', *values,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(), 5)
+    finally:
+        await stop_process(process)
+    if process.returncode:
+        raise CallError(f'mixer control unavailable: {name}')
+    match = re.search(rb'^\s*:\s*values=(on|off|\d+)\s*$', output, re.MULTILINE)
+    if not match:
+        raise CallError(f'mixer value unavailable: {name}')
+    return match[1].decode()
+
+
+@asynccontextmanager
+async def mixer_routes(card, controls):
+    changed = []
+    try:
+        for name, value in controls:
+            old = await mixer(card, 'cget', name)
+            if old != value:
+                changed.append((name, old))
+                if await mixer(card, 'cset', name, value) != value:
+                    raise CallError(f'mixer value rejected: {name}')
+        yield
+    finally:
+        for name, old in reversed(changed):
+            try:
+                await mixer(card, 'cset', name, old)
+            except (CallError, OSError, TimeoutError):
+                LOG.warning('Could not restore mixer control %s', name)
+
+
+@asynccontextmanager
+async def pcm_scene(card):
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, '-B', str(PCM_SCENE), card,
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE)
+    try:
+        if await asyncio.wait_for(process.stdout.readline(), 5) != b'ready\n':
+            raise CallError('PCM 5 did not start')
+        yield
+    finally:
+        await stop_process(process)
+
+
+@asynccontextmanager
+async def voice_routes(card, lock):
+    try:
+        async with (lock, mixer_routes(card, VOICE_SCENE_ROUTE), pcm_scene(card),
+                    mixer_routes(card, VOICE_MEDIA_ROUTE)):
+            yield
+    except (CallError, OSError, TimeoutError) as error:
+        LOG.warning('Call audio route failed: %s', error)
+        raise
+
+
+async def from_phone(capture, writer, record=None):
+    while True:
+        media = await capture.readexactly(320)
+        if record is not None:
+            record(media)
+        writer.write(b'\x10\x01\x40' + media)
+        await asyncio.wait_for(writer.drain(), 2)
+
+
+async def to_phone(reader, playback):
+    previous = None
+    while True:
+        kind, length = struct.unpack('!BH', await reader.readexactly(3))
+        if kind == 0 and length == 0:
+            return
+        if (kind == 0x10 and 0 < length <= 3200 and length % 2 == 0):
+            samples = array('h')
+            samples.frombytes(await reader.readexactly(length))
+            output = array('h')
+            # AudioSocket is 8 kHz; keep interpolation continuous across frames.
+            for sample in samples:
+                output.append(sample if previous is None else (previous + sample) // 2)
+                output.append(sample)
+                previous = sample
+            playback.write(output.tobytes())
+            await asyncio.wait_for(playback.drain(), 2)
+        elif kind == 0x03 and length == 1:
+            await reader.readexactly(length)
+        else:
+            raise CallError('frame')
+
+
+async def mailbox_prompt(playback, prompted, max_seconds):
+    # Prime the 16 kHz playback buffer, then send a short tone and silence.
+    tone = struct.pack('<320h', *(round(4000 * sin(tau * 600 * i / 16000)) for i in range(320)))
+    silence = bytes(len(tone))
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    for frame in range(30 + max_seconds * 50):
+        if frame == 30:
+            prompted.set()
+        playback.write(tone if 10 <= frame < 25 else silence)
+        await asyncio.wait_for(playback.drain(), 2)
+        await asyncio.sleep(max(0, start + (frame + 1) * 0.02 - loop.time()))
+
+
+async def mailbox_peer(reader):
+    while True:
+        kind, length = struct.unpack('!BH', await reader.readexactly(3))
+        if kind == 0 and not length:
+            return
+        await reader.readexactly(length)
+
+
+async def media_socket(reader, writer, gateway, launch, routes=nullcontext):
+    call, processes, tasks = None, [], []
+    try:
+        handshake = await asyncio.wait_for(reader.readexactly(19), 5)
+        if handshake[:3] != b'\x01\x00\x10':
+            raise CallError('handshake')
+        call = await gateway.claim_media(handshake[3:])
+        async with routes():
+            with gateway.mailbox.record(call) if call.voicemail else nullcontext() as recording:
+                await bridge_media(reader, writer, call, launch, recording)
+    except (CallError, OSError, TimeoutError, asyncio.IncompleteReadError):
+        pass
+    finally:
+        if call is not None and call.channel is not None:
+            await gateway.release(call.channel)
+        if not writer.is_closing():
+            writer.write(END)
+            await asyncio.gather(asyncio.wait_for(writer.drain(), 1), return_exceptions=True)
+        writer.close()
+        await asyncio.gather(writer.wait_closed(), return_exceptions=True)
+
+
+async def bridge_media(reader, writer, call, launch, recording):
+    processes, tasks = [], []
+    try:
+        for command in ('arecord', 'aplay'):
+            processes.append(await launch(command))
+        capture, playback = processes[0].stdout, processes[1].stdin
+        if recording is None:
+            streams = (from_phone(capture, writer), to_phone(reader, playback))
+        else:
+            prompted = asyncio.Event()
+
+            def record(samples):
+                if prompted.is_set() and recording.getnframes() < VOICEMAIL_SECONDS * 8000:
+                    recording.writeframesraw(samples)
+
+            streams = (from_phone(capture, writer, record),
+                       mailbox_prompt(playback, prompted, VOICEMAIL_SECONDS), mailbox_peer(reader))
+        tasks = [asyncio.create_task(promise) for promise in (*streams, call.ended.wait())]
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            try:
+                task.result()
+            except (asyncio.IncompleteReadError, ConnectionError):
+                pass
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(*(stop_process(process) for process in processes))
+
+
+async def asterisk_cli(command):
+    result = await asyncio.create_subprocess_exec(
+        'asterisk', '-rx', command,
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL)
+    # Asterisk's CLI can wait while the local channel rings.
+    asyncio.create_task(result.wait())
+
+
+async def invite(token):
+    await asterisk_cli(f'channel originate Local/{token}@f50-invite/n extension {token}@f50-incoming')
+
+
+async def cancel_invite(channel):
+    await asterisk_cli(f'channel request hangup {channel}')
+
+
+async def listen_for_calls(gateway, voice_hint):
+    process = await asyncio.create_subprocess_exec(
+        'ucode', '/usr/libexec/unisoc-modem/call-notify-events.uc',
+        stdout=asyncio.subprocess.PIPE)
+    try:
+        async for raw in process.stdout:
+            event = json.loads(raw)
+            if event.get('ready') is True or voice_hint(event):
+                gateway.refresh.set()
+        raise RuntimeError('Lost the modem event subscription')
+    finally:
+        await stop_process(process)
+
+
+def call_pcm_ready(card_path, capture, playback, dsp_ready=DSP_READY):
+    devices = ('pcm5c', 'pcm5p', f'pcm{capture}c', f'pcm{playback}p')
+    try:
+        return dsp_ready.read_text().strip() == '1' and all(
+            (card_path / device / 'info').is_file() for device in devices)
+    except OSError:
+        return False
+
+
+async def run(args):
+    if Path('/etc/mu300/model').read_text().strip() != 'f50pro':
+        raise RuntimeError('F50 Pro required')
+    notifier = runpy.run_path(NOTIFY)
+    key = AGI_KEY.read_bytes().strip()
+    if not re.fullmatch(rb'[0-9a-f]{64}', key) or AGI_KEY.stat().st_mode & 0o077:
+        raise ValueError('FastAGI requires a private 64-character hexadecimal key')
+    card_path = Path('/proc/asound') / args.card
+    mailbox = runpy.run_path(str(Path(__file__).with_name('mailbox.py')))['Mailbox']() if args.voicemail else None
+
+    gateway = Gateway(args.slot, notifier['ModemOwner'](True), notifier['number_key'],
+                      invite, cancel_invite,
+                      lambda: call_pcm_ready(card_path, args.capture, args.playback), args.ring_seconds, mailbox)
+    agi = await asyncio.start_server(lambda r, w: fastagi(r, w, gateway, key),
+                                     '127.0.0.1', AGI_PORT, limit=4096)
+
+    async def launch(command):
+        device = args.capture if command == 'arecord' else args.playback
+        return await pcm_process(command, args.card, device)
+
+    route_lock = asyncio.Lock()
+
+    def routes():
+        return voice_routes(args.card, route_lock)
+
+    stopped = asyncio.Event()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stopped.set)
+    async with agi:
+        media = await asyncio.start_server(lambda r, w: media_socket(r, w, gateway, launch, routes),
+                                           '127.0.0.1', MEDIA_PORT)
+        async with media:
+            tasks = [asyncio.create_task(task) for task in (
+                listen_for_calls(gateway, notifier['voice_hint']), gateway.monitor(), stopped.wait())]
+            try:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    task.result()
+            finally:
+                agi.close()
+                media.close()
+                try:
+                    await gateway.shutdown()
+                except (CallError, *MODEM_ERRORS):
+                    LOG.warning('Could not confirm cellular call release during shutdown')
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--slot', type=int, choices=(0, 1), required=True)
+    parser.add_argument('--card', default='sprdphonesc2730')
+    parser.add_argument('--capture', type=int, default=9)
+    parser.add_argument('--playback', type=int, default=18)
+    parser.add_argument('--ring-seconds', type=int, choices=range(10, 26), default=25, metavar='10-25')
+    parser.add_argument('--voicemail', action='store_true')
+    args = parser.parse_args()
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', args.card) or any(
+            device not in range(256) for device in (args.capture, args.playback)):
+        parser.error('invalid PCM identifiers')
+    logging.basicConfig(level=logging.INFO, format='%(name)s: %(message)s')
+    asyncio.run(run(args))
+
+
+if __name__ == '__main__':
+    main()

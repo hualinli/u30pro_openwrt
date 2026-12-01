@@ -1,0 +1,47 @@
+#!/usr/bin/python3
+"""LuCI RPC for SIP status and completed voicemail messages."""
+import json
+import re
+import runpy
+import subprocess
+import sys
+
+METHODS = {'status': {}, 'messages': {}, 'remove': {'id': 'String'}}
+MAILBOX = '/usr/libexec/f50pro-voice/mailbox.py'
+
+
+def status():
+    service = subprocess.run(['ubus', 'call', 'service', 'list', '{"name":"f50pro-voice"}'],
+                             capture_output=True, text=True, timeout=2)
+    instances = json.loads(service.stdout or '{}').get('f50pro-voice', {}).get('instances', {})
+    running = any(instance.get('running') is True for instance in instances.values())
+    sip = subprocess.run(['asterisk', '-rx', 'pjsip show aor f50-sip'],
+                         capture_output=True, text=True, timeout=3).stdout
+    configured = bool(re.search(r'^\s*Aor:\s+f50-sip(?:\s|$)', sip, re.M))
+    contacts = len(re.findall(r'^\s*Contact:\s+f50-sip/', sip, re.M)) if configured else 0
+    return {'running': running, 'configured': configured, 'contacts': contacts}
+
+
+def call(method, request):
+    if method == 'status':
+        return status()
+    mailbox = runpy.run_path(MAILBOX)['Mailbox']()
+    if method == 'messages':
+        return {'messages': mailbox.messages()}
+    if method == 'remove' and isinstance(request.get('id'), str):
+        return {'ok': mailbox.delete(request['id'])}
+    return {'ok': False}
+
+
+if __name__ == '__main__':
+    try:
+        if sys.argv[1:] == ['list']:
+            result = METHODS
+        elif len(sys.argv) == 3 and sys.argv[1] == 'call' and sys.argv[2] in METHODS:
+            request = json.loads(sys.stdin.readline(4096) or '{}')
+            result = call(sys.argv[2], request if isinstance(request, dict) else {})
+        else:
+            result = {'ok': False}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        result = {'ok': False}
+    print(json.dumps(result))

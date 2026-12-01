@@ -1,0 +1,49 @@
+#!/bin/sh /etc/rc.common
+USE_PROCD=1
+START=95
+STOP=10
+
+start_service() {
+	config_load f50pro_voice
+	local enabled slot card capture playback ring_seconds voicemail audio_status setup
+	config_get_bool enabled gateway enabled 0
+	[ "$enabled" = 1 ] || return 0
+	config_get slot gateway slot 0
+	config_get card gateway card sprdphonesc2730
+	config_get capture gateway capture 9
+	config_get playback gateway playback 18
+	config_get ring_seconds gateway ring_seconds 25
+	config_get_bool voicemail gateway voicemail 0
+	for tool in asterisk amixer arecord aplay python3; do
+		command -v "$tool" >/dev/null || {
+			logger -t f50pro-voice "Missing dependency: $tool"
+			return 1
+		}
+	done
+	if ! audio_status="$(/usr/bin/python3 -B /usr/libexec/f50pro-voice/prepare-audio 2>&1)"; then
+		logger -t f50pro-voice "$audio_status"
+		return 1
+	fi
+	if ! setup="$(/usr/bin/python3 -B /usr/libexec/f50pro-voice/setup-asterisk 2>&1)"; then
+		logger -t f50pro-voice "$setup"
+		return 1
+	fi
+	if ! pidof asterisk >/dev/null; then
+		if [ "$setup" = managed ] && [ "$(uci -q get asterisk.general.enabled)" != 1 ]; then
+			uci set asterisk.general.enabled=1 && uci commit asterisk || return 1
+		fi
+		/etc/init.d/asterisk start || return 1
+	fi
+	procd_open_instance
+	procd_set_param command /usr/bin/python3 -B /usr/libexec/f50pro-voice/gateway \
+		--slot "$slot" --card "$card" --capture "$capture" --playback "$playback" --ring-seconds "$ring_seconds"
+	[ "$voicemail" = 1 ] && procd_append_param command --voicemail
+	procd_set_param respawn 3600 5 5
+	procd_set_param term_timeout 60
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger f50pro_voice
+}

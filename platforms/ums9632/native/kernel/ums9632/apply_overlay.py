@@ -2,7 +2,7 @@
 """Apply reviewed U30Pro source overlay to the isolated upstream tree."""
 from pathlib import Path
 import os
-import shutil,json,hashlib
+import shutil,json,hashlib,subprocess
 PROJECT=Path(__file__).resolve().parents[2]
 PORT=PROJECT/'kernel/ums9632';BASE=Path(os.environ['U30PRO_WORKSPACE']).resolve();TREE=Path(os.environ['U30PRO_KERNEL_SOURCE']).resolve()
 assert TREE.resolve().is_relative_to(BASE.resolve()) and (TREE/'Makefile').is_file()
@@ -66,4 +66,24 @@ if '\nconfig CMDLINE_EXTEND\n' not in s:
  assert s.count(anchor)==1
  extra='config CMDLINE_EXTEND\n\tbool "Append built-in arguments to the bootloader command line"\n\thelp\n\t  Retain bootloader arguments and append CONFIG_CMDLINE using the\n\t  existing generic OF command-line extension implementation.\n\n'
  p.write_text(s.replace(anchor,extra+anchor))
+
+# Linux 6.12 enables the AGCP DMA clock before the audio island is available.
+# Pin both versions of the stable source so an unknown tree fails at prepare.
+dma = TREE / 'drivers/dma/sprd-dma.c'
+dma_patch = PORT / 'sprd-dma-agcp.patch'
+dma_source = dma.read_bytes()
+dma_base = '719bba91c30d1c6a00af72d90ecdcd6b67256f4f1a3d85bb592a01355b3d04ea'
+dma_fixed = 'de97012cd1dd24a10e73461d088e52405b4df94200a0edb561315541c4873934'
+if hashlib.sha256(dma_patch.read_bytes()).hexdigest() != '953501523766a7d2e227db4c8d34098974243162199b5c426eb8f3b399b2b27c':
+ raise ValueError('Unexpected Spreadtrum AGCP DMA patch')
+dma_sha = hashlib.sha256(dma_source).hexdigest()
+if dma_sha != dma_fixed:
+ if dma_sha != dma_base:
+  raise ValueError('Unexpected Linux 6.12 Spreadtrum DMA source: ' + dma_sha)
+ result = subprocess.check_output(
+  ['patch', '--batch', '--fuzz=0', '--silent', '-o', '-', str(dma),
+   str(dma_patch)])
+ if hashlib.sha256(result).hexdigest() != dma_fixed:
+  raise ValueError('Unexpected Spreadtrum AGCP DMA patch result')
+ dma.write_bytes(result)
 print('PORT_OVERLAY_APPLIED',TREE)

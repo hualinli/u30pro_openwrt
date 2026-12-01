@@ -52,7 +52,8 @@ if a.profile in ['hardware-stock-mm','hardware-native-buses','hardware-native-i2
 if a.profile=='hardware-native-buses':required+=['CONFIG_I2C_SPRD=y','CONFIG_DMADEVICES=y','CONFIG_DMA_ENGINE=y','CONFIG_DMA_VIRTUAL_CHANNELS=y','CONFIG_SPRD_DMA=y']
 if a.profile in ['hardware-native-i2c','hardware-native-i2c-fwdiag','hardware-native-kexec-fwdiag','hardware-native-kexec-linkdiag','hardware-native-kexec-i2cdiag','hardware-native-kexec-charger','hardware-native-kexec-adc','hardware-native-kexec-fgu','hardware-native-kexec-modem']:
  required.append('CONFIG_I2C_SPRD=y')
- assert '# CONFIG_DMADEVICES is not set' in cfg
+ if a.profile!='hardware-native-kexec-modem' or 'CONFIG_UNISOC_AUDIO=m' not in cfg:
+  assert '# CONFIG_DMADEVICES is not set' in cfg
 if a.profile=='hardware-early-ramcon':required.append('CONFIG_U30PRO_EARLY_RAMCON=y')
 else:assert 'CONFIG_U30PRO_EARLY_RAMCON=y' not in cfg
 if a.profile=='hardware-timed-reset':required+=['CONFIG_U30PRO_TIMED_RESET=y','CONFIG_U30PRO_TIMED_RESET_STAGE='+str(a.reset_stage),'CONFIG_U30PRO_TIMED_RESET_SECONDS=41']
@@ -84,4 +85,9 @@ if a.configure_only:print('configured only: '+str(OUT/'.config'));raise SystemEx
 subprocess.run(make+['-j'+str(a.jobs),'Image','modules'],cwd=TREE,env=env,check=True)
 h=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
 report={'version':(OUT/'include/config/kernel.release').read_text().strip(),'profile':a.profile,'diagnostic_prevents_normal_boot':a.profile=='hardware-timed-reset','diagnostic_dependency_relaxation':a.profile in ['hardware-native-i2c-fwdiag','hardware-native-kexec-fwdiag'],'reset_stage':a.reset_stage if a.profile=='hardware-timed-reset' else None,'timed_reset_selector_kind':'volatile-readonly-u32pair-ms' if a.profile=='hardware-timed-reset' else None,'config_sha256':h(OUT/'.config'),'image_sha256':h(OUT/'arch/arm64/boot/Image'),'image_bytes':(OUT/'arch/arm64/boot/Image').stat().st_size,'diagnostic_charger_link_only':a.profile in ['hardware-native-kexec-linkdiag','hardware-native-kexec-i2cdiag'],'native_SGM41513_driver':a.profile in ['hardware-native-kexec-charger','hardware-native-kexec-adc','hardware-native-kexec-fgu','hardware-native-kexec-modem'],'native_UMP965x_ADC_driver':a.profile in ['hardware-native-kexec-adc','hardware-native-kexec-fgu','hardware-native-kexec-modem'],'native_modem_drivers':a.profile=='hardware-native-kexec-modem','native_UMP965x_FGU_driver':False,'source_overlay':{p.relative_to(PORT/'overlay').as_posix():h(p) for p in sorted((PORT/'overlay').rglob('*')) if p.is_file()},'build_identity':{k:env[k] for k in ['KBUILD_BUILD_USER','KBUILD_BUILD_HOST','KBUILD_BUILD_VERSION','KBUILD_BUILD_TIMESTAMP','SOURCE_DATE_EPOCH']},'device_boot_verified':False}
+if 'CONFIG_UNISOC_AUDIO=m' in cfg:
+ report['audio_dma'] = {
+  'patch_sha256': h(PORT/'sprd-dma-agcp.patch'),
+  'module_sha256': h(OUT/'drivers/dma/sprd-dma.ko'),
+ }
 (OUT/'u30pro-build.json').write_text(json.dumps(report,indent=2));print(json.dumps({k:v for k,v in report.items() if k!='source_overlay'}))
