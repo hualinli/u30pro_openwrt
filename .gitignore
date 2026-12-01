@@ -48,6 +48,7 @@ upstream/out-*/
 # U30 Pro source-only port: reuse registered external caches, never vendor them.
 /.cache/
 /tools/build-layout.local.json
+/tools/sms-forward/bark-ntfy.local.json
 /build/
 *.cpio
 *.cpio.gz

@@ -52,6 +52,12 @@ boot、vendor_boot、init_boot，保留 vendor_boot 内的本机 DTB，并同步
 在脚本内等待各个推送命令结束，全部成功后返回 0。15 秒内没有结束会显示超时。
 配置页的投递记录只显示结果。
 
+同时转发到 Bark 和 ntfy 可使用仓库里的
+[`tools/sms-forward/bark-ntfy.sh`](../../tools/sms-forward/bark-ntfy.sh)。复制同目录的
+`bark-ntfy.example.json` 为 `bark-ntfy.local.json`，填入推送地址与可选的 ntfy Token。
+配置文件已加入 Git 忽略规则。将脚本和配置放入 `/etc/sms-forward.d/`，两份文件设为
+`root:sms-forward`、`0640`。在 LuCI 选择自定义脚本并填写 `bark-ntfy.sh`。
+
 ## 版本信息
 
 包内 `docs/KERNEL-BUILD.json` 和 `docs/HARDWARE-RUNTIME.json` 记录配套内核与硬件

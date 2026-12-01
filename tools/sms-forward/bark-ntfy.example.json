@@ -1,0 +1,11 @@
+{
+  "bark": {
+    "enabled": true,
+    "url": "https://bark.example.invalid/YOUR_DEVICE_KEY"
+  },
+  "ntfy": {
+    "enabled": true,
+    "url": "https://ntfy.example.invalid/YOUR_TOPIC",
+    "token": ""
+  }
+}
