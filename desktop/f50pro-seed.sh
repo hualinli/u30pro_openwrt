@@ -8,7 +8,7 @@ f50pro_seed() {
     [ "$version" = "$KERNEL" ]
     for sha in "$kernel_sha" "$image_sha"; do
         [ "${#sha}" = 64 ]
-        case "$sha" in *[!0-9a-f]*) exit 1;; esac
+        case "$sha" in *[!0-9a-f]*) return 1;; esac
     done
     [ "$(sha256sum "$release/system.squashfs" | cut -d' ' -f1)" = "$image_sha" ]
     system=$M/f50pro-system
