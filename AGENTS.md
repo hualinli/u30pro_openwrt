@@ -7,6 +7,8 @@
   for the product definition, `devices/f50pro/overlay` for product services,
   and `platforms/ums9632` for shared platform sources. The `u30pro` identifier
   remains part of the platform, installer and build-cache interfaces.
+- Keep experimental SIP telephony, outbound dialing diagnostics and the audio
+  kernel port on `f50pro-voice`. Build the daily firmware from `f50pro-slim`.
 - Preserve MU3356 SIM routing, USB/Type-C, power, thermal and native transport
   ownership. Keep the retired screen, battery UI, MU5358 card mapping and
   traffic CSV features out of this branch.
