@@ -38,12 +38,7 @@ RUNTIME = WORK / 'artifacts/u30pro-runtime'
 KERNEL = Path(LAYOUT['kernel_objects'])
 ROOT_IMAGE = LAYOUT['rootfs_image']
 VOICE_TRIAL = os.environ.get('F50PRO_VOICE_TRIAL') == '1'
-VOICE_PLUGIN = TOP / 'openwrt/luci-app-f50pro-voice'
-VOICE_PACKAGES = (
-    'alsa-utils', 'asterisk-pjsip', 'asterisk-res-agi', 'asterisk-app-audiosocket',
-    'asterisk-res-clioriginate', 'asterisk-res-rtp-asterisk',
-    'asterisk-bridge-simple', 'asterisk-codec-ulaw', 'cgi-io',
-)
+VOICE_OVERLAY = TOP / 'devices/f50pro/audio-trial'
 VOICE_MODULES = {
     'sprd-dma.ko', 'virt-dma.ko', 'snd.ko', 'snd-timer.ko', 'snd-pcm.ko',
     'snd-compress.ko', 'snd-soc-core.ko', 'audio-misc.ko', 'audio-card.ko',
@@ -809,11 +804,11 @@ def stage_voice_trial(report):
     existing = {path for directory in autoload for path in directory.glob('*')}
     command = apk_command()
     for attempt in range(3):
-        result = subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', *VOICE_PACKAGES])
+        result = subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', 'alsa-utils'])
         if result.returncode == 0:
             break
     else:
-        raise ValueError('Voice runtime packages could not be installed')
+        raise ValueError('ALSA tools could not be installed')
     for directory in autoload:
         for path in set(directory.glob('*')) - existing:
             path.unlink()
@@ -822,23 +817,21 @@ def stage_voice_trial(report):
         if distro_modules.is_symlink():
             raise ValueError('Unexpected distribution module directory')
         shutil.rmtree(distro_modules)
-    materialize_package_users()
-    copy_tree(VOICE_PLUGIN / 'root', ROOT)
-    copy_tree(VOICE_PLUGIN / 'htdocs', ROOT/'www')
-    enable_service(ROOT, 'f50pro-voice')
+    copy_tree(VOICE_OVERLAY, ROOT)
     # APK can recreate distribution directories previously stripped by the
     # immutable root stage. Reapply the same policy after installing voice.
     runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['install_runtime'](ROOT)
-    for relative in ('usr/sbin/asterisk', 'usr/bin/arecord', 'usr/bin/aplay',
-                     'usr/lib/asterisk/modules/res_agi.so',
-                     'usr/lib/asterisk/modules/app_audiosocket.so',
-                     'usr/libexec/f50pro-voice/prepare-audio',
-                     'usr/libexec/f50pro-voice/setup-asterisk',
-                     'usr/libexec/f50pro-voice/gateway', 'usr/libexec/f50pro-voice/pcm-scene',
-                     'usr/libexec/f50pro-voice/mailbox.py', 'usr/libexec/f50pro-voice/mailbox-audio',
-                     'usr/libexec/rpcd/f50pro_voice'):
+    for relative in ('usr/bin/amixer', 'usr/bin/arecord', 'usr/bin/aplay',
+                     'usr/libexec/f50pro-audio/prepare-audio', 'usr/libexec/f50pro-audio/pcm-scene',
+                     'usr/libexec/f50pro-audio/check-audio'):
         if not (ROOT/relative).is_file():
-            raise ValueError('Incomplete voice runtime: '+relative)
+            raise ValueError('Incomplete ALSA trial runtime: '+relative)
+    if any(name.startswith(('asterisk', 'luci-app-f50pro-voice')) for name in installed_packages()):
+        raise ValueError('Unexpected SIP package in the audio trial root')
+    for relative in ('etc/asterisk', 'etc/init.d/f50pro-voice', 'usr/libexec/f50pro-voice',
+                     'usr/libexec/rpcd/f50pro_voice', 'usr/share/luci/menu.d/luci-app-f50pro-voice.json'):
+        if os.path.lexists(ROOT/relative):
+            raise ValueError('Unexpected SIP runtime in the audio trial root: '+relative)
 
 
 def package():
@@ -900,8 +893,8 @@ def assemble_package(report):
         raise ValueError('Prepared root product differs from requested release')
     release = runpy.run_path(str(TOP/'tools/release-identity.py'))['identify'](TOP,MODEL['id'],report['version'])
     if VOICE_TRIAL:
-        release['image_version'] += '-voice-trial'
-        release['package_name'] += '-voice-trial'
+        release['image_version'] += '-audio-trial'
+        release['package_name'] += '-audio-trial'
         release['experimental'] = 'voice-audio'
     release['android_models']=MODEL['android_models']
     release['distribution'] = 'full-installer'

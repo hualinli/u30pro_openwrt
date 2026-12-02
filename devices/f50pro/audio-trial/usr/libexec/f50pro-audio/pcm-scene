@@ -107,4 +107,4 @@ if __name__ == '__main__':
     try:
         main(sys.argv[1])
     except (OSError, RuntimeError) as error:
-        raise SystemExit(f'f50pro-voice: {error}')
+        raise SystemExit(f'f50pro-audio: {error}')

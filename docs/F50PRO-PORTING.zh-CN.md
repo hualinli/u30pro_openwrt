@@ -562,14 +562,11 @@ python3 tools/build-release.py run --profiles f50pro-6.12 --label f50pro-voice-a
 
 实验 Image 和五个音频模块已完成 6.12.94 交叉编译与 modpost 链接检查，
 ALSA、DMA 和音频模块的版本及装载依赖通过离线验证。使用
-`tools/u30pro-build-all.py --voice-audio` 可生成单独标记的语音实验整包，
+`tools/u30pro-build-all.py --voice-audio` 可生成单独标记的音频实验整包，
 仍执行 Android 签名和干净重装校验。默认打包仍要求普通内核。
 
-用户态 SIP 电话设置和语音信箱位于
-[`openwrt/luci-app-f50pro-voice`](../openwrt/luci-app-f50pro-voice/README.md)。
-在 OpenWrt 容器中使用 Asterisk 23.1 验证了认证后的 SIP 呼入、呼出、PCM
-回环。实机阶段先验证 DSP 启动、驱动绑定和上述 PCM 的注册，
-再接入实际蜂窝通话来测双向录放。
+早期 SIP、Asterisk 和语音信箱实验保存在 `d30d3a36`。当前分支
+用本机 ALSA 命令验证 DSP 和通话 PCM，见[音频试验流程](#本机音频试验流程)。
 
 首个语音实验整包已在这台 MU3356 上从 Android 干净安装。只读系统、独立
 数据层及蜂窝联网正常。手动加载 `sprd-dma` 时内核发生异步 SError，
@@ -638,6 +635,37 @@ OpenWrt 的 SIP 外拨与经现有 AT owner 的直接外拨均收到基带的 `C
 返回 OpenWrt 的热重启到达 `switch-root`，但管理连接未恢复，设备回到 Android。
 重试进入芯片故障转储模式，随后仍回到 Android。正常关机、断电 20 秒后的
 一次性 OpenWrt 启动同样短暂枚举了 OpenWrt USB，随后进入故障转储并回到 Android。
+
+### 本机音频试验流程
+
+音频试验包标为 `-audio-trial`，包含与内核匹配的驱动、ALSA 工具和
+手动诊断命令。设备启动时由正常的基带服务维持通话控制，音频诊断按需执行。
+
+- `/usr/libexec/f50pro-audio/check-audio probe` 加载音频模块，等待原厂
+  DSP 实际应答，并检查 PCM 5 的两路及 PCM 9、18 是否注册。重启及断电后
+  各做一次，记录 DSP 就绪和模块加载错误。
+- 已通过既有 AT owner 确认测试通话进入 `ACTIVE` 时执行
+  `/usr/libexec/f50pro-audio/check-audio echo --seconds 6`。它保存混音器当前值，
+  依次启动 PCM 5、打开 PCM 9 采集和 PCM 18 回放，然后送出一声提示音、留出说话时间，再用两声短音提示回放。
+  采集全程在内存中，完成或失败后关闭流并恢复混音器。通话的接听与挂断由
+  实机验收时单独控制。
+- `python3 -B openwrt/tests/f50pro-audio.py` 用模拟设备验证 DSP 就绪、
+  路由顺序、音频转换、短读和静音后的清理。软件录放回环可在 ARM64
+  OpenWrt 中用 ALSA 文件设备验证。
+
+本轮四项模拟回归通过。ARM64 OpenWrt 容器中的实际 `arecord` 和
+`aplay` 用文件 PCM 验证了 8000 个输入样本和 16000 个输出样本的逐项对应。
+音频试验 ZIP 已校验签名、SquashFS 中的诊断文件、ALSA 工具和编译模块摘要。
+设备侧的 DSP 冷启动及真实蜂窝通话录放待实机验收。
+
+刷入音频试验包后，在逻辑 SIM 2 上通过现有 AT owner 接听实际蜂窝来电。
+首轮使用 3 秒采集，用户只听到提示音。复测将采集延长至 6 秒并以 20 ms
+分帧连续回放，用户确认听到两段提示音和自己的回声。设备读取了 48000 个
+8 kHz 样本，回放其中 5.5 秒。通话正常结束，采集内容留在内存。
+结果验证此次来电的双向音频，首轮没听到回声的具体原因未单独隔离。
+
+下一层可以是通过 USB 或局域网连接的原生客户端。先用本机回声证明媒体链路，
+再由独立的蜂窝控制负责来电和挂断，并根据客户端形态选择媒体传输。
 从 Android 只读校验 `system.squashfs`，摘要与该机原安装包的校验记录及分区内
 启动元数据一致。现有记录未捕获故障触发点，OpenWrt 外拨复测暂停。
 

@@ -1,9 +1,10 @@
-# F50 Pro OpenWrt (`f50pro-slim`)
+# F50 Pro OpenWrt audio experiments (`f50pro-voice`)
 
 ## Branch scope and upstream policy
 
-- `f50pro-slim` is the downstream firmware branch for ZTE F50 Pro (MU3356).
-  `f50pro-6.12` is its only build profile. Use `devices/f50pro/profile.json`
+- `f50pro-voice` hosts local audio experiments for ZTE F50 Pro (MU3356).
+  Keep handset audio diagnostics manual and build daily firmware from
+  `f50pro-slim`. `f50pro-6.12` is the only build profile. Use `devices/f50pro/profile.json`
   for the product definition, `devices/f50pro/overlay` for product services,
   and `platforms/ums9632` for shared platform sources. The `u30pro` identifier
   remains part of the platform, installer and build-cache interfaces.

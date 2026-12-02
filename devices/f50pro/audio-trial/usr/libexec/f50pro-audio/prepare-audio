@@ -25,5 +25,5 @@ if __name__ == '__main__':
     try:
         prepare_audio()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        raise SystemExit(f'f50pro-voice: {error}')
+        raise SystemExit(f'f50pro-audio: {error}')
     print('Audio DSP is responding to OpenWrt')

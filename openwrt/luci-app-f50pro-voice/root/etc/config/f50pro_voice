@@ -1,8 +1,0 @@
-config gateway 'gateway'
-	option enabled '0'
-	option slot '0'
-	option card 'sprdphonesc2730'
-	option capture '9'
-	option playback '18'
-	option ring_seconds '25'
-	option voicemail '0'
