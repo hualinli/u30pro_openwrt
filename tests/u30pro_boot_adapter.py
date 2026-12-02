@@ -322,6 +322,12 @@ class NativeBoot(unittest.TestCase):
                 self.assertEqual(result[0],b'UNCHANGED-KERNEL')
                 entries=fw.cpio_read(fw.unlz4(result[1]))
                 self.assertIn('etc/u30pro-boot-wait.sh',entries)
+                helper = 'rootfs/overlay/opt/mu300/bin/mu300-lan-ip'
+                source = (TOP/helper).read_bytes()
+                self.assertEqual(entries['bin/mu300-lan-ip'],
+                                 (stat.S_IFREG | 0o755, source.replace(b'\r\n', b'\n')))
+                manifest = json.loads((target/'manifest.json').read_text())
+                self.assertEqual(manifest['source'][helper], hashlib.sha256(source).hexdigest())
                 self.assertEqual(entries['init'][1],(TOP/'platforms/ums9632/init').read_bytes().replace(b'\r\n',b'\n'))
                 self.assertEqual(fw.vendor_boot((target/'vendor_boot.img').read_bytes())[1:],(b'DTB',b'CONF'))
                 self.assertFalse((target/'init_boot.img').exists())

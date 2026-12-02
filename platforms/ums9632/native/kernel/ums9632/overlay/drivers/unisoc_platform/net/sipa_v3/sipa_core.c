@@ -501,16 +501,20 @@ static int sipa_thread_prepare_suspend(struct device *dev)
 	if (ipa->suspend_stage & SIPA_THREAD_SUSPEND)
 		return 0;
 
-	if (!sipa_sender_prepare_suspend(ipa->sender) &&
-	    !sipa_receiver_prepare_suspend(ipa->receiver)) {
-		ipa->suspend_stage |= SIPA_THREAD_SUSPEND;
-	} else {
-		dev_err(dev, "thread prepare suspend err\n");
-		pm_wakeup_dev_event(dev, 500, true);
-		return -EAGAIN;
+	if (sipa_sender_prepare_suspend(ipa->sender))
+		goto retry;
+
+	if (sipa_receiver_prepare_suspend(ipa->receiver)) {
+		sipa_sender_prepare_resume(ipa->sender);
+		goto retry;
 	}
 
+	ipa->suspend_stage |= SIPA_THREAD_SUSPEND;
 	return 0;
+
+retry:
+	pm_wakeup_dev_event(dev, 500, true);
+	return -EAGAIN;
 }
 
 static int sipa_fifo_prepare_suspend(struct device *dev)

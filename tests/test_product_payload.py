@@ -61,6 +61,54 @@ class ProductPayload(unittest.TestCase):
                 with self.assertRaises(ValueError):payload['audit'](root,model)
                 path.unlink()
 
+    def test_f50_refresh_prunes_unused_startup_and_keeps_active_programs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = profiles['selected']('f50pro')
+            retired = ('legacy_startup', 'cpu_idle')
+            removed = [path for item in retired for path in payload['COMPONENTS'][item]['files']]
+            for relative in (payload['MENU'], *removed):
+                path = root/relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('{}')
+            rc = root/'etc/rc.d'
+            rc.mkdir()
+            for item in retired:
+                for service in payload['COMPONENTS'][item]['services']:
+                    for prefix in ('S99', 'K10'):
+                        (rc/(prefix+service)).symlink_to('../init.d/'+service)
+
+            cpu = 'www/luci-static/resources/view/mu300/cpu.js'
+            lowlatency = 'opt/mu300/bin/mu300-lowlatency'
+            keep = {
+                'etc/init.d/f50pro-buttons': 'devices/f50pro/overlay/etc/init.d/f50pro-buttons',
+                'opt/mu300/bin/mu300-sysd': 'rootfs/overlay/opt/mu300/bin/mu300-sysd',
+                'opt/mu300/bin/mu300-toolkit': 'rootfs/overlay/opt/mu300/bin/mu300-toolkit',
+                'opt/mu300/bin/wifi-client': 'devices/f50pro/overlay/opt/mu300/bin/wifi-client',
+            }
+            sources = {cpu: 'openwrt/luci-app-mu300/htdocs/'+cpu.removeprefix('www/'),
+                       lowlatency: 'rootfs/overlay/'+lowlatency, **keep}
+            for relative, source in sources.items():
+                path = root/relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((TOP/source).read_bytes())
+            (rc/'S95f50pro-buttons').symlink_to('../init.d/f50pro-buttons')
+
+            for _ in range(2):
+                payload['prune'](root, model)
+            for relative in removed:
+                self.assertFalse((root/relative).exists(), relative)
+            self.assertEqual([p.name for p in rc.iterdir()], ['S95f50pro-buttons'])
+            for relative, source in keep.items():
+                self.assertEqual((root/relative).read_bytes(), (TOP/source).read_bytes())
+            self.assertIn('root.append(title,Cores.render());', (root/cpu).read_text())
+            self.assertNotIn('Idle.render', (root/cpu).read_text())
+            self.assertIn('/cpu0/cpuidle/state*/disable', (root/lowlatency).read_text())
+            self.assertNotIn('/usr/libexec/unisoc-modem/cpu-idle', (root/lowlatency).read_text())
+            (root/lowlatency).write_bytes((TOP/sources[lowlatency]).read_bytes())
+            with self.assertRaisesRegex(ValueError, r'dangling reference .*cpu-idle'):
+                payload['audit'](root, model)
+
     def test_only_f50_product_is_available(self):
         self.assertEqual(profiles['selected']()['id'],'f50pro')
         with self.assertRaises(ValueError):profiles['selected']('u30pro')

@@ -36,6 +36,19 @@ class Device(ShellTest):
                 out = self.script(shell, BIN / 'mu300-lan-ip', MU300_SYSROOT=r, MU300_BIN=BIN).stdout.strip()
                 self.assertEqual(out, want, device)
 
+    def test_f50pro_lan_ip(self):
+        r = self.root()
+        product = r / 'etc/mu300/model'
+        product.parent.mkdir(parents=True)
+        product.write_text('f50pro\n')
+        network = (TOP / 'devices/f50pro/overlay/etc/config/network').read_text()
+        for shell in self.each_shell():
+            live = self.script(shell, BIN / 'mu300-lan-ip', MU300_SYSROOT=r).stdout.strip()
+            early = self.script(shell, BIN / 'mu300-lan-ip', 'f50pro', MU300_SYSROOT=self.tmp).stdout.strip()
+            self.assertEqual(live, '192.168.126.1')
+            self.assertEqual(early, live)
+            self.assertIn(f"option ipaddr '{live}'", network)
+
     def test_live_tree_overrides_labels_in_both_directions(self):
         for tree in ('soc/soc:ap-ahb/i2c@2270000/aw9523b_led@5b',
                      'soc/ap-ahb/i2c@2270000/aw9523b_led@5b', ''):

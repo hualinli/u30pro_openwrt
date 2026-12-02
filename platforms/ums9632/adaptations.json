@@ -1,13 +1,13 @@
 {
   "kernel/ums9632/apply_overlay.py": {
     "source_sha256": "23eaf32671720ae4774749bef34d30bbfe2c226ab5ae621e9a43a8886c6f1602",
-    "sha256": "82d811bdec81d06ffd0c0663cd9c6388301d1d02337219e5fefbceb60b0a7b4f",
-    "reason": "Use explicitly registered existing source/object directories in the shared workspace; no author-home fallback or new kernel tree.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "dcf816bb9aa017f5aa4e4b9de68ecae735e842fe75255619fac13413f3e86af4",
+    "reason": "Use explicitly registered existing source/object directories in the shared workspace; no author-home fallback or new kernel tree.; F50-only source ownership, no display or battery fuel gauge Add an opt-in MMC host flag for AIC8800 to schedule the initial scan itself."
   },
   "kernel/ums9632/build_linux.py": {
     "source_sha256": "cbef9e90afb42e0999f4166b1a58b1dc5eb1e08853ae7a975cd604bec1ca7216",
-    "sha256": "6f8f7a0a0d3973e1783677a56e095fcfa8ae547ac2d177b72ee92c1d56a091ae",
-    "reason": "Use the registered existing source/object cache. Carry U30 Pro hardware bring-up flags in compiled CMDLINE_EXTEND while retaining the MU300 boot header and installer/storage ABI; do not inherit the upstream RAM-root write guard.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "fb56fecb8b4dfdc546e205a6a50d8bdfbd674f2eeb75d41aa2b517fa5eb00a27",
+    "reason": "Use the registered existing source/object cache. Carry U30 Pro hardware bring-up flags in compiled CMDLINE_EXTEND while retaining the MU300 boot header and installer/storage ABI; do not inherit the upstream RAM-root write guard.; F50-only source ownership, no display or battery fuel gauge Keep the SGM41513 fragment for historical charger diagnostics; the F50 Pro modem build reports the actual resolved charger setting."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/usb/musb/musb_trace.h": {
     "source_sha256": "910b376b7ed3b209f6074530029074420c9e302babc1ca8e638d8487ac215674",
@@ -66,8 +66,8 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/usb/typec/sc27xx_typec.c": {
     "source_sha256": "6f61cc2cbabb4aed634bb5f444eeb77b2cfa506102f218d89758434a4744d972",
-    "sha256": "62abe228092b082be6a01f41eab36a268a8a4cd0c94e26b5787d023b50b4586f",
-    "reason": "Honor stock sprd,mode=DRP and try-power-role=sink instead of silently programming sink-only. Native CC attachment events and TCPM own source/boost transitions. Incorporate ly-fv PR #2 UMP9651 A001 Type-C base correction, preserve DT on unknown/unreadable silicon IDs, retain existing UMP9360 handling. Evidence: docs/U30PRO-PD9-20261111.zh-CN.md.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "d8774a8c7bc9f359b15a5bf8bf8e64d3e673510e16795e486d5247e5c72cc6c1",
+    "reason": "Honor stock sprd,mode=DRP and try-power-role=sink instead of silently programming sink-only. Native CC attachment events and TCPM own source/boost transitions. Incorporate ly-fv PR #2 UMP9651 A001 Type-C base correction, preserve DT on unknown/unreadable silicon IDs, retain existing UMP9360 handling. Evidence: docs/U30PRO-PD9-20261111.zh-CN.md.; F50-only source ownership, no display or battery fuel gauge Treat the optional bootloader AW35615 selector as a board selection, with the device-tree reference held until after parsing."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/sprd_charger/power_delivery/sprd_tcpm.c": {
     "source_sha256": "316ff012e0498ab6d7712af0c008c9ae5243e87237d8b43e10f82534ccd5fe9e",
@@ -121,8 +121,8 @@
   },
   "kernel/ums9632/overlay/drivers/mmc/host/sdhci-sprd.c": {
     "source_sha256": "ca9e22b338868767b91785064e9e0003c41b0d15537564a865f2c807a983ead6",
-    "sha256": "2e95a2916ea749e7870c6fc0e194ad9b3206e16833bf9d5d95bcfb541ebe2536",
-    "reason": "Select the existing UMS9632 v4nrpll-409m6 parent only for the R11P3 no-SD/no-MMC Wi-Fi host before caching base_rate and card/DLL tuning; leave eMMC/SD and the shared PLL frequency unchanged. Request a 204.8 MHz bus, retain explicit lower user caps and old 208 MHz requests through the board cap, propagate provider deferral/errors and report the actual bus clock instead of the requested ios value. CPU governor unchanged. Offline tests/build are not hardware acceptance. Backport 08bda84b05889068490655f8e93d6aa649aba95e with per-host activity-triggered tuning, no idle timer, synchronized suspend/remove, bounded scan and complete DLL/DMA rollback. Retune after successful card timing setup; retry only non-destructive credit reads with restored core CRC policy, abort CRC-failed FIFO transfers without replaying partial data. Keep 204.8 MHz, local TX pipeline and dynamic storage/boot contracts.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "04efbcdc51a8cfc0721926e589e6ef72538cbceabeac8a7d56e34815a29e3394",
+    "reason": "Select the existing UMS9632 v4nrpll-409m6 parent only for the R11P3 no-SD/no-MMC Wi-Fi host before caching base_rate and card/DLL tuning; leave eMMC/SD and the shared PLL frequency unchanged. Request a 204.8 MHz bus, retain explicit lower user caps and old 208 MHz requests through the board cap, propagate provider deferral/errors and report the actual bus clock instead of the requested ios value. CPU governor unchanged. Offline tests/build are not hardware acceptance. Backport 08bda84b05889068490655f8e93d6aa649aba95e with per-host activity-triggered tuning, no idle timer, synchronized suspend/remove, bounded scan and complete DLL/DMA rollback. Retune after successful card timing setup; retry only non-destructive credit reads with restored core CRC policy, abort CRC-failed FIFO transfers without replaying partial data. Keep 204.8 MHz, local TX pipeline and dynamic storage/boot contracts.; F50-only source ownership, no display or battery fuel gauge Defer the initial MMC scan only on the SDIO host referenced by the AIC8800 board node. Record the in-flight command for SDIO hardware timeout interrupts without changing interrupt handling. Scope runtime timeout diagnostics to the enumerated SDIO card; MMC core handles timeouts from initial card discovery. Add opt-in CMD5 issue and completion snapshots for the enumerated SDIO host. Drain isolated late DATA_END from retired SDR104 CMD19 DMA samples under the SDHCI host lock before the next sample and in the interrupt handler; retain other interrupts and track the drained completions."
   },
   "kernel/ums9632/overlay/drivers/spi/spi-sprd-adi.c": {
     "source_sha256": "5874f7acf95f7b8d074907389f9f97f37258a31f53baaa1e116be4942263d8ee",
@@ -151,8 +151,8 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_bsp/aicsdio.c": {
     "source_sha256": "656a5b34ca03de7826836ff1a4e69f3bd7bd65b4cbd84f5dea88d5196adee6d7",
-    "sha256": "d66b29979489adc07a4bb46e94a673c16b29eabaac20f0a336d7d1afa6dfc19f",
-    "reason": " Backport 08bda84b05889068490655f8e93d6aa649aba95e with per-host activity-triggered tuning, no idle timer, synchronized suspend/remove, bounded scan and complete DLL/DMA rollback. Retune after successful card timing setup; retry only non-destructive credit reads with restored core CRC policy, abort CRC-failed FIFO transfers without replaying partial data. Keep 204.8 MHz, local TX pipeline and dynamic storage/boot contracts.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "ba42c851537582c395c6164069d4c069e5e7ea74b5220ba05ea32bb7ea1a3972",
+    "reason": "Backport 08bda84b05889068490655f8e93d6aa649aba95e with per-host activity-triggered tuning, no idle timer, synchronized suspend/remove, bounded scan and complete DLL/DMA rollback. Retune after successful card timing setup; retry only non-destructive credit reads with restored core CRC policy, abort CRC-failed FIFO transfers without replaying partial data. Keep 204.8 MHz, local TX pipeline and dynamic storage/boot contracts.; F50-only source ownership, no display or battery fuel gauge Schedule the ZTE SDIO scan after board power-on and successful registration of the card probe notification. Enable D80 interrupts and publish the ready bus under the same MMC host claim; unwind failed interrupt setup. On the last ZTE AIC power release, unregister an active SDIO interrupt before powering off so recovery does not clear the old CCCR state after the chip reset. Use a 400 kHz continuous clock for the first ZTE recovery CMD5, holding automatic retuning and restoring the negotiated clock before card selection and tuning."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_priv.h": {
     "source_sha256": "170e0e051abc46288fd2825d334e3c75f7872576f469675d46677d1276f6c48b",
@@ -171,8 +171,8 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_eth.c": {
     "source_sha256": "7649c43991af5944d499bd70513e67147e9b2297d25a3908d23e5ee8c9aafe45",
-    "sha256": "58c854f4a02cb110774a26aaff98571ce1af8d5f9266538581abd14c3769baf6",
-    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge Backport 3ec8289. adapt the skb ownership/headroom fixes from 33333s/U30pro-openwrt 2d4c266deebd5e34e3c7ee772ec8c40bc2ab1b29. Track dummy-header push explicitly, COW writable headroom, retain skb only for resource BUSY, consume permanent failures; preserve existing flow-control serialization."
+    "sha256": "f62dddbff09c1b2a58a8a3c7ce2e9a83d1f76e8375637ecfe2668ce56a7b8189",
+    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge Backport 3ec8289. adapt the skb ownership/headroom fixes from 33333s/U30pro-openwrt 2d4c266deebd5e34e3c7ee772ec8c40bc2ab1b29. Track dummy-header push explicitly, COW writable headroom, retain skb only for resource BUSY, consume permanent failures; preserve existing flow-control serialization. Classify routine CP wake-up requests as debug events while preserving the wake callback and TX path."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_usb.c": {
     "source_sha256": "68c00c89e9e323b351aa3d4d53caa29e04e3f57b3645f087ad68643f208115f5",
@@ -191,8 +191,8 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_skb_recv.c": {
     "source_sha256": "f59eadd3eae9ccf0db2d5e2ddb3b6c891aac497e0e3f179ed3f22a5d5c8c35af",
-    "sha256": "46efa97504245d5343639afa9717fde8597f8573030807e31162c8f46c7ececf",
-    "reason": "Balance skb/DMA ownership on failed receive replenishment and publish DMA buffers only after successful software-ring admission; retain the existing page-allocation guards, FIFO geometry and stock power policy.; F50-only source ownership, no display or battery fuel gauge; Backport dikeckaan/mu300-linux cea59f6e worker stop/devm ownership fixes to the UMS9632 source. Preserve delayed first wake and vendor data path; abort receiver creation on ownership-array allocation failure. No MU300 MMIO or startup gate changes. Backport 3ec8289. pooled RX pages include CPU-written skb_shared_info; use bidirectional page mappings and explicit CPU/device handoff on initial fill, page reuse and receive/error paths. Preserve single-use FROM_DEVICE mapping policy and existing publication failure handling; initial fill also tracks real buffer offsets and checks software-ring admission. Do not copy the mismatched DMA_TO_DEVICE sync from external 2d4c266."
+    "sha256": "9177b18d72cb25e2afbf1cd32df2877e9274bd1377bf8df9d28c82219d41e2ab",
+    "reason": "Balance skb/DMA ownership on failed receive replenishment and publish DMA buffers only after successful software-ring admission; retain the existing page-allocation guards, FIFO geometry and stock power policy.; F50-only source ownership, no display or battery fuel gauge; Backport dikeckaan/mu300-linux cea59f6e worker stop/devm ownership fixes to the UMS9632 source. Preserve delayed first wake and vendor data path; abort receiver creation on ownership-array allocation failure. No MU300 MMIO or startup gate changes. Backport 3ec8289. pooled RX pages include CPU-written skb_shared_info; use bidirectional page mappings and explicit CPU/device handoff on initial fill, page reuse and receive/error paths. Preserve single-use FROM_DEVICE mapping policy and existing publication failure handling; initial fill also tracks real buffer offsets and checks software-ring admission. Do not copy the mismatched DMA_TO_DEVICE sync from external 2d4c266. Treat the ordinary RX refill wait during suspend as a debug event; keep actual failure diagnostics."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/Kconfig": {
     "source_sha256": "6c1c6e0f9b30d20141e7c8346715aa096bf966280ecec4f3075c28b36bc58121",
@@ -201,8 +201,8 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/rwnx_msg_tx.c": {
     "source_sha256": "030b20b74960e5b38fa8ddb9e0ba16c65e4b820b9a4278d8ad7b669404155e0b",
-    "sha256": "b8c64b2a43eecef1612dcc626699a094bb90a1556427a32a98137d54629dff4e",
-    "reason": "Backport kanoqwq/u30pro_openwrt 73d7c61b: preserve the actual peer VHT operating mode byte in ME_STA_ADD_REQ and use the boolean only to indicate presence."
+    "sha256": "945d490cf816800450a8f588eefac75443d67410114582725671605f827eb6ea",
+    "reason": "Backport kanoqwq/u30pro_openwrt 73d7c61b: preserve the actual peer VHT operating mode byte in ME_STA_ADD_REQ and use the boolean only to indicate presence. Read the optional board-local D80X2 RF result once and request live calibration on a cache miss. Publish only a complete firmware result, also when the transport silently returns without a confirmation."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/Makefile": {
     "source_sha256": "3049f3a001613805eeccc3083edd0993dd5fe9ea9342e2a95addf327de9aa206",
@@ -213,5 +213,40 @@
     "source_sha256": "83c80370117d33dd3340bfbdaa7f5aaf5aa1ce8442b09aebf772f69651b6e6f2",
     "sha256": "3a0ce08a742f892da244c8c15d68483ee4df0c4920e669c99c22847cc6002f69",
     "reason": "Backport 3ec8289. adapt 33333s/U30pro-openwrt 2d4c266deebd5e34e3c7ee772ec8c40bc2ab1b29 USB bypass isolation. Only the enabled legacy SIPA USB path may change IPA mode for exact usb0; native configfs NCM must not acquire that power reference."
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/rwnx_cmds.c": {
+    "source_sha256": "65b763a1784d5da6dd9271fd789912f0937cb6a830467ca45129022c0e517f36",
+    "sha256": "da12d70b5a06daf64432033366cb98c77bdc73263d864e5cc908dc7999d17bcf",
+    "reason": "Bound synchronous D80X2 RF confirmation copies to the supplied capacity and report actual confirmation length."
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/rwnx_cmds.h": {
+    "source_sha256": "96d206eb902c818359fa071b1994c785b1775845ffa6466e6572578cf87c5088",
+    "sha256": "8df1af96bab913acea3e28570b2992ea3ba22f1d37f8b5d72158e454f7d6aa34",
+    "reason": "Track optional response capacity and received length for checked synchronous commands."
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/rwnx_defs.h": {
+    "source_sha256": "3d4fde2bb0785897a0e8a154bdacc7c8b4a31b2d2b8edec75ca7c0aaf1a68089",
+    "sha256": "15a9070f6fce2c20a025a051036ed978cf0789772f9f09e1cf4d74d38483ebc9",
+    "reason": "Give the optional single-use D80X2 RF result device-lifetime storage for repeated firmware initialization."
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/aic_vendor.c": {
+    "source_sha256": "8ebcf230298d27a71d7cd02abaa227733ce57d3dd3be26730baa53d28f16cbee",
+    "sha256": "131f3c21cc558461ed0300dd8c1a4fbe4aafc5d8bf78044e35a23c8f47df36c9",
+    "reason": "Transfer the last complete D80X2 RF result once under the device callback lock and reserve the full netlink attribute size."
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_core.c": {
+    "source_sha256": "1fc0c09d19a799344d8ed6aaab49640ceab72185c5f3fd2a4531671bba9b832a",
+    "sha256": "06fe16cbbb04d4e0b135ae22485185ace48d065980b7ded02c3134e4feb5aa85",
+    "reason": "Unblock the sender if RX defers a SIPA suspend; keep the bounded retry and wake request."
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/usb/phy/usb-phy-sprd-hs.c": {
+    "source_sha256": "c86940e7798ab70e4d67384c6f9f13c7ab6b1e119df8a8bbe3fa42db8225176e",
+    "sha256": "d4a4bb6b7667e94c744363ee6e316f689942e7aed1cc308e71950e4d3860a61c",
+    "reason": "Use an optional shared OTG reset as on MU3356 B28 and propagate errors for declared reset resources."
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/sprd_charger/sprd-bc1p2.c": {
+    "source_sha256": "396e30cb8514e4bf30f8b6abb834fa4a5b3839a7face78b8e261171c1727b743",
+    "sha256": "6f2940608bc5a1894fa31860192280c12a2e1ec5477be1e29d57c0010002075d",
+    "reason": "Record PHY and extcon dependencies as deferred probe reasons, preserve actual worker errors, and unwind worker startup if notifier registration fails."
   }
 }

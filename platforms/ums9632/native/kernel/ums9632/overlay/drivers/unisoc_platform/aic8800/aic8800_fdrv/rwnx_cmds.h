@@ -74,12 +74,19 @@ enum rwnx_cmd_mgr_state {
 	RWNX_CMD_MGR_STATE_CRASHED,
 };
 
+/* For synchronous commands whose firmware reply has more than one valid size. */
+struct rwnx_cfm_bounds {
+	u16 capacity;
+	u16 received;
+};
+
 struct rwnx_cmd {
 	struct list_head list;
 	lmac_msg_id_t id;
 	lmac_msg_id_t reqid;
 	struct rwnx_cmd_a2emsg *a2e_msg;
 	char *e2a_msg;
+	struct rwnx_cfm_bounds *cfm_bounds;
 	u32 tkn;
 	u16 flags;
 

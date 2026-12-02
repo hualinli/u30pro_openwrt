@@ -62,11 +62,13 @@ def build(transaction, output, package=None):
         entries.update(fw.cpio_read(archive))
     if entries.get('etc/mu300-android-slot', (0, b''))[1] != (slot+'\n').encode():
         raise ValueError('Installed initramfs belongs to another Android slot')
-    for name, source in {
+    sources = {
         'init': 'platforms/ums9632/init',
+        'bin/mu300-lan-ip': 'rootfs/overlay/opt/mu300/bin/mu300-lan-ip',
         'etc/u30pro-boot-wait.sh': 'platforms/ums9632/boot-wait.sh',
         'usr/sbin/u30pro-usb': 'platforms/ums9632/native/ui/native-control/overlay/usr/sbin/u30pro-usb',
-    }.items():
+    }
+    for name, source in sources.items():
         entries[name] = (stat.S_IFREG | 0o755, (TOP/source).read_bytes().replace(b'\r\n', b'\n'))
     if state['device'].get('profile')=='f50pro':
         entries['etc/f50pro-root.sh']=(stat.S_IFREG|0o644,(TOP/'devices/f50pro/system/root.sh').read_bytes())
@@ -87,9 +89,7 @@ def build(transaction, output, package=None):
                     kernel_sha256=digest(kernel), device_writes=False,
                     android_before={name:record['files'][name+'_'+slot] for name in images},
                     linux_before=record['planned'], images={},
-                    source={n:digest((TOP/n).read_bytes()) for n in (
-                        'platforms/ums9632/init', 'platforms/ums9632/boot-wait.sh',
-                        'platforms/ums9632/native/ui/native-control/overlay/usr/sbin/u30pro-usb')})
+                    source={n:digest((TOP/n).read_bytes()) for n in sources.values()})
     output.mkdir(parents=True, exist_ok=False)
     if state['device'].get('profile')=='f50pro':
         manifest['source']['devices/f50pro/system/root.sh']=digest((TOP/'devices/f50pro/system/root.sh').read_bytes())

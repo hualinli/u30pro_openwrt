@@ -4,6 +4,8 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -111,9 +113,67 @@ class PortBoundaries(unittest.TestCase):
         command = build.kernel_command(paths, 2)
         self.assertIn('hardware-native-kexec-modem', command)
         self.assertIn('CONFIG_UNISOC_AIC8800=m', command)
+        self.assertIn('# CONFIG_CHARGER_U30PRO_SGM41513 is not set', command)
         self.assertNotIn('7.2', ' '.join(command))
         with self.assertRaises(ValueError):
             build.kernel_command(paths, 0)
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_bc12_worker_failure_and_notifier_rollback(self):
+        path = (TOP / 'platforms/ums9632/native/kernel/ums9632/overlay/drivers/'
+                'unisoc_platform/sprd_charger/sprd-bc1p2.c')
+        probe = path.read_text().split('static int sprd_bc1p2_probe(', 1)[1]
+        start = probe.index('bc1p2->bc1p2_thread = kthread_run(')
+        worker_setup = probe[start:probe.index('if (extcon_get_state(', start)]
+        preamble = r'''
+#include <assert.h>
+#include <errno.h>
+#include <stdbool.h>
+#include <stddef.h>
+struct sprd_bc1p2_priv { int *bc1p2_thread; bool shutdown; };
+static int worker, failed, stopped, notifier_attempts;
+static bool worker_fails, notifier_fails;
+#define kthread_run(...) (worker_fails ? &failed : &worker)
+#define IS_ERR(ptr) ((ptr) == &failed)
+#define PTR_ERR(ptr) ((ptr) == &failed ? -ENOMEM : 0)
+#define dev_err_probe(dev, err, ...) (err)
+#define sched_setscheduler(...) ((void)0)
+static int sprd_bc1p2_add_extcon(struct sprd_bc1p2_priv *p) {
+    assert(p->bc1p2_thread == &worker && !p->shutdown);
+    notifier_attempts++;
+    return notifier_fails ? -EIO : 0;
+}
+static int kthread_stop(int *thread) {
+    assert(thread == &worker);
+    stopped++;
+    return 0;
+}
+static int setup(struct sprd_bc1p2_priv *bc1p2) {
+    int err;
+'''
+        checks = r'''
+    return 0;
+}
+int main(void) {
+    struct sprd_bc1p2_priv bc12 = {0};
+    worker_fails = true;
+    assert(setup(&bc12) == -ENOMEM);
+    assert(!bc12.bc1p2_thread && !stopped && !notifier_attempts);
+    worker_fails = false;
+    notifier_fails = true;
+    assert(setup(&bc12) == -EIO);
+    assert(!bc12.bc1p2_thread && stopped == 1 && notifier_attempts == 1);
+    notifier_fails = false;
+    assert(setup(&bc12) == 0);
+    assert(bc12.bc1p2_thread == &worker && stopped == 1 && notifier_attempts == 2);
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='u30pro-bc12-') as directory:
+            fixture = Path(directory) / 'worker.c'
+            binary = fixture.with_suffix('')
+            fixture.write_text(preamble + worker_setup + checks)
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', str(fixture), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True, timeout=5)
 
 
 if __name__ == '__main__':

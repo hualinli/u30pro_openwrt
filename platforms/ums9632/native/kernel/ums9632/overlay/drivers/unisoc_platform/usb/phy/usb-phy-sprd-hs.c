@@ -1512,10 +1512,11 @@ static int sprd_hsphy_probe(struct platform_device *pdev)
 		dev_err(dev, "can't get utmi_rst node\n");
 		phy->utmi_rst = NULL;
 	}
-	phy->otg_rst = devm_reset_control_get_shared(dev, "otg_rst");
+	phy->otg_rst = devm_reset_control_get_optional_shared(dev, "otg_rst");
 	if (IS_ERR(phy->otg_rst)) {
-		dev_err(dev, "can't get otg_rst node\n");
-		phy->otg_rst = NULL;
+		ret = dev_err_probe(dev, PTR_ERR(phy->otg_rst),
+				    "failed to get OTG reset\n");
+		goto platform_device_err;
 	}
 	/* set vdd */
 	ret = of_property_read_u32(dev->of_node, "sprd,vdd-voltage",

@@ -340,6 +340,8 @@ def main():
         'opt/mu300/bin/led-status':'rootfs/overlay/opt/mu300/bin/led-status',
         'opt/mu300/bin/mu300-led':'rootfs/overlay/opt/mu300/bin/mu300-led',
         'opt/mu300/bin/mu300-sysd':'rootfs/overlay/opt/mu300/bin/mu300-sysd',
+        'opt/mu300/bin/mu300-lowlatency':'rootfs/overlay/opt/mu300/bin/mu300-lowlatency',
+        'opt/mu300/bin/mu300-toolkit':'rootfs/overlay/opt/mu300/bin/mu300-toolkit',
         'opt/mu300/bin/mu300-wifi-band':'rootfs/overlay/opt/mu300/bin/mu300-wifi-band',
         'usr/libexec/unisoc-modem/buttons':'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem/buttons',
         'www/luci-static/resources/mu300/buttons.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/buttons.js',
@@ -451,6 +453,8 @@ echo 'PASS upgrade and restore rejection; reset requires the booted ROM'
             assert json.loads((ROOT/target).read_text())==PAYLOAD['menu_for_product'](json.loads(expected),MODEL)
             continue
         if expected.startswith(b'#!'):expected=expected.replace(b'\r\n',b'\n')
+        if target in PAYLOAD['CPU_IDLE_EDITS']:
+            expected=PAYLOAD['product_text'](target,expected.decode(),MODEL).encode()
         assert (ROOT/target).read_bytes()==expected,'Prepared root missed current source: '+source
     print('Current hotfix sources/native adapters/catalogs match prepared root: '+str(len(inputs)))
     scripts=['/opt/mu300/bin/mu300-modemd','/usr/sbin/u30pro-ui-feed','/opt/mu300/bin/mu300-sysd',

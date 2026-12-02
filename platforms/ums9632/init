@@ -13,10 +13,11 @@ mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
 mount -t tmpfs tmpfs /tmp
 mount -t debugfs debugfs /sys/kernel/debug
 log() { echo "<3>MU300-LINUX: $*" > /dev/kmsg; echo "$*" >> /run/stages; }
-NET=192.168.77
 log 'stage=init platform=u30pro'
 model=$(cat /etc/mu300-model 2>/dev/null)
 case $model in ''|u30pro) model=u30pro ;; f50pro) ;; *) log 'unknown product profile'; exec sh ;; esac
+lan_ip=$(/bin/mu300-lan-ip "$model")
+NET=${lan_ip%.*}
 android_slot=$(cat /etc/mu300-android-slot 2>/dev/null)
 case $android_slot in a) linux_slot=b ;; b) linux_slot=a ;; *) log 'unconfirmed Android slot'; exec sh </dev/console >/dev/console 2>&1 ;; esac
 misc=

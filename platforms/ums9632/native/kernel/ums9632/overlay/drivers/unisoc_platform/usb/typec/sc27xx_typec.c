@@ -185,29 +185,16 @@ int zte_aw35615_is_valid(void)
 	/* add judge aw35615 id valid*/
 	struct device_node *np;
 	const char *cmd_line;
-	int ret = 0;
+	bool valid = false;
 
 	np = of_find_node_by_path("/chosen");
-	if (!np) {
-		pr_err("Fail to find chosen node.\n");
+	if (!np)
 		return false;
-	}
 
-	ret = of_property_read_string(np, "bootargs", &cmd_line);
-	if (ret < 0) {
-		pr_err("Fail to find cmdline bootargs property.\n");
-		of_node_put(np);
-		return false;
-	}
-
+	if (!of_property_read_string(np, "bootargs", &cmd_line))
+		valid = strstr(cmd_line, "aw35615_deviceid = 0x91") != NULL;
 	of_node_put(np);
-	if (strstr(cmd_line, "aw35615_deviceid = 0x91")) {
-		pr_err("aw35615 cc logic property found.\n");
-		return true;
-	} else {
-		pr_err("no aw35615 cc logic property found.\n");
-		return false;
-	}
+	return valid;
 }
 EXPORT_SYMBOL(zte_aw35615_is_valid);
 /* Ended by AICoder, pid:ja60fmaab17cc151433a085220ca1927daf7f120 */

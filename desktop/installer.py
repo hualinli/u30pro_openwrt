@@ -695,7 +695,8 @@ def install(args,root,manifest):
     a.flash(boot(root,m,'install-part',live,a.slot,identity=identity),m.boot_control(live,a.slot))
     if clean:
         a.discard_payload()
-    print('Offline shrink/install starts after reboot; progress at http://192.168.77.1:8089/progress.txt. / 重启后开始离线安装。')
+    progress_host='192.168.126.1' if manifest.get('product')=='f50pro' else '192.168.77.1'
+    print(f'Offline shrink/install starts after reboot; progress at http://{progress_host}:8089/progress.txt. / 重启后开始离线安装。')
     print('First boot may take several minutes or longer; do not interrupt power. After installation it reboots once into OpenWrt. / 首次开机缩容安装通常需数分钟，数据多或闪存慢时更久；完成后自动重启一次进入 OpenWrt，请勿中断。')
     a.reboot()
     return Outcome('pending','Payload verified; offline shrink/install is starting / 载荷校验通过，设备将离线缩容并安装。',

@@ -33,9 +33,9 @@ SPACTCARD、事务顺序和事件恢复沿用 MU300 框架。
 
 ## 供电与 ABI 边界
 
-USB、Type-C、BC1.2、PD、供电芯片、PMIC/ADC、温控、watchdog 和 GPIO 按键仍是
-F50 的平台依赖，不能因为名字带 charger/power 就删除。供电芯片驱动保留无电池模式，
-不等于提供电池充电管理功能。内核保留 GPIO HOME 键和 RTC，不依赖旧显示配置开启。
+F50 Pro 使用外部供电，产品内核关闭 SGM41513 电池充电驱动。USB、Type-C、BC1.2、
+PD、PMIC 稳压器、ADC、温控、watchdog、GPIO HOME 键和 RTC 仍是平台依赖。
+USB 主机模式沿用外部 VBUS 供电策略。
 
 `u30pro` 平台 ABI、驱动符号、已有文件路径和工作区缓存名称暂时保留，避免破坏
 内核模块、启动容器和安装器约定。这不代表仍有 U30 产品构建。共享安装器子模块

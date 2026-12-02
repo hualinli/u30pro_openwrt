@@ -627,7 +627,7 @@ static void sprd_get_bc1p2_type(struct sprd_bc1p2_priv *bc1p2)
 		fallthrough;
 	case CHG_STATE_DETECTED:
 		x->chg_type = bc1p2->type;
-		pr_err("bc1p2:chg detect finished with %d\n", x->chg_type);
+		pr_debug("bc1p2:chg detect finished with %d\n", x->chg_type);
 
 		if (bc1p2->flags & CHARGER_DETECT_DONE)
 			break;
@@ -714,7 +714,7 @@ static void sprd_get_bc1p2_type_work(struct kthread_work *work)
 
 	switch (x->chg_state) {
 	case USB_CHARGER_PRESENT:
-		pr_err("bc1p2: usb_charger_present\n");
+		pr_debug("bc1p2: usb_charger_present\n");
 		mutex_lock(&bc1p2->bc1p2_lock);
 		sprd_get_bc1p2_type(bc1p2);
 		mutex_unlock(&bc1p2->bc1p2_lock);
@@ -728,7 +728,7 @@ static void sprd_get_bc1p2_type_work(struct kthread_work *work)
 	case USB_CHARGER_ABSENT:
 		complete_all(&bc1p2->dpdm_high_resistance);
 		mutex_lock(&bc1p2->bc1p2_lock);
-		pr_err("bc1p2:usb_charger_absent\n");
+		pr_debug("bc1p2:usb_charger_absent\n");
 		x->chg_type = UNKNOWN_TYPE;
 		bc1p2->detect_state = CHG_STATE_UNDETECT;
 		bc1p2->retry_chg_detect_count = 0;
@@ -758,7 +758,6 @@ static void sprd_usb_change_work(struct kthread_work *work)
 	spin_lock(&bc1p2->vbus_event_lock);
 	while (bc1p2->vbus_events) {
 		bc1p2->vbus_events = false;
-		pr_err("%s: line %d\n", __func__, __LINE__);
 		spin_unlock(&bc1p2->vbus_event_lock);
 		if (bc1p2->bc1p2_thread)
 			kthread_cancel_delayed_work_sync(&bc1p2->bc1p2_kwork);
@@ -786,7 +785,6 @@ static void sprd_usb_changed(struct sprd_bc1p2_priv *bc1p2, enum usb_charger_sta
 	bc1p2->vbus_events = true;
 
 	usb_phy->chg_state = state;
-	pr_err("%s: line %d\n", __func__, __LINE__);
 	spin_unlock(&bc1p2->vbus_event_lock);
 
 	if (bc1p2->bc1p2_thread)
@@ -799,15 +797,11 @@ static int sprd_bc1p2_vbus_notify(struct notifier_block *nb,
 {
 	struct sprd_bc1p2_priv *bc1p2 = container_of(nb, struct sprd_bc1p2_priv, vbus_nb);
 
-	pr_err("%s: line %d\n", __func__, __LINE__);
-
 	if (bc1p2->shutdown || !bc1p2->phy)
 		return 0;
 
 	if (bc1p2->phy->last_event == USB_EVENT_ID)
 		return 0;
-
-	pr_err("%s: line %d\n", __func__, __LINE__);
 
 	pm_wakeup_event(bc1p2->dev, 400);
 	sprd_usb_changed(bc1p2, event ? USB_CHARGER_PRESENT : USB_CHARGER_ABSENT);
@@ -826,7 +820,6 @@ static int sprd_bc1p2_add_extcon(struct sprd_bc1p2_priv *bc1p2)
 	}
 
 	if (usb_phy->edev) {
-		pr_err("%s: line %d name %s\n", __func__, __LINE__, extcon_get_edev_name(usb_phy->edev));
 		bc1p2->vbus_nb.notifier_call = sprd_bc1p2_vbus_notify;
 		ret = devm_extcon_register_notifier(bc1p2->dev, usb_phy->edev, EXTCON_USB,
 						    &bc1p2->vbus_nb);
@@ -869,17 +862,11 @@ static int sprd_bc1p2_probe(struct platform_device *pdev)
 	struct sched_param param = { .sched_priority = 1 };
 	struct device *dev = &pdev->dev;
 
-	pr_err("%s: line %d into\n", __func__, __LINE__);
+	if (!bc1p2->phy)
+		return dev_err_probe(dev, -EPROBE_DEFER, "waiting for USB PHY\n");
 
-	if (!bc1p2->phy) {
-		pr_err("bc1p2: failed to get phy, retry\n");
-		return -EPROBE_DEFER;
-	}
-
-	if (!bc1p2->phy->edev) {
-		pr_err("bc1p2: failed to get edev, retry\n");
-		return -EPROBE_DEFER;
-	}
+	if (!bc1p2->phy->edev)
+		return dev_err_probe(dev, -EPROBE_DEFER, "waiting for USB extcon\n");
 
 	bc1p2->dev = dev;
 	bc1p2->data = of_device_get_match_data(dev);
@@ -921,34 +908,31 @@ static int sprd_bc1p2_probe(struct platform_device *pdev)
 	bc1p2->bc1p2_thread = kthread_run(kthread_worker_fn, &bc1p2->bc1p2_kworker,
 					  "sprd_bc1p2_worker");
 	if (IS_ERR(bc1p2->bc1p2_thread)) {
+		err = PTR_ERR(bc1p2->bc1p2_thread);
 		bc1p2->bc1p2_thread = NULL;
-		pr_err("bc1p2: failed to run bc1p2_thread\n");
-		return PTR_ERR(bc1p2->bc1p2_thread);
+		return dev_err_probe(dev, err, "failed to start BC1.2 worker\n");
 	}
 
 	sched_setscheduler(bc1p2->bc1p2_thread, SCHED_FIFO, &param);
 
 	bc1p2->shutdown = false;
 	err = sprd_bc1p2_add_extcon(bc1p2);
-	if (err)
+	if (err) {
+		kthread_stop(bc1p2->bc1p2_thread);
+		bc1p2->bc1p2_thread = NULL;
 		return err;
+	}
 
 	if (extcon_get_state(bc1p2->phy->edev, EXTCON_USB) > 0)
 		sprd_usb_changed(bc1p2, USB_CHARGER_PRESENT);
 
-#if !(IS_ENABLED(CONFIG_UNISOC_FAST_CHARGER_SC27XX))
-	pr_err("%s: line %d register bc1d2 node\n", __func__, __LINE__);
-#if IS_ENABLED(CONFIG_VENDOR_SQC_CHARGER_SPRD)
+#if !IS_ENABLED(CONFIG_UNISOC_FAST_CHARGER_SC27XX) && IS_ENABLED(CONFIG_VENDOR_SQC_CHARGER_SPRD)
 	sqc_bc1d2_proto_node.arg = (void *)bc1p2;
 	sqc_hal_bc1d2_register(&sqc_bc1d2_proto_node);
 	zte_misc_register_callback(&qc3dp_sleep_mode_node, bc1p2);
 #endif
 
-#endif
-
-	pr_err("%s: line %d exit\n", __func__, __LINE__);
-
-	return err;
+	return 0;
 }
 
 static void usb_remove_bc1p2(struct platform_device *pdev)

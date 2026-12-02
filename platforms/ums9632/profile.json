@@ -17,7 +17,7 @@
     "android_model": "MU3356",
     "kernel": "6.12.94-u30pro-p1",
     "wifi": "aic8800-sdio",
-    "charger": "sgm41513",
+    "charger": null,
     "display": null,
     "touch": null
   },

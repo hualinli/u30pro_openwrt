@@ -89,6 +89,58 @@ int main(int argc, char **argv) {
 
 @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
 class WorkerLifecycle(unittest.TestCase):
+    def test_receive_suspend_retry_unblocks_sender(self):
+        source = function((SIPA/'sipa_core.c').read_text(), 'static int sipa_thread_prepare_suspend(')
+        code = r'''
+#include <assert.h>
+#include <errno.h>
+#include <stdbool.h>
+#define SIPA_THREAD_SUSPEND 1
+struct sipa_plat_drv_cfg { int suspend_stage; bool *sender, *receiver; };
+struct device { struct sipa_plat_drv_cfg ipa; int wakeups; };
+static bool fail_sender, fail_receiver;
+static struct sipa_plat_drv_cfg *dev_get_drvdata(struct device *dev) { return &dev->ipa; }
+static void pm_wakeup_dev_event(struct device *dev, int ms, bool hard) {
+    assert(ms == 500 && hard);
+    dev->wakeups++;
+}
+static int sipa_sender_prepare_suspend(bool *sender) {
+    assert(!*sender);
+    if (fail_sender) return -EAGAIN;
+    *sender = true;
+    return 0;
+}
+static int sipa_receiver_prepare_suspend(bool *receiver) {
+    assert(!*receiver);
+    if (fail_receiver) return -EAGAIN;
+    *receiver = true;
+    return 0;
+}
+static void sipa_sender_prepare_resume(bool *sender) { assert(*sender); *sender = false; }
+/* PRODUCTION */
+int main(void) {
+    bool sender = false, receiver = false;
+    struct device dev = { .ipa = { .sender = &sender, .receiver = &receiver } };
+    fail_sender = true;
+    assert(sipa_thread_prepare_suspend(&dev) == -EAGAIN);
+    assert(!sender && !receiver && !dev.ipa.suspend_stage && dev.wakeups == 1);
+    fail_sender = false;
+    fail_receiver = true;
+    assert(sipa_thread_prepare_suspend(&dev) == -EAGAIN);
+    assert(!sender && !receiver && !dev.ipa.suspend_stage && dev.wakeups == 2);
+    fail_receiver = false;
+    assert(sipa_thread_prepare_suspend(&dev) == 0);
+    assert(sipa_thread_prepare_suspend(&dev) == 0);
+    assert(sender && receiver && dev.ipa.suspend_stage && dev.wakeups == 2);
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='f50pro-sipa-suspend-') as tmp:
+            fixture = Path(tmp) / 'suspend.c'
+            binary = fixture.with_suffix('')
+            fixture.write_text(code.replace('/* PRODUCTION */', source))
+            subprocess.run(['cc', '-std=c11', str(fixture), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True, timeout=5)
+
     def test_real_workers_stop_and_ignore_interrupted_waits(self):
         bodies='\n'.join(function((SIPA/name).read_text(),signature) for name,signature in (
             ('sipa_skb_send.c','static int sipa_free_thread('),

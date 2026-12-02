@@ -39,6 +39,7 @@ REQUIRED = (
     'CONFIG_BT=y', 'CONFIG_BT_HCIUART_H4=y', 'CONFIG_U30PRO_AIC_BT=m',
     '# CONFIG_DRM is not set', '# CONFIG_FB is not set',
     '# CONFIG_BACKLIGHT_CLASS_DEVICE is not set',
+    '# CONFIG_CHARGER_U30PRO_SGM41513 is not set',
 )
 
 

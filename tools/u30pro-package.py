@@ -87,6 +87,8 @@ def verified_kernel():
         raise ValueError('F50 Pro requires Zstd as the native zram default; rebuild the kernel')
     if '# CONFIG_F50PRO_NFC_GPIO is not set' not in config:
         raise ValueError('F50 Pro requires the NFC GPIO driver disabled; rebuild the kernel')
+    if '# CONFIG_CHARGER_U30PRO_SGM41513 is not set' not in config:
+        raise ValueError('F50 Pro requires the SGM41513 charger driver disabled; rebuild the kernel')
     return report
 
 
@@ -652,6 +654,7 @@ def canonical_boot():
     files = {}
     for name, path in {
         'init':TOP/'platforms/ums9632/init', 'bin/busybox':Path(LAYOUT['busybox']),
+        'bin/mu300-lan-ip':TOP/'rootfs/overlay/opt/mu300/bin/mu300-lan-ip',
         'etc/u30pro-boot-wait.sh':TOP/'platforms/ums9632/boot-wait.sh',
         'etc/mu300-storage.sh':TOP/'rootfs/overlay/opt/mu300/lib/storage.sh',
         'usr/sbin/u30pro-nodes':RUNTIME/'u30pro-nodes',
@@ -714,7 +717,8 @@ def boot_smoke(package_root):
         assert b'U30PRO-MU300 storage bootstrap' in metadata['init'][0]
         assert metadata['etc/u30pro-boot-wait.sh'][0] == (TOP/'platforms/ums9632/boot-wait.sh').read_bytes().replace(b'\r\n', b'\n')
         if MODEL['id']=='f50pro':
-            early=parser.metadata(image,'mu300',lambda n:n in ('etc/f50pro-root.sh','etc/f50pro-kernel-sha256'))
+            early=parser.metadata(image,'mu300',lambda n:n in ('bin/mu300-lan-ip','etc/f50pro-root.sh','etc/f50pro-kernel-sha256'))
+            assert early['bin/mu300-lan-ip'][0]==(TOP/'rootfs/overlay/opt/mu300/bin/mu300-lan-ip').read_bytes()
             assert early['etc/f50pro-root.sh'][0]==(TOP/'devices/f50pro/system/root.sh').read_bytes()
             assert early['etc/f50pro-kernel-sha256'][0].strip()==digest(STAGE/'Image.wrapped').encode()
         outputs=native.images(package_root,image,templates)

@@ -39,7 +39,30 @@ BATTERY = (
     'opt/mu300/bin/mu300-charge-mode',
 )
 MENU = 'usr/share/luci/menu.d/luci-app-mu300.json'
+LEGACY_STARTUP = ('mu300-audio', 'mu300-sysd', 'mu300-toolkit', 'mu300-wifi-client')
+CPU_IDLE_EDITS = {
+    'www/luci-static/resources/view/mu300/cpu.js': (
+        ("'require mu300.cpu-idle as Idle';\n", ''),
+        ('root.append(title,Cores.render(),Idle.render());', 'root.append(title,Cores.render());'),
+    ),
+    'opt/mu300/bin/mu300-lowlatency': ((
+        '# An explicit web choice takes precedence over the previous startup policy.\n'
+        'if [ -s "$R/etc/unisoc-cpu-idle.json" ]; then\n'
+        '    UNISOC_IDLE_ROOT="$R" exec /usr/libexec/unisoc-modem/cpu-idle boot\n'
+        'fi\n', ''),),
+}
 COMPONENTS = {
+    'legacy_startup': {'product': 'f50pro', 'files': tuple('etc/init.d/'+name for name in LEGACY_STARTUP),
+                       'services': LEGACY_STARTUP, 'references': tuple('/etc/init.d/'+name for name in LEGACY_STARTUP),
+                       'menus': (), 'rpc': ()},
+    'cpu_idle': {'product': 'f50pro', 'files': (
+        'etc/init.d/unisoc-cpu-idle', 'etc/unisoc-cpu-idle.json', 'lib/upgrade/keep.d/unisoc-cpu-idle',
+        'usr/libexec/rpcd/unisoc-cpu-idle', 'usr/share/rpcd/acl.d/unisoc-cpu-idle.json',
+        'usr/libexec/unisoc-modem/cpu-idle', 'usr/libexec/unisoc-modem/cpu-idle.uc',
+        'www/luci-static/resources/mu300/cpu-idle.js',
+    ), 'services': ('unisoc-cpu-idle',), 'references': (
+        'unisoc-cpu-idle', 'mu300.cpu-idle', 'Idle.render', '/usr/libexec/unisoc-modem/cpu-idle',
+    ), 'menus': (), 'rpc': ('unisoc-cpu-idle',)},
     'traffic_csv': {'files': ('usr/libexec/unisoc-modem/traffic-csv.uc',
                              'www/luci-static/resources/mu300/traffic-csv.js'),
                     'services': (), 'references': ('traffic_export','traffic_import','traffic-csv.uc','mu300.traffic-csv'),
@@ -68,6 +91,19 @@ COMPONENTS = {
 }
 
 
+def retired_components(model):
+    return {name: spec for name, spec in COMPONENTS.items()
+            if (spec.get('product') is None or spec['product'] == model['id']) and not model.get(name, False)}
+
+
+def product_text(relative, text, model):
+    if 'cpu_idle' in retired_components(model):
+        for old, new in CPU_IDLE_EDITS.get(relative, ()):
+            text = text.replace('\r\n', '\n')
+            text = text.replace(old, new)
+    return text
+
+
 def audit(root, model):
     """Fail a build on incomplete removal, exported UI/ACL or stale references.
 
@@ -75,8 +111,10 @@ def audit(root, model):
     'battery' in shared drivers. Shared compatibility contracts are explicit.
     """
     root=Path(root); issues=[]; report={}
-    for name, spec in COMPONENTS.items():
-        if model.get(name, False): continue
+    directories = ('etc/init.d','etc/hotplug.d','etc/modules.d','etc/modules-boot.d',
+                   'usr/sbin','usr/libexec','usr/share/ucode','www/luci-static/resources')
+    paths = [path for directory in directories for path in (root/directory).rglob('*')]
+    for name, spec in retired_components(model).items():
         for p in spec['files']:
             if (root/p).exists() or (root/p).is_symlink(): issues.append('retained component file: '+p)
         if name == 'nfc':
@@ -94,15 +132,14 @@ def audit(root, model):
                 if rpc in path.read_text(): issues.append('retained ACL: '+str(path.relative_to(root)))
         # Inspect scripts, RPCs, UCI and LuCI JS; never decode ELF, firmware,
         # package databases or translations as source code.
-        for directory in ('etc/init.d','etc/hotplug.d','etc/modules.d','etc/modules-boot.d',
-                          'usr/sbin','usr/libexec','usr/share/ucode','www/luci-static/resources'):
-            for path in (root/directory).rglob('*'):
-                if not path.is_file() or path.is_symlink() or path.stat().st_size>2<<20:continue
-                try:text=path.read_text()
-                except (UnicodeDecodeError,OSError):continue
-                for token in spec['references']:
-                    if re.search(r'(?<![A-Za-z0-9_-])'+re.escape(token)+r'(?![A-Za-z0-9_-])',text):
-                        issues.append('dangling reference '+token+': '+str(path.relative_to(root)))
+        extra = [root/'opt/mu300/bin/mu300-lowlatency'] if name == 'cpu_idle' else []
+        for path in paths + extra:
+            if not path.is_file() or path.is_symlink() or path.stat().st_size>2<<20:continue
+            try:text=path.read_text()
+            except (UnicodeDecodeError,OSError):continue
+            for token in spec['references']:
+                if re.search(r'(?<![A-Za-z0-9_-])'+re.escape(token)+r'(?![A-Za-z0-9_-])',text):
+                    issues.append('dangling reference '+token+': '+str(path.relative_to(root)))
         report[name]={'removed_files':list(spec['files']),'services':list(spec['services']),
                       'menus':list(spec['menus']),'rpc':list(spec['rpc']),
                       'shared_contract':spec.get('shared_contract')}
@@ -111,8 +148,7 @@ def audit(root, model):
 
 
 def excluded(model):
-    return tuple(path for name, spec in COMPONENTS.items() if not model.get(name, False)
-                 for path in spec['files'])
+    return tuple(path for spec in retired_components(model).values() for path in spec['files'])
 
 
 def menu_for_product(menu, model):
@@ -130,10 +166,20 @@ def prune(root, model):
             raise ValueError('Product payload escaped prepared root: '+relative)
         path.unlink(missing_ok=True)
     # Remove old start/stop links when refreshing a previously assembled root.
-    services = tuple(s for spec in COMPONENTS.values() for s in spec['services'])
+    links = {'../init.d/'+s for spec in retired_components(model).values() for s in spec['services']}
     for path in (root/'etc/rc.d').glob('[SK][0-9][0-9]*'):
-        if path.is_symlink() and path.readlink().as_posix() in {'../init.d/'+s for s in services}:
+        if path.is_symlink() and path.readlink().as_posix() in links:
             path.unlink()
+    for relative in CPU_IDLE_EDITS:
+        path = root/relative
+        if not path.exists():
+            continue
+        if path.is_symlink() or not path.parent.resolve().is_relative_to(root.resolve()):
+            raise ValueError('Product payload escaped prepared root: '+relative)
+        text = path.read_text()
+        filtered = product_text(relative, text, model)
+        if filtered != text:
+            path.write_text(filtered)
     menu = root/MENU
     data = json.loads(menu.read_text())
     filtered = menu_for_product(data, model)

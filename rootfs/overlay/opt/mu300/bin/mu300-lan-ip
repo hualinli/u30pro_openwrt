@@ -1,3 +1,7 @@
 #!/bin/sh
-# Shared default for all supported boards; explicit LAN configuration takes precedence.
-echo 192.168.77.1
+# The initramfs passes the product explicitly. The installed root records it locally.
+model=${1:-$(cat "${MU300_SYSROOT:-}/etc/mu300/model" 2>/dev/null)}
+case "$model" in
+    f50pro) echo 192.168.126.1 ;;
+    *) echo 192.168.77.1 ;;
+esac

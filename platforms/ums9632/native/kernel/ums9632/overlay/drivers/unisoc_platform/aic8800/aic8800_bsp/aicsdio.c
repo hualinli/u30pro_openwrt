@@ -15,6 +15,7 @@
 #include <linux/semaphore.h>
 #include <linux/debugfs.h>
 #include <linux/kthread.h>
+#include <linux/ktime.h>
 #include "aicsdio_txrxif.h"
 #include "aicsdio.h"
 #include "aic_bsp_driver.h"
@@ -33,6 +34,7 @@
 #include <linux/device.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
+#include "../../../mmc/core/host.h"
 #ifdef CONFIG_POWER_ZTE
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
@@ -65,7 +67,7 @@ static int aicbsp_platform_power_on(void);
 static void aicbsp_platform_power_off(void);
 
 #ifdef CONFIG_AIC_POWER_RESET
-static void do_bsp_sdio_recovery(void);
+static int do_bsp_sdio_recovery(u64 power_on_ns);
 static bool bsp_sdio_ready = false;
 #endif
 
@@ -225,15 +227,19 @@ int aicbsp_set_subsys(int subsys, int state)
 				if (aicbsp_sdio_init())
 					goto err1;
 			} else {
+				u64 power_on_ns = 0;
+
 #ifdef CONFIG_POWER_ZTE
 				sdio_dbg("%s : zte platform power on wifi \n", __func__);
 				/* re-powering wifi chip to avoid non-power-down reboot of the device */
 				aic_pwrkey_ctrl(0);
 				mdelay(20);
 				aic_pwrkey_ctrl(1);
+				power_on_ns = ktime_get_mono_fast_ns();
 				mdelay(200);
 #endif
-				do_bsp_sdio_recovery();
+				if (do_bsp_sdio_recovery(power_on_ns))
+					goto err1;
 			}
 #else
 			if (aicbsp_platform_power_on() < 0)
@@ -920,15 +926,16 @@ static int aicbsp_platform_power_on(void)
 	int ret = 0;
 	struct semaphore aic_chipup_sem;
 #ifdef CONFIG_POWER_ZTE
-	// int rc;
 	struct device_node *np;
 	struct mmc_host *sdio_dev_host;
-	// struct completion rescan_done;
-	// struct mmc_host *host;
 #endif
 	sdio_dbg("%s\n", __func__);
 
 #ifdef CONFIG_POWER_ZTE
+	sdio_dev_host = get_host_mmc();
+	if (!sdio_dev_host)
+		return -ENODEV;
+
 	np = of_find_compatible_node(NULL, NULL, "unisoc,marlin3lite_sdio"); 
 	if (!np) {
         pr_err("[marlin_gpio] Failed to find device node\n");
@@ -966,19 +973,7 @@ static int aicbsp_platform_power_on(void)
 		}
 	}
 
-	printk("power_on success");
-	sdio_dev_host = get_host_mmc();
-	if(sdio_dev_host != NULL){
-		printk("Found MMC Host %s",mmc_hostname(sdio_dev_host));
-		//init_completion(rescan_done);
-		mmc_detect_change(sdio_dev_host,msecs_to_jiffies(200));
-		//if(wait_for_completion_timeout(rescan_done,msecs_to_jiffies(2500)) == 0) {
-		//	printk("wait scan card time out");
-		//	return -1;
-		//}
-		printk("detect success");
-	}
-		
+	pr_info("aic_bsp: power on, ready to scan %s\n", mmc_hostname(sdio_dev_host));
 #endif
 
 #ifdef CONFIG_PLATFORM_ALLWINNER
@@ -1011,6 +1006,10 @@ static int aicbsp_platform_power_on(void)
 		sdio_dbg("%s aicbsp_reg_sdio_notify fail(%d)\n", __func__, ret);
 			return ret;
 	}
+
+#ifdef CONFIG_POWER_ZTE
+	mmc_detect_change(sdio_dev_host, msecs_to_jiffies(200));
+#endif
 
 #ifdef CONFIG_PLATFORM_ALLWINNER
 	sunxi_wlan_set_power(0);
@@ -1046,8 +1045,31 @@ static int aicbsp_platform_power_on(void)
 	return -1;
 }
 
+#ifdef CONFIG_POWER_ZTE
+static void aicbsp_zte_power_off(struct sdio_func *func)
+{
+	int ret;
+
+	if (func) {
+		sdio_claim_host(func);
+		/* Clear the registered IRQ while the card can still answer CMD52. */
+		if (func->irq_handler) {
+			ret = sdio_release_irq(func);
+			if (ret)
+				sdio_err("failed to release SDIO IRQ before power-off: %d\n", ret);
+		}
+		sdio_release_host(func);
+	}
+	aic_pwrkey_ctrl(0);
+}
+#endif
+
 static void aicbsp_platform_power_off(void)
 {
+#ifdef CONFIG_POWER_ZTE
+	struct sdio_func *func = NULL;
+#endif
+
 //TODO wifi disable and sdio card detection
 #ifdef CONFIG_PLATFORM_ALLWINNER
 	if (aicbsp_bus_index < 0)
@@ -1072,7 +1094,11 @@ static void aicbsp_platform_power_off(void)
 #endif
 
 #ifdef CONFIG_POWER_ZTE
-	aic_pwrkey_ctrl(0);
+#ifdef CONFIG_AIC_POWER_RESET
+	if (bsp_sdio_ready && aicbsp_sdiodev)
+		func = aicbsp_sdiodev->func;
+#endif
+	aicbsp_zte_power_off(func);
 #endif
 
 	sdio_dbg("%s\n", __func__);
@@ -1788,6 +1814,29 @@ void aicwf_sdio_aggrbuf_reset(struct aicwf_tx_priv *tx_priv)
 	atomic_set(&tx_priv->aggr_count, 0);
 }
 
+static int aicwf_sdio_start_d80_irq(struct aic_sdio_dev *sdiodev)
+{
+	struct sdio_func *func = sdiodev->func;
+	int ret;
+
+	sdio_claim_host(func);
+	ret = sdio_claim_irq(func, aicwf_sdio_hal_irqhandler);
+	if (!ret) {
+		sdio_f0_writeb(func, 0x07, 0x04, &ret);
+		if (!ret)
+			sdio_writeb(func, 0x07, sdiodev->sdio_reg.intr_config_reg, &ret);
+		if (ret)
+			sdio_release_irq(func);
+		else
+			/* An IRQ worker can run as soon as the host is released. */
+			sdiodev->bus_if->state = BUS_UP_ST;
+	}
+	sdio_release_host(func);
+	if (ret)
+		sdio_err("failed to enable D80 SDIO interrupt: %d\n", ret);
+	return ret;
+}
+
 static int aicwf_sdio_bus_start(struct device *dev)
 {
 	struct aicwf_bus *bus_if = dev_get_drvdata(dev);
@@ -1825,18 +1874,7 @@ static int aicwf_sdio_bus_start(struct device *dev)
 		if (ret != 0)
 			sdio_err("func2 intr register failed:%d\n", ret);
 	}else if(sdiodev->chipid == PRODUCT_ID_AIC8800D80 || sdiodev->chipid == PRODUCT_ID_AIC8800D80X2){
-		sdio_claim_host(sdiodev->func);
-		sdio_claim_irq(sdiodev->func, aicwf_sdio_hal_irqhandler);
-
-        sdio_f0_writeb(sdiodev->func, 0x07, 0x04, &ret);
-        if (ret) {
-            sdio_err("set func0 int en fail %d\n", ret);
-        }
-        sdio_release_host(sdiodev->func);
-		//enable sdio interrupt
-		ret = aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.intr_config_reg, 0x07);
-		if (ret != 0)
-			sdio_err("intr register failed:%d\n", ret);
+		return aicwf_sdio_start_d80_irq(sdiodev);
 	}
 
 	bus_if->state = BUS_UP_ST;
@@ -1976,7 +2014,7 @@ static void aicwf_sdio_bus_pwrctl(ulong data)
 void aicwf_sdio_hal_irqhandler(struct sdio_func *func)
 {
 	struct aicwf_bus *bus_if = dev_get_drvdata(&func->dev);
-	struct aic_sdio_dev *sdiodev = bus_if->bus_priv.sdio;
+	struct aic_sdio_dev *sdiodev;
 	u8 intstatus = 0;
 	u8 byte_len = 0;
 	struct sk_buff *pkt = NULL;
@@ -1996,6 +2034,7 @@ void aicwf_sdio_hal_irqhandler(struct sdio_func *func)
 		sdio_err("bus err\n");
 		return;
 	}
+	sdiodev = bus_if->bus_priv.sdio;
 
     if (sdiodev->chipid  == PRODUCT_ID_AIC8801 || sdiodev->chipid  == PRODUCT_ID_AIC8800DC ||
         sdiodev->chipid  == PRODUCT_ID_AIC8800DW) {
@@ -2863,12 +2902,7 @@ static int sdio_enable_wide(struct mmc_card *card)
 
 #define MMC_SEND_TUNING_BLOCK    19   /* adtc                    R1  */
 #define MMC_SEND_TUNING_BLOCK_HS200	21	/* adtc R1  */
-static inline void mmc_retune_clear(struct mmc_host *host)
-{
-	host->retune_now = 0;
-	host->need_retune = 0;
-}
-static void mmc_retune_enable(struct mmc_host *host)
+static void aicbsp_retune_enable(struct mmc_host *host)
 {
 	host->can_retune = 1;
 	if (host->retune_period)
@@ -2896,7 +2930,7 @@ static int mmc_execute_tuning(struct mmc_card *card)
 	err = host->ops->execute_tuning(host, opcode);
 	if (!err) {
 		mmc_retune_clear(host);
-		mmc_retune_enable(host);
+		aicbsp_retune_enable(host);
 		return 0;
 	}
 
@@ -2907,29 +2941,58 @@ static int mmc_execute_tuning(struct mmc_card *card)
 
 	return err;
 }
-static void do_bsp_sdio_recovery(void)
+#ifdef CONFIG_POWER_ZTE
+static int aicbsp_zte_query_ocr(struct mmc_host *host, u32 *ocr)
+{
+	unsigned int clock = host->ios.clock;
+	int ret;
+
+	if (clock <= 400000)
+		return mmc_send_io_op_cond(host, 0, ocr);
+
+	/* CMD5 is the first command after chip reset. On UMS9632 the
+	 * SDIO clock runs continuously at 400 kHz, with CLK_AUTO disabled.
+	 * Restore the negotiated speed before selection and SDR104 tuning.
+	 */
+	mmc_retune_hold_now(host);
+	host->ios.clock = 400000;
+	host->ops->set_ios(host, &host->ios);
+	/* Provide the initial clock cycles before issuing the command. */
+	usleep_range(1000, 1250);
+	ret = mmc_send_io_op_cond(host, 0, ocr);
+	host->ios.clock = clock;
+	host->ops->set_ios(host, &host->ios);
+	mmc_retune_release(host);
+	return ret;
+}
+#endif
+
+static int do_bsp_sdio_recovery(u64 power_on_ns)
 {
 	printk("%s, enter1\n", __func__);
-	u32 ocr;
+	u32 ocr = 0;
 	struct aic_sdio_dev *sdiodev = aicbsp_sdiodev;
 	struct mmc_host *host = sdiodev->func->card->host;
 	int ret;
 	int err;
+	u64 query_ns;
 
 	printk("%s, enter2\n", __func__);
 	sdio_claim_host(sdiodev->func);
-#if 0
-	//disable sdio interrupt
-	ret = aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.intr_config_reg, 0x0);
-	if (ret < 0) {
-		printk("reg:%d write failed!\n", sdiodev->sdio_reg.intr_config_reg);
-	}
-#endif
+#ifndef CONFIG_POWER_ZTE
 	sdio_release_irq(sdiodev->func);
+#endif
 
-	//    mmc_go_idle(host);
-	//    mmc_send_if_cond(host, host->ocr_avail);
-	mmc_send_io_op_cond(host, 0, &ocr);
+	query_ns = ktime_get_mono_fast_ns();
+#ifdef CONFIG_POWER_ZTE
+	ret = aicbsp_zte_query_ocr(host, &ocr);
+#else
+	ret = mmc_send_io_op_cond(host, 0, &ocr);
+#endif
+	if (power_on_ns)
+		dev_info(sdiodev->dev,
+			 "SDIO CMD5 recovery: power_ns=%llu query_ns=%llu done_ns=%llu ret=%d ocr=%08x\n",
+			 power_on_ns, query_ns, ktime_get_mono_fast_ns(), ret, ocr);
 
 	ret = mmc_send_relative_addr(host, &sdiodev->func->card->rca);
 	if(ret) {
@@ -2956,27 +3019,17 @@ static void do_bsp_sdio_recovery(void)
 
 	aicwf_sdiov3_func_init(sdiodev);
 
-	sdio_claim_host(sdiodev->func);
-	sdio_claim_irq(sdiodev->func, aicwf_sdio_hal_irqhandler);
-
-	sdio_f0_writeb(sdiodev->func, 0x07, 0x04, &ret);
-	if (ret) {
-	    printk("set func0 int en fail %d\n", ret);
-	}
-	sdio_release_host(sdiodev->func);
-	//enable sdio interrupt
-	ret = aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.intr_config_reg, 0x07);
-	if (ret != 0)
-		printk("intr register failed:%d\n", ret);
+	ret = aicwf_sdio_start_d80_irq(sdiodev);
+	if (ret)
+		return ret;
 
 	err = rwnx_register_hostwake_irq(sdiodev->dev);
 
 	if(err != 0)
 	printk("do_bsp_sdio_recovery, bus_if:%p\n", sdiodev->bus_if);
 	
-	sdiodev->bus_if->state = BUS_UP_ST;
-
 	printk("%s, end\n", __func__);
+	return 0;
 }
 #endif
 

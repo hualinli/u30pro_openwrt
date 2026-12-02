@@ -520,7 +520,10 @@ static int cmd_mgr_msgind(struct rwnx_cmd_mgr *cmd_mgr, struct rwnx_cmd_e2amsg *
 					msg->param_len = RWNX_CMD_E2AMSG_LEN_MAX;
 				}
 
-				if (cmd->e2a_msg && msg->param_len)
+				if (cmd->cfm_bounds)
+					cmd->cfm_bounds->received = msg->param_len;
+				if (cmd->e2a_msg && msg->param_len &&
+				    (!cmd->cfm_bounds || msg->param_len <= cmd->cfm_bounds->capacity))
 					memcpy(cmd->e2a_msg, &msg->param, msg->param_len);
 
 				if (RWNX_CMD_WAIT_COMPLETE(cmd->flags))

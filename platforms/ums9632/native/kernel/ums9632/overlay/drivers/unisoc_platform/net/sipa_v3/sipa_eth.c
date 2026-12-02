@@ -47,7 +47,6 @@
 #define SIOC_SIPA_ETH_SET_UID (SIOCDEVPRIVATE + 0)
 #define SIOC_SIPA_ETH_DEL_UID (SIOCDEVPRIVATE + 1)
 
-static DEFINE_RATELIMIT_STATE(rlimit_eth, 10 * HZ, 1);
 
 static spinlock_t queue_lock; /* spin-lock for queue status protection */
 
@@ -182,14 +181,12 @@ static void sipa_eth_wakeup_cp(struct sk_buff *skb)
 
 	if (sipa_eth_pkt_need_nodelay(skb)) {
 		if (sipa_check_pscp_enter_sleep()) {
-			if (__ratelimit(&rlimit_eth))
-				pr_info("pkt need nodelay, wakeup pscp now\n");
+			pr_debug_ratelimited("pkt need nodelay, wakeup pscp now\n");
 			ipa->pscp_pd_status.notify_cb(ipa->pscp_pd_status.user_data);
 			return;
 		}
 		if (sipa_check_phycp_enter_sleep()) {
-			if (__ratelimit(&rlimit_eth))
-				pr_info("pkt need nodelay, wakeup phycp now\n");
+			pr_debug_ratelimited("pkt need nodelay, wakeup phycp now\n");
 			ipa->pscp_pd_status.notify_cb(ipa->pscp_pd_status.user_data);
 			return;
 		}

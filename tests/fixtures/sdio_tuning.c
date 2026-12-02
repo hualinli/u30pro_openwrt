@@ -13,6 +13,7 @@
 typedef uint32_t u32; typedef uint8_t u8; typedef long long ktime_t;
 #define HZ 1000UL
 #define USEC_PER_MSEC 1000
+#define MMC_SEND_TUNING_BLOCK 19
 #define MMC_TIMING_UHS_SDR104 6
 #define SDHCI_USE_ADMA 1
 #define SDHCI_USE_SDMA 2
@@ -22,7 +23,21 @@ typedef uint32_t u32; typedef uint8_t u8; typedef long long ktime_t;
 #define SDHCI_SPRD_REG_32_DLL_DLY 1
 #define SDHCI_SPRD_REG_32_DLL_STS0 2
 #define SDHCI_PRESENT_STATE 3
-#define SDHCI_DOING_READ 1
+#define SDHCI_COMMAND 4
+#define SDHCI_TRANSFER_MODE 5
+#define SDHCI_INT_STATUS 6
+#define SDHCI_GET_CMD(v) ((v)>>8)
+#define SDHCI_TRNS_DMA 1
+#define SDHCI_CMD_INHIBIT (1U<<0)
+#define SDHCI_DATA_INHIBIT (1U<<1)
+#define SDHCI_DOING_READ (1U<<9)
+#define SDHCI_DOING_WRITE (1U<<8)
+#define SDHCI_INT_DATA_END (1U<<1)
+#define SDHCI_INT_ERROR (1U<<15)
+#define SDHCI_INT_DATA_CRC (1U<<21)
+#define SDHCI_INT_CMD_MASK 0x000f0001
+#define SDHCI_INT_DATA_MASK 0x0070003a
+#define SDHCI_INT_CARD_INT (1U<<8)
 #define SDHCI_SPRD_CPST_EN (15U<<24)
 #define SDHCI_SPRD_CMD_DLY_MASK (255U<<8)
 #define SDHCI_SPRD_POSRD_DLY_MASK (255U<<16)
@@ -60,7 +75,7 @@ static void cancel_work_sync(struct work_struct *w) {
 }
 static void run_work(struct work_struct *w) { assert(w->queued);w->queued=false;w->fn(w); }
 struct mmc_host { struct sdhci_host *private; struct { unsigned timing,clock; } ios; bool doing_retune,need_retune,can_retune;unsigned actual_clock; };
-struct sdhci_host { struct mmc_host *mmc;struct sdhci_sprd_host *private;unsigned flags;u32 regs[4]; };
+struct sdhci_host { struct mmc_host *mmc;struct sdhci_sprd_host *private;unsigned flags;spinlock_t lock;u32 regs[7];void *cmd,*data_cmd,*data; };
 /* PRODUCTION_STATE */
 struct sdhci_sprd_host { bool sdio_host;u32 phy_delay[12];struct sdhci_sprd_sdio_tune tune; };
 #define TO_SPRD_HOST(h) ((h)->private)
@@ -78,12 +93,22 @@ static unsigned ktime_us_delta(ktime_t a,ktime_t b) { return a-b; }
 static void *kcalloc(size_t n,size_t z,int g) { (void)g;return alloc_fail?0:calloc(n,z); }
 #define kfree free
 static u32 sdhci_readl(struct sdhci_host *h,int reg) { return h->regs[reg]; }
-static void sdhci_writel(struct sdhci_host *h,u32 value,int reg) { h->regs[reg]=value; }
+static u32 sdhci_readw(struct sdhci_host *h,int reg) { return h->regs[reg]; }
+static void sdhci_writel(struct sdhci_host *h,u32 value,int reg) {
+ if(reg==SDHCI_INT_STATUS)h->regs[reg]&=~value;
+ else h->regs[reg]=value;
+}
 static void sdhci_reset(struct sdhci_host *h,int v) { (void)h;(void)v; }
 #define read_poll_timeout(fn,v,cond,sleep,timeout,atomic,h,r) ((v)=fn(h,r),(void)(cond),0)
 static int mmc_send_tuning(struct mmc_host *m,u32 opcode,void *unused) {
- (void)opcode;(void)unused;tuning_calls++;now_us+=slow?150000:10;
+ (void)unused;tuning_calls++;now_us+=slow?150000:10;
  struct sdhci_host *h=m->private;unsigned period=(h->regs[2]&255)*2;
+ assert(opcode==MMC_SEND_TUNING_BLOCK && h->private->tune.cmd19_active);
+ assert((h->flags & (SDHCI_USE_ADMA | SDHCI_USE_SDMA))==SDHCI_USE_SDMA);
+ h->regs[SDHCI_COMMAND]=opcode<<8;
+ h->regs[SDHCI_TRANSFER_MODE]=SDHCI_TRNS_DMA;
+ assert(!(h->regs[SDHCI_INT_STATUS]&SDHCI_INT_DATA_END));
+ h->regs[SDHCI_INT_STATUS]|=SDHCI_INT_DATA_END | SDHCI_INT_CARD_INT;
  unsigned step=((h->regs[1]>>8)&255)%period;
  return all_fail || (step+period-window_start)%period>=window_width ? -EILSEQ:0;
 }
@@ -106,6 +131,7 @@ static unsigned int sdio_retune_mc=10000,sdio_retune_s=1800,sdio_retune_defer_ms
 static void setup(struct sdhci_host *h,struct sdhci_sprd_host *p,struct mmc_host *m) {
  memset(h,0,sizeof(*h));memset(p,0,sizeof(*p));memset(m,0,sizeof(*m));
  h->private=p;h->mmc=m;m->private=h;p->sdio_host=true;
+ spin_lock_init(&h->lock);
  m->can_retune=true;m->ios.timing=6;m->ios.clock=208000000;m->actual_clock=204800000;
  h->regs[0]=0xa7000011;h->regs[1]=0x44332211;h->regs[2]=40;
  p->phy_delay[6]=h->regs[1];h->flags=SDHCI_USE_ADMA;
@@ -115,11 +141,40 @@ static void *stop_thread(void *arg) { sdhci_sprd_sdio_tune_pause(arg,true);retur
 int main(void) {
  struct sdhci_host h,h2;struct sdhci_sprd_host p,p2;struct mmc_host m,m2;
  setup(&h,&p,&m);setup(&h2,&p2,&m2);
+ assert(sdhci_sprd_sdio_execute_tuning(&m,21)==19 && !tuning_calls);
  unsigned cfg=h.regs[0],dly=h.regs[1];
  alloc_fail=true;assert(sdhci_sprd_sdio_execute_tuning(&m,19)==-ENOMEM);
  assert(h.regs[0]==cfg && h.regs[1]==dly && h.flags==SDHCI_USE_ADMA && !p.tune.valid);alloc_fail=false;
  h.regs[2]=0;assert(sdhci_sprd_sdio_execute_tuning(&m,19)==-EIO);assert(h.regs[0]==cfg);h.regs[2]=40;
  assert(!sdhci_sprd_sdio_execute_tuning(&m,19));assert(p.tune.valid && p.tune.width==60 && p.tune.hz==204800000);
+ assert(h.flags==SDHCI_USE_ADMA && !p.tune.cmd19_active);
+ assert(h.regs[SDHCI_INT_STATUS]==SDHCI_INT_CARD_INT);
+ assert(p.tune.late_cmd19_ends==tuning_calls);
+ u32 irq=SDHCI_INT_DATA_END | SDHCI_INT_CARD_INT;
+ h.regs[SDHCI_INT_STATUS]=irq;
+ assert(sdhci_sprd_drain_cmd19_end(&h,irq)==irq);
+ p.tune.cmd19_active=true;
+ h.data=&h;
+ assert(sdhci_sprd_drain_cmd19_end(&h,irq)==irq);
+ h.data=0;h.data_cmd=&h;
+ assert(sdhci_sprd_drain_cmd19_end(&h,irq)==irq);
+ h.data_cmd=0;h.cmd=&h;
+ assert(sdhci_sprd_drain_cmd19_end(&h,irq)==irq);
+ h.cmd=0;h.regs[SDHCI_PRESENT_STATE]=SDHCI_DATA_INHIBIT;
+ assert(sdhci_sprd_drain_cmd19_end(&h,irq)==irq);
+ h.regs[SDHCI_PRESENT_STATE]=0;h.regs[SDHCI_COMMAND]=53<<8;
+ assert(sdhci_sprd_drain_cmd19_end(&h,irq)==irq);
+ h.regs[SDHCI_COMMAND]=19<<8;h.regs[SDHCI_TRANSFER_MODE]=0;
+ assert(sdhci_sprd_drain_cmd19_end(&h,irq)==irq);
+ h.regs[SDHCI_TRANSFER_MODE]=SDHCI_TRNS_DMA;
+ assert(sdhci_sprd_drain_cmd19_end(&h,irq|SDHCI_INT_ERROR|SDHCI_INT_DATA_CRC)==(irq|SDHCI_INT_ERROR|SDHCI_INT_DATA_CRC));
+ assert(h.regs[SDHCI_INT_STATUS]==irq && p.tune.late_cmd19_ends==tuning_calls);
+ assert(sdhci_sprd_drain_cmd19_end(&h,irq)==SDHCI_INT_CARD_INT);
+ assert(h.regs[SDHCI_INT_STATUS]==SDHCI_INT_CARD_INT && p.tune.late_cmd19_ends==tuning_calls+1);
+ p.tune.cmd19_active=false;
+ h.flags=SDHCI_USE_SDMA | 4;
+ assert(!sdhci_sprd_sdio_execute_tuning(&m,19) && h.flags==(SDHCI_USE_SDMA | 4));
+ h.flags=SDHCI_USE_ADMA;
  assert(!p2.tune.valid && thermal_reads==0);
  m.doing_retune=true;unsigned before=tuning_calls;
  assert(!sdhci_sprd_sdio_execute_tuning(&m,19));assert(p.tune.kept==1 && tuning_calls-before<=12);
@@ -130,6 +185,7 @@ int main(void) {
  all_fail=true;slow=true;before=tuning_calls;
  assert(sdhci_sprd_sdio_execute_tuning(&m,19)==-EIO);
  assert(tuning_calls-before<=p.tune.dll_cnt*3/2+12 && h.regs[0]==cfg && h.regs[1]==dly && p.tune.width==width && h.flags==SDHCI_USE_ADMA);
+ assert(!p.tune.cmd19_active && h.regs[SDHCI_INT_STATUS]==SDHCI_INT_CARD_INT);
  all_fail=false;window_start=36;window_width=30;before=tuning_calls;long long began=now_us;
  assert(!sdhci_sprd_sdio_execute_tuning(&m,19));
  assert(tuning_calls-before>12 && now_us-began>150000 && p.tune.width==30);

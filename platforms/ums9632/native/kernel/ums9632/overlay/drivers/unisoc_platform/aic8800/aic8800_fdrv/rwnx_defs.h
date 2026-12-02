@@ -723,8 +723,8 @@ struct rwnx_hw {
 #endif
 
 #ifdef RF_WRITE_FILE_GKI
-	u32_l *rf_calib_buffer;
-	u16 rf_calib_buffer_len;
+	u8 rf_calib_buffer[sizeof_field(wf_rf_calib_res_drv_t, res_data)];
+	bool rf_calib_ready;
 #endif
 
 };

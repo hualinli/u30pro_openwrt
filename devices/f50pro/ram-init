@@ -15,7 +15,7 @@ mount -t debugfs debugfs /sys/kernel/debug
 usb() {
     /usr/sbin/u30pro-usb start ncm || return 1
     ip link set usb0 up
-    ip addr add 192.168.77.1/24 dev usb0 2>/dev/null || :
+    ip addr add 192.168.126.1/24 dev usb0 2>/dev/null || :
 }
 rescue() {
     echo "<3>F50PRO-TRIAL: $*" >/dev/kmsg

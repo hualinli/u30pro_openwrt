@@ -13,7 +13,7 @@ AIC=BASE/'unisoc_platform/aic8800/aic8800_fdrv'
 
 
 def function(text,name):
-    m=re.search(r'^(?:static )?(?:int|bool|void) '+name+r'\([^;]*?\)\s*\{',text,re.M)
+    m=re.search(r'^(?:static )?(?:int|bool|void|u32) '+name+r'\([^;]*?\)\s*\{',text,re.M)
     if not m: raise AssertionError(name)
     end=m.end();depth=1
     while depth: depth+=(text[end]=='{')-(text[end]=='}');end+=1
@@ -35,7 +35,7 @@ class Recovery(unittest.TestCase):
     def test_actual_tuning_complete_scan_rollback_temperature_and_lifecycle(self):
         source=HOST.read_text()
         state=source[source.index('#define SDIO_T_NONE'):source.index('struct sdhci_sprd_host {')]
-        names=['sdhci_sprd_sdio_temperatures','sdhci_sprd_sdio_tune_work','sdhci_sprd_sdio_activity',
+        names=['sdhci_sprd_drain_cmd19_end','sdhci_sprd_sdio_temperatures','sdhci_sprd_sdio_tune_work','sdhci_sprd_sdio_activity',
                'sdhci_sprd_sdio_tune_init','sdhci_sprd_sdio_tune_pause','sdhci_sprd_sdio_tune_resume',
                'sdhci_sprd_sdio_try','sdhci_sprd_sdio_execute_tuning']
         self.compile_run((TOP/'tests/fixtures/sdio_tuning.c').read_text().replace('/* PRODUCTION_STATE */',state)
@@ -64,6 +64,25 @@ class Recovery(unittest.TestCase):
         self.assertLess(probe.index('sdhci_sprd_sdio_tune_init'),probe.index('__sdhci_add_host'))
         self.assertIn('sdhci_sprd_sdio_tune_pause(host, true)',source[source.index('err_cleanup_host:'):])
 
+    def test_d80x2_optional_rf_cache_and_bounded_confirmation(self):
+        tx = (AIC / 'rwnx_msg_tx.c').read_text()
+        rx = function((AIC / 'rwnx_cmds.c').read_text(), 'cmd_mgr_msgind')
+        wire = (AIC / 'lmac_msg.h').read_text()
+        types = wire[wire.index('#define DRIVER_GET_WIFI_CALRES_MAGIC_NUM'):
+                     wire.index('struct mm_get_mac_addr_req')]
+        copy = rx[rx.index('if (cmd->cfm_bounds)'):rx.index('if (RWNX_CMD_WAIT_COMPLETE')]
+        reply = """
+            struct { struct rwnx_cfm_bounds *cfm_bounds; void *e2a_msg; } command = {bounds, cfm}, *cmd = &command;
+            struct { u16 param_len; unsigned char param[768]; } response = {.param_len = reply_size}, *msg = &response;
+            memset(msg->param, 0x55, sizeof(msg->param));
+        """
+        fixture = (TOP / 'tests/fixtures/aic_rf_calibration.c').read_text()
+        self.compile_run(fixture.replace('/* WIRE_TYPES */', types)
+                         .replace('/* PRODUCTION_COPY */', reply + copy)
+                         .replace('/* DRIVER */', function(tx, 'rwnx_read_rf_cache') + '\n' +
+                                  function(tx, 'rwnx_send_rf_calib_req') + '\n' +
+                                  function((AIC / 'aic_vendor.c').read_text(), 'aicwf_vendor_get_rf_calib')))
+
     def test_card_setup_and_fifo_errors_preserve_non_replay_semantics(self):
         for path in [AIC/'aicwf_sdio.c',AIC.parent/'aic8800_bsp/aicsdio.c']:
             text=path.read_text();start=text.index('int aicwf_sdiov3_func_init(')
@@ -74,5 +93,127 @@ class Recovery(unittest.TestCase):
         self.assertEqual(text.count('sdio_writesb(sdiodev->func, sdiodev->sdio_reg.wr_fifo_addr, buf, count)'),1)
         self.assertIn('regaddr == sdiodev->sdio_reg.flow_ctrl_reg',text)
         self.assertNotIn('sdio_retune_crc_disable(func)',text)
+
+    def test_d80_irq_sees_ready_bus_at_host_release(self):
+        bsp = (AIC.parent / 'aic8800_bsp/aicsdio.c').read_text()
+        fixture = r'''
+#include <assert.h>
+#include <stddef.h>
+#define BUS_HOLD_ST 1
+#define BUS_UP_ST 2
+#define sdio_err(...) ((void)0)
+struct sdio_func { int held, irq_handler; };
+struct aicwf_bus { int state; };
+struct aic_sdio_dev {
+    struct sdio_func *func;
+    struct aicwf_bus *bus_if;
+    struct { unsigned intr_config_reg; } sdio_reg;
+};
+static struct aicwf_bus bus;
+static int fail, delivered, powered = 1, releases;
+static void aic_pwrkey_ctrl(int on) { assert(!on && powered); powered = 0; }
+static void aicwf_sdio_hal_irqhandler(struct sdio_func *func) {
+    assert(!func->held && bus.state == BUS_UP_ST);
+    delivered++;
+}
+static void sdio_claim_host(struct sdio_func *func) { assert(!func->held++); }
+static int sdio_claim_irq(struct sdio_func *func, void (*irq)(struct sdio_func *)) {
+    assert(func->held && irq == aicwf_sdio_hal_irqhandler);
+    if (fail == 1) return -1;
+    func->irq_handler = 1;
+    return 0;
+}
+static void sdio_f0_writeb(struct sdio_func *func, int val, int reg, int *err) {
+    assert(func->held && func->irq_handler && val == 7 && reg == 4);
+    *err = fail == 2 ? -2 : 0;
+}
+static void sdio_writeb(struct sdio_func *func, int val, unsigned reg, int *err) {
+    assert(func->held && func->irq_handler && val == 7 && reg == 16);
+    *err = fail == 3 ? -3 : 0;
+}
+static int sdio_release_irq(struct sdio_func *func) {
+    assert(powered && func->held && func->irq_handler);
+    func->irq_handler = 0;
+    releases++;
+    return 0;
+}
+static void sdio_release_host(struct sdio_func *func) {
+    assert(func->held-- == 1);
+    if (func->irq_handler) aicwf_sdio_hal_irqhandler(func);
+}
+/* PRODUCTION */
+int main(void) {
+    for (fail = 3; fail >= 0; fail--) {
+        struct sdio_func func = {0};
+        struct aic_sdio_dev sdio = { .func = &func, .bus_if = &bus, .sdio_reg = {16} };
+        bus.state = BUS_HOLD_ST;
+        assert(aicwf_sdio_start_d80_irq(&sdio) == -fail);
+        assert(!func.held && func.irq_handler == !fail && delivered == !fail);
+        assert(bus.state == (fail ? BUS_HOLD_ST : BUS_UP_ST));
+    }
+    struct sdio_func func = { .irq_handler = 1 };
+    aicbsp_zte_power_off(&func);
+    assert(!func.held && !func.irq_handler && !powered && releases == 3);
+    powered = 1;
+    aicbsp_zte_power_off(&func);
+    assert(!powered && releases == 3);
+    powered = 1;
+    aicbsp_zte_power_off(NULL);
+    assert(!powered && releases == 3);
+}
+'''
+        self.compile_run(fixture.replace('/* PRODUCTION */', '\n'.join(
+            function(bsp, name) for name in ('aicwf_sdio_start_d80_irq', 'aicbsp_zte_power_off'))))
+
+    def test_zte_cmd5_restores_clock_before_releasing_retune_hold(self):
+        bsp = (AIC.parent / 'aic8800_bsp/aicsdio.c').read_text()
+        fixture = r'''
+#include <assert.h>
+#include <errno.h>
+typedef unsigned int u32;
+struct mmc_host;
+struct mmc_ios { unsigned int clock; };
+struct mmc_host_ops { void (*set_ios)(struct mmc_host *, struct mmc_ios *); };
+struct mmc_host { struct mmc_ios ios; const struct mmc_host_ops *ops; unsigned int hold; };
+static unsigned int clock_updates, original;
+static int failure, waited;
+static void usleep_range(unsigned int min, unsigned int max) {
+    assert(min == 1000 && max == 1250 && clock_updates == 1);
+    waited++;
+}
+static void set_ios(struct mmc_host *host, struct mmc_ios *ios) {
+    assert(host->hold == 1);
+    assert(ios == &host->ios);
+    assert(ios->clock == (clock_updates++ ? original : 400000));
+}
+static void mmc_retune_hold_now(struct mmc_host *host) { assert(!host->hold++); }
+static void mmc_retune_release(struct mmc_host *host) {
+    assert(host->ios.clock == original && host->hold-- == 1);
+}
+static int mmc_send_io_op_cond(struct mmc_host *host, u32 arg, u32 *ocr) {
+    assert(!arg && host->ios.clock == 400000);
+    assert(host->hold == (original > 400000));
+    assert(waited == (original > 400000));
+    *ocr = 0x20ffff00;
+    return failure;
+}
+/* PRODUCTION */
+int main(void) {
+    static const struct mmc_host_ops ops = { .set_ios = set_ios };
+    struct mmc_host host = { .ops = &ops };
+    u32 ocr;
+    for (int i = 0; i < 3; i++) {
+        original = i < 2 ? 204800000 : 400000;
+        host.ios.clock = original;
+        clock_updates = 0;
+        waited = 0;
+        failure = i == 1 ? -ETIMEDOUT : 0;
+        assert(aicbsp_zte_query_ocr(&host, &ocr) == failure);
+        assert(ocr == 0x20ffff00 && host.ios.clock == original && !host.hold);
+        assert(clock_updates == (original == 400000 ? 0 : 2));
+    }
+}
+'''
+        self.compile_run(fixture.replace('/* PRODUCTION */', function(bsp, 'aicbsp_zte_query_ocr')))
 
 if __name__=='__main__': unittest.main(verbosity=2)

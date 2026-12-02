@@ -10,6 +10,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/highmem.h>
 #include <linux/iopoll.h>
+#include <linux/ktime.h>
 #include <linux/mmc/host.h>
 #include <linux/mmc/mmc.h>
 #include <linux/mmc/sdio.h>
@@ -100,16 +101,19 @@ struct sdhci_sprd_sdio_tune {
     struct sdhci_host *host;
     struct mutex state_lock;
     spinlock_t events_lock;
-    bool active, suspended, valid;
+    bool active, suspended, valid, cmd19_active;
     unsigned long last_req, next_check, tuned_at, pending_since;
     int pending, want, t_tuned[2], t_now[2];
     unsigned int clock, hz, dll_cnt, start, width, step, phase, narrowest;
     char map[512];
     unsigned int sweeps, sweep_us, checks, kept, check_us, failed, count[SDIO_TUNE_WHY];
+    unsigned int late_cmd19_ends;
 };
 
 struct sdhci_sprd_host {
 	struct sdhci_sprd_sdio_tune tune;
+	u64 cmd5_issued_ns;
+	u32 cmd5_before_irq, cmd5_before_state, cmd5_before_response;
 	bool r11p3_trial;
 	bool sdio_host;	/* R11P3 host that only carries SDIO (no-sd, no-mmc: the AIC8800 Wi-Fi), bus mode from sdio_mode */
 	unsigned int sdio_f_uhs;	/* its highest clock in the UHS-I modes */
@@ -151,6 +155,10 @@ static const struct sdhci_sprd_phy_cfg sdhci_sprd_phy_cfgs[] = {
 
 #define TO_SPRD_HOST(host) sdhci_pltfm_priv(sdhci_priv(host))
 
+static bool sdio_cmd5_trace;
+module_param(sdio_cmd5_trace, bool, 0644);
+MODULE_PARM_DESC(sdio_cmd5_trace, "Record command and response registers around SDIO CMD5 recovery");
+
 static void sdhci_sprd_init_config(struct sdhci_host *host)
 {
 	u16 val;
@@ -183,9 +191,20 @@ static inline void sdhci_sprd_writel(struct sdhci_host *host, u32 val, int reg)
 
 static inline void sdhci_sprd_writew(struct sdhci_host *host, u16 val, int reg)
 {
+	struct sdhci_sprd_host *sprd_host = TO_SPRD_HOST(host);
+
 	/* SDHCI_BLOCK_COUNT is Read Only on Spreadtrum's platform */
 	if (unlikely(reg == SDHCI_BLOCK_COUNT))
 		return;
+
+	if (reg == SDHCI_COMMAND && READ_ONCE(sdio_cmd5_trace) &&
+	    SDHCI_GET_CMD(val) == SD_IO_SEND_OP_COND && sprd_host->sdio_host &&
+	    READ_ONCE(host->mmc->card)) {
+		sprd_host->cmd5_before_irq = sdhci_sprd_readl(host, SDHCI_INT_STATUS);
+		sprd_host->cmd5_before_state = sdhci_sprd_readl(host, SDHCI_PRESENT_STATE);
+		sprd_host->cmd5_before_response = sdhci_sprd_readl(host, SDHCI_RESPONSE);
+		sprd_host->cmd5_issued_ns = ktime_get_mono_fast_ns();
+	}
 
 	writew_relaxed(val, host->ioaddr + reg);
 }
@@ -538,6 +557,65 @@ static void sdhci_sprd_set_power(struct sdhci_host *host, unsigned char mode,
 	}
 }
 
+/* host->lock serializes the interrupt and the drain between CMD19 samples. */
+static u32 sdhci_sprd_drain_cmd19_end(struct sdhci_host *host, u32 intmask)
+{
+	struct sdhci_sprd_host *sprd = TO_SPRD_HOST(host);
+	struct sdhci_sprd_sdio_tune *t = &sprd->tune;
+	u32 transfer_irqs = SDHCI_INT_CMD_MASK | SDHCI_INT_DATA_MASK | SDHCI_INT_ERROR;
+	u32 busy = SDHCI_CMD_INHIBIT | SDHCI_DATA_INHIBIT |
+		   SDHCI_DOING_READ | SDHCI_DOING_WRITE;
+
+	if ((intmask & transfer_irqs) != SDHCI_INT_DATA_END ||
+	    !t->cmd19_active || host->cmd || host->data_cmd || host->data ||
+	    SDHCI_GET_CMD(sdhci_readw(host, SDHCI_COMMAND)) != MMC_SEND_TUNING_BLOCK ||
+	    !(sdhci_readw(host, SDHCI_TRANSFER_MODE) & SDHCI_TRNS_DMA) ||
+	    (sdhci_readl(host, SDHCI_PRESENT_STATE) & busy))
+		return intmask;
+
+	/* A retired DMA sample has no completion left for the MMC core. */
+	sdhci_writel(host, SDHCI_INT_DATA_END, SDHCI_INT_STATUS);
+	WRITE_ONCE(t->late_cmd19_ends, t->late_cmd19_ends + 1);
+	return intmask & ~SDHCI_INT_DATA_END;
+}
+
+static u32 sdhci_sprd_irq(struct sdhci_host *host, u32 intmask)
+{
+	struct sdhci_sprd_host *sprd_host = TO_SPRD_HOST(host);
+	struct mmc_command *cmd = NULL;
+
+	if (!sprd_host->sdio_host)
+		return intmask;
+	intmask = sdhci_sprd_drain_cmd19_end(host, intmask);
+	if (!READ_ONCE(host->mmc->card))
+		return intmask;
+
+	if (sprd_host->cmd5_issued_ns && host->cmd &&
+	    host->cmd->opcode == SD_IO_SEND_OP_COND && (intmask & SDHCI_INT_CMD_MASK)) {
+		u64 elapsed_ns = ktime_get_mono_fast_ns() - sprd_host->cmd5_issued_ns;
+
+		dev_info(mmc_dev(host->mmc),
+			 "SDIO CMD5 trace: start_ns=%llu elapsed_us=%llu retries=%u clock=%u pre_irq=%08x pre_state=%08x pre_resp=%08x irq=%08x resp=%08x\n",
+			 sprd_host->cmd5_issued_ns, div_u64(elapsed_ns, 1000),
+			 host->cmd->retries, host->mmc->actual_clock, sprd_host->cmd5_before_irq,
+			 sprd_host->cmd5_before_state, sprd_host->cmd5_before_response,
+			 intmask, sdhci_sprd_readl(host, SDHCI_RESPONSE));
+		sprd_host->cmd5_issued_ns = 0;
+	}
+
+	if (intmask & SDHCI_INT_TIMEOUT)
+		cmd = host->cmd;
+	else if ((intmask & SDHCI_INT_DATA_TIMEOUT) && !host->data)
+		cmd = host->data_cmd;
+
+	if (cmd)
+		dev_info_ratelimited(mmc_dev(host->mmc),
+			"SDIO CMD%u timeout: arg=%08x irq=%08x timing=%u\n",
+			cmd->opcode, cmd->arg, intmask, host->mmc->ios.timing);
+
+	return intmask;
+}
+
 static const struct sdhci_ops sdhci_sprd_ops = {
 	.read_l = sdhci_sprd_readl,
 	.write_l = sdhci_sprd_writel,
@@ -551,6 +629,7 @@ static const struct sdhci_ops sdhci_sprd_ops = {
 	.reset = sdhci_reset,
 	.set_uhs_signaling = sdhci_sprd_set_uhs_signaling,
 	.hw_reset = sdhci_sprd_hw_reset,
+	.irq = sdhci_sprd_irq,
 	.get_max_timeout_count = sdhci_sprd_get_max_timeout_count,
 	.get_ro = sdhci_sprd_get_ro,
 	.request_done = sdhci_sprd_request_done,
@@ -1235,18 +1314,22 @@ static int sdhci_sprd_sdio_try(struct sdhci_host *host, u32 opcode, u32 dly,
                              unsigned int step)
 {
     u32 mask = SDHCI_SPRD_CMD_DLY_MASK | SDHCI_SPRD_POSRD_DLY_MASK, busy;
+    unsigned long flags;
     int error;
 
     dly = (dly & ~mask) | ((step << 8) & SDHCI_SPRD_CMD_DLY_MASK) |
           ((step << 16) & SDHCI_SPRD_POSRD_DLY_MASK);
     sdhci_writel(host, dly, SDHCI_SPRD_REG_32_DLL_DLY);
     error = mmc_send_tuning(host->mmc, opcode, NULL);
-    if (!error)
-        return 1;
-    read_poll_timeout(sdhci_readl, busy, !(busy & SDHCI_DOING_READ),
-                      USEC_PER_MSEC, 100 * USEC_PER_MSEC, false, host, SDHCI_PRESENT_STATE);
-    sdhci_reset(host, SDHCI_RESET_CMD | SDHCI_RESET_DATA);
-    return 0;
+    if (error)
+        read_poll_timeout(sdhci_readl, busy, !(busy & SDHCI_DOING_READ),
+                          USEC_PER_MSEC, 100 * USEC_PER_MSEC, false, host, SDHCI_PRESENT_STATE);
+    spin_lock_irqsave(&host->lock, flags);
+    if (error)
+        sdhci_reset(host, SDHCI_RESET_CMD | SDHCI_RESET_DATA);
+    sdhci_sprd_drain_cmd19_end(host, sdhci_readl(host, SDHCI_INT_STATUS));
+    spin_unlock_irqrestore(&host->lock, flags);
+    return !error;
 }
 
 static int sdhci_sprd_sdio_execute_tuning(struct mmc_host *mmc, u32 opcode)
@@ -1256,15 +1339,17 @@ static int sdhci_sprd_sdio_execute_tuning(struct mmc_host *mmc, u32 opcode)
     struct sdhci_sprd_sdio_tune *t = &sprd->tune;
     u32 *p = sprd->phy_delay;
     u32 mask = SDHCI_SPRD_CMD_DLY_MASK | SDHCI_SPRD_POSRD_DLY_MASK;
+    const unsigned int dma_mask = SDHCI_USE_ADMA | SDHCI_USE_SDMA;
+    unsigned int saved_dma;
     u32 saved_cfg, saved_dly, dll_cfg, dll_cnt;
     unsigned int len, i, n, run = 0, start = 0, best = 0, best_start = 0, mid, phase;
-    bool adma, sdma, kept = false;
+    bool kept = false;
     unsigned long flags;
     ktime_t t0;
     int why, result, error = 0;
     u8 *ok = NULL;
 
-    if (mmc->ios.timing != MMC_TIMING_UHS_SDR104)
+    if (mmc->ios.timing != MMC_TIMING_UHS_SDR104 || opcode != MMC_SEND_TUNING_BLOCK)
         return sdhci_execute_tuning(mmc, opcode);
     mutex_lock(&t->state_lock);
     t0 = ktime_get();
@@ -1276,8 +1361,7 @@ static int sdhci_sprd_sdio_execute_tuning(struct mmc_host *mmc, u32 opcode)
     t->count[why]++;
     saved_cfg = sdhci_readl(host, SDHCI_SPRD_REG_32_DLL_CFG);
     saved_dly = sdhci_readl(host, SDHCI_SPRD_REG_32_DLL_DLY);
-    adma = host->flags & SDHCI_USE_ADMA;
-    sdma = host->flags & SDHCI_USE_SDMA;
+    saved_dma = host->flags & dma_mask;
     sdhci_reset(host, SDHCI_RESET_CMD | SDHCI_RESET_DATA);
     dll_cfg = saved_cfg & ~SDHCI_SPRD_CPST_EN;
     sdhci_writel(host, dll_cfg, SDHCI_SPRD_REG_32_DLL_CFG);
@@ -1286,10 +1370,13 @@ static int sdhci_sprd_sdio_execute_tuning(struct mmc_host *mmc, u32 opcode)
     len = dll_cnt * 3 / 2;
     ok = kcalloc(len, 1, GFP_KERNEL);
     if (!ok) { error = -ENOMEM; goto restore; }
-    if (adma) {
+    spin_lock_irqsave(&host->lock, flags);
+    t->cmd19_active = true;
+    if (saved_dma & SDHCI_USE_ADMA) {
         host->flags &= ~SDHCI_USE_ADMA;
         host->flags |= SDHCI_USE_SDMA;
     }
+    spin_unlock_irqrestore(&host->lock, flags);
     if (why != SDIO_TUNE_INIT && t->valid && t->dll_cnt == dll_cnt &&
         t->clock == mmc->ios.clock && t->width >= 4 && t->width < dll_cnt) {
         unsigned int at[] = { t->start + 1, t->step, t->start + t->width - 2 }, k;
@@ -1366,8 +1453,11 @@ restore:
     dev_warn(mmc_dev(mmc), "SDIO tuning (%s) failed: %d; previous sample retained\n",
              sdio_tune_why[why], error);
 done:
-    if (adma) host->flags |= SDHCI_USE_ADMA;
-    if (!sdma) host->flags &= ~SDHCI_USE_SDMA;
+    spin_lock_irqsave(&host->lock, flags);
+    sdhci_sprd_drain_cmd19_end(host, sdhci_readl(host, SDHCI_INT_STATUS));
+    t->cmd19_active = false;
+    host->flags = (host->flags & ~dma_mask) | saved_dma;
+    spin_unlock_irqrestore(&host->lock, flags);
     kfree(ok);
     mutex_unlock(&t->state_lock);
     return error;
@@ -1388,11 +1478,13 @@ static int sdhci_sprd_sdio_tuning_get(char *buf, const struct kernel_param *kp)
         result = sysfs_emit(buf, "clock %u steps %u window %u from %u step %u phase 0x%02x\n"
             "map %s\ntemp wcn %d soc %d tuned %d %d\n"
             "sweeps %u checks %u kept %u failed %u sweep_us %u check_us %u\n"
-            "retunes init %u temperature %u period %u request %u driver %u\n",
+            "retunes init %u temperature %u period %u request %u driver %u\n"
+            "late_cmd19_ends %u\n",
             t->hz, t->dll_cnt, t->width, t->start, t->step, t->phase, t->map,
             t->t_now[0], t->t_now[1], t->t_tuned[0], t->t_tuned[1],
             t->sweeps, t->checks, t->kept, t->failed, t->sweep_us, t->check_us,
-            t->count[0], t->count[1], t->count[2], t->count[3], t->count[4]);
+            t->count[0], t->count[1], t->count[2], t->count[3], t->count[4],
+            READ_ONCE(t->late_cmd19_ends));
     mutex_unlock(&t->state_lock);
 out:
     mutex_unlock(&sdio_control_lock);
@@ -1455,6 +1547,22 @@ static const struct sdhci_pltfm_data sdhci_sprd_pdata = {
 		   SDHCI_QUIRK2_PRESET_VALUE_BROKEN,
 	.ops = &sdhci_sprd_ops,
 };
+
+static bool sdhci_sprd_aic8800_host(struct device_node *node)
+{
+	struct device_node *wifi, *sdio;
+	bool match;
+
+	wifi = of_find_compatible_node(NULL, NULL, "unisoc,marlin3lite_sdio");
+	if (!wifi)
+		return false;
+
+	sdio = of_parse_phandle(wifi, "sdhci-name", 0);
+	match = sdio == node;
+	of_node_put(sdio);
+	of_node_put(wifi);
+	return match;
+}
 
 static int sdhci_sprd_probe(struct platform_device *pdev)
 {
@@ -1642,6 +1750,11 @@ static int sdhci_sprd_probe(struct platform_device *pdev)
 		sdhci_sprd_sdio_apply(host);
 		mutex_unlock(&sdio_control_lock);
 	}
+
+	/* AIC owns the shared radio power and requests detection after power-on. */
+	if (sprd_host->sdio_host && sdhci_sprd_aic8800_host(pdev->dev.of_node))
+		host->mmc->caps2 |= MMC_CAP2_NO_PRESCAN_POWERUP |
+				   MMC_CAP2_NO_INITIAL_SCAN;
 
 	ret = __sdhci_add_host(host);
 	if (ret)

@@ -175,6 +175,7 @@ struct rwnx_cmd *rwnx_cmd_malloc(void){
 			AICWFDBG(LOGTRACE, "%s get cmd_array[%d]:%p \r\n", __func__, cmd_array_index,&cmd_array[cmd_array_index]);
 			cmd = &cmd_array[cmd_array_index];
 			cmd_array[cmd_array_index].used = 1;
+			cmd->cfm_bounds = NULL;
 			break;
 		}
 	}
@@ -324,8 +325,8 @@ static void rwnx_msg_free(struct rwnx_hw *rwnx_hw, const void *msg_params)
 //void rwnx_pm_relax(struct aic_sdio_dev *sdiodev);
 //void rwnx_pm_stay_awake(struct aic_sdio_dev *sdiodev);
 
-static int rwnx_send_msg(struct rwnx_hw *rwnx_hw, const void *msg_params,
-						 int reqcfm, lmac_msg_id_t reqid, void *cfm)
+static int rwnx_send_msg_bounded(struct rwnx_hw *rwnx_hw, const void *msg_params,
+		int reqcfm, lmac_msg_id_t reqid, void *cfm, struct rwnx_cfm_bounds *bounds)
 {
 	struct lmac_msg *msg;
 	struct rwnx_cmd *cmd;
@@ -341,7 +342,7 @@ static int rwnx_send_msg(struct rwnx_hw *rwnx_hw, const void *msg_params,
 	if (rwnx_hw->usbdev->state == USB_DOWN_ST) {
 		rwnx_msg_free(rwnx_hw, msg_params);
 		usb_err("bus is down\n");
-		return 0;
+		return bounds ? -ENETDOWN : 0;
 	}
 #endif
 #ifdef AICWF_SDIO_SUPPORT
@@ -350,7 +351,7 @@ static int rwnx_send_msg(struct rwnx_hw *rwnx_hw, const void *msg_params,
 		rwnx_msg_free(rwnx_hw, msg_params);
 		sdio_err("bus is down\n");
 		rwnx_wakeup_unlock(rwnx_hw->ws_tx);
-		return 0;
+		return bounds ? -ENETDOWN : 0;
 	}
 #endif
 
@@ -383,6 +384,11 @@ static int rwnx_send_msg(struct rwnx_hw *rwnx_hw, const void *msg_params,
 	nonblock = 0;
 	cmd = rwnx_cmd_malloc();//kzalloc(sizeof(struct rwnx_cmd), nonblock ? GFP_ATOMIC : GFP_KERNEL);
 	if (cmd == NULL) {
+		if (bounds) {
+			rwnx_msg_free(rwnx_hw, msg_params);
+			rwnx_wakeup_unlock(rwnx_hw->ws_tx);
+			return -ENOMEM;
+		}
 		 AICWFDBG(LOGERROR, "%s rwnx_cmd_malloc fail, return it!\r\n",  __func__);
 		 return -1;
 	}
@@ -391,6 +397,7 @@ static int rwnx_send_msg(struct rwnx_hw *rwnx_hw, const void *msg_params,
 	cmd->reqid   = reqid;
 	cmd->a2e_msg = msg;
 	cmd->e2a_msg = cfm;
+	cmd->cfm_bounds = bounds;
 	if (nonblock)
 		cmd->flags = RWNX_CMD_FLAG_NONBLOCK;
 	if (reqcfm)
@@ -428,13 +435,22 @@ static int rwnx_send_msg(struct rwnx_hw *rwnx_hw, const void *msg_params,
 #endif
 	}
 
+	if (bounds && ret)
+		/* Queue rejection occurs before it takes ownership of the request. */
+		rwnx_msg_free(rwnx_hw, msg_params);
 	if (!reqcfm || ret)
-		rwnx_cmd_free(cmd);//kfree(cmd);
+		rwnx_cmd_free(cmd);
 
 	rwnx_wakeup_unlock(rwnx_hw->ws_tx);
-	return 0;
+	return bounds ? ret : 0;
 }
 
+
+static int rwnx_send_msg(struct rwnx_hw *rwnx_hw, const void *msg_params,
+			 int reqcfm, lmac_msg_id_t reqid, void *cfm)
+{
+	return rwnx_send_msg_bounded(rwnx_hw, msg_params, reqcfm, reqid, cfm, NULL);
+}
 
 static int rwnx_send_msg1(struct rwnx_hw *rwnx_hw, const void *msg_params,
 						 int reqcfm, lmac_msg_id_t reqid, void *cfm, bool defer)
@@ -1140,68 +1156,41 @@ int is_file_exist_rf(char* name)
 #endif
 
 #ifdef RF_WRITE_FILE_GKI
-int is_file_exist_rf(struct rwnx_hw *rwnx_hw, char* filename)
+static int rwnx_read_rf_cache(struct mm_set_rf_calib_req_v2 *req)
 {
-	int size;
-	u32 *dst=NULL;
-	//char *filename = FW_RF_CALIB_FILE;
+	size_t size = sizeof(req->cal_res.res_data);
+#ifdef CONFIG_USE_FW_REQUEST
+	const struct firmware *fw;
+	int ret = firmware_request_nowarn(&fw, FW_RF_CALIB_FILE, NULL);
 
-	AICWFDBG(LOGINFO, "8800d80x2 rf file path:%s \r\n", filename);
-
-	/* load file */
-	size = rwnx_request_firmware_common(rwnx_hw, &dst, filename);
-	if (size <= 0) {
-		AICWFDBG(LOGERROR, "wrong size of firmware file\n");
-		dst = NULL;
-		return 0;
-	} else {
-		/* Copy the file on the Embedded side */
-		AICWFDBG(LOGINFO, "### 8800d80x2 rf file is exist: %s, size=%d\n", filename, size);
-		rwnx_release_firmware_common(&dst);
-		return 1;
-	}
-
-}
-
-int	rwnx_plat_rf_file_load_8800d80x2(struct rwnx_hw *rwnx_hw, struct mm_set_rf_calib_req_v2 *rf_calib_req){
-    int size;
-    u32 *dst=NULL;
-    char *filename = FW_RF_CALIB_FILE;
-
-    AICWFDBG(LOGINFO, "8800d80x2 rf file path:%s \r\n", filename);
-
-    /* load file */
-    size = rwnx_request_firmware_common(rwnx_hw, &dst, filename);
-    if (size <= 0) {
-        AICWFDBG(LOGERROR, "wrong size of firmware file\n");
-        dst = NULL;
-        return -1;
-    }
-
-	/* Copy the file on the Embedded side */
-    AICWFDBG(LOGINFO, "### Load file done: %s, size=%d\n", filename, size);
-
-	if(size == sizeof(rf_calib_req->cal_res.res_data))
-	{
-		memcpy((u8 *)rf_calib_req->cal_res.res_data, dst, size);
-		//SET Demo
-		rf_calib_req->cal_res.magic_num = DRIVER_SET_WIFI_CALRES_MAGIC_NUM;
-		rf_calib_req->cal_res.info_flag = 0x4F;
-		rf_calib_req->cal_res.calib_flag = 0x00;
-		// before req, write testmode rf calib reg->cal res.res_data[], data read from file 	
-	}
+	if (ret)
+		return ret;
+	if (fw->size == size)
+		memcpy(req->cal_res.res_data, fw->data, size);
 	else
-	{
-		AICWFDBG(LOGERROR, "%s: %s file rdlen %d is not equal rf_calib_req \n", __func__, FW_RF_CALIB_FILE, (int)size);
-		rwnx_release_firmware_common(&dst);
-		return -1;
+		ret = -EINVAL;
+	release_firmware(fw);
+	return ret;
+#else
+	extern char aic_fw_path[];
+	char path[200];
+	struct file *fp;
+	loff_t pos = 0;
+	ssize_t n = -EINVAL;
+
+	if (snprintf(path, sizeof(path), "%s/%s", aic_fw_path, FW_RF_CALIB_FILE) >= sizeof(path))
+		return -ENAMETOOLONG;
+	fp = filp_open(path, O_RDONLY, 0);
+	if (IS_ERR(fp))
+		return PTR_ERR(fp);
+	if (i_size_read(file_inode(fp)) == size) {
+		n = kernel_read(fp, req->cal_res.res_data, size, &pos);
+		if (n >= 0 && n != size)
+			n = -EIO;
 	}
-
-    rwnx_release_firmware_common(&dst);
-
-    AICWFDBG(LOGINFO, "rf_file_load_8800d80x2 complete\n\n");
-    return 0;
-
+	filp_close(fp, NULL);
+	return n < 0 ? n : 0;
+#endif
 }
 #endif
 
@@ -1216,7 +1205,14 @@ int rwnx_send_rf_calib_req(struct rwnx_hw *rwnx_hw, struct mm_set_rf_calib_cfm *
 		if(rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800D80X2)
 	{
 		struct mm_set_rf_calib_req_v2 *rf_calib_req;
-		struct mm_set_rf_calib_cfm_v2 cfm2;
+		struct mm_set_rf_calib_cfm_v2 cfm2 = {};
+		/* A non-NULL reply waits for an empty queue. RF requests are never
+		 * deferred, so the confirmation is finished before this stack unwinds.
+		 */
+		struct rwnx_cfm_bounds bounds = { .capacity = sizeof(cfm2) };
+#ifdef RF_WRITE_FILE_GKI
+		bool use_cache;
+#endif
 
 		 /* Build the MM_SET_RF_CALIB_REQ message */
 	    rf_calib_req = rwnx_msg_zalloc(MM_SET_RF_CALIB_REQ, TASK_MM, DRV_TASK_ID,
@@ -1349,11 +1345,19 @@ int rwnx_send_rf_calib_req(struct rwnx_hw *rwnx_hw, struct mm_set_rf_calib_cfm *
 		else
 #endif
 #ifdef RF_WRITE_FILE_GKI
-		error = rwnx_plat_rf_file_load_8800d80x2(rwnx_hw, rf_calib_req);
-		if (error)
+		error = rwnx_read_rf_cache(rf_calib_req);
+		use_cache = !error;
+		if (use_cache) {
+			rf_calib_req->cal_res.magic_num = DRIVER_SET_WIFI_CALRES_MAGIC_NUM;
+			rf_calib_req->cal_res.info_flag = 0x4f;
+		} else if (error != -ENOENT) {
+			pr_warn("aic8800: %s unavailable (%d), requesting RF calibration from firmware\n",
+				FW_RF_CALIB_FILE, error);
+		}
+		if (!use_cache)
 #endif
 		{
-			AICWFDBG(LOGINFO, "%s: file not exist in\n", __func__);
+			memset(&rf_calib_req->cal_res, 0, sizeof(rf_calib_req->cal_res));
 			//GET Demo
 			rf_calib_req->cal_res.magic_num = DRIVER_GET_WIFI_CALRES_MAGIC_NUM;
 			rf_calib_req->cal_res.info_flag = 0x00;
@@ -1362,10 +1366,17 @@ int rwnx_send_rf_calib_req(struct rwnx_hw *rwnx_hw, struct mm_set_rf_calib_cfm *
 			// save the data into file		
 		}
 		/* Send the MM_SET_RF_CALIB_REQ message to UMAC FW */
-		error = rwnx_send_msg(rwnx_hw, rf_calib_req, 1, MM_SET_RF_CALIB_CFM, &cfm2);
+		error = rwnx_send_msg_bounded(rwnx_hw, rf_calib_req, 1, MM_SET_RF_CALIB_CFM, &cfm2, &bounds);
+		if (error)
+			return error;
+		/* Older firmware may confirm just the four gain addresses. */
+		if (bounds.received != sizeof(*cfm) && bounds.received != sizeof(cfm2)) {
+			pr_err("aic8800: invalid RF calibration confirmation length %u\n", bounds.received);
+			return -EPROTO;
+		}
 
 #ifdef RF_WRITE_FILE
-		if(is_file_exist_rf(FW_RF_CALIB_FILE) != 1)
+		if (bounds.received == sizeof(cfm2) && is_file_exist_rf(FW_RF_CALIB_FILE) != 1)
 		{	
 			void *buffer = NULL;
 			int buf_len = sizeof(cfm2.cal_res.res_data);
@@ -1383,21 +1394,12 @@ int rwnx_send_rf_calib_req(struct rwnx_hw *rwnx_hw, struct mm_set_rf_calib_cfm *
 		}
 #endif
 #ifdef RF_WRITE_FILE_GKI
-		if(is_file_exist_rf(rwnx_hw, FW_RF_CALIB_FILE) != 1)
-		{	
-			rwnx_hw->rf_calib_buffer_len = sizeof(cfm2.cal_res.res_data);
-			
-			AICWFDBG(LOGINFO, "%s: file not exist in2,buf_len=%d\n", __func__, rwnx_hw->rf_calib_buffer_len);
-			rwnx_hw->rf_calib_buffer = vmalloc(rwnx_hw->rf_calib_buffer_len);
-			if (!rwnx_hw->rf_calib_buffer) 
-			{
-				return -4;
-			}
-			memcpy(rwnx_hw->rf_calib_buffer,cfm2.cal_res.res_data,rwnx_hw->rf_calib_buffer_len);
-			//rwnx_data_dump("cal_res.res_data",rwnx_hw->rf_calib_buffer,rwnx_hw->rf_calib_buffer_len);
-			//rwnx_rf_write_file(rf_calib_buffer,rf_calib_buffer_len);
-			//vfree(buffer);
-		}
+		spin_lock_bh(&rwnx_hw->cb_lock);
+		rwnx_hw->rf_calib_ready = !use_cache && bounds.received == sizeof(cfm2);
+		if (rwnx_hw->rf_calib_ready)
+			memcpy(rwnx_hw->rf_calib_buffer, cfm2.cal_res.res_data,
+			       sizeof(rwnx_hw->rf_calib_buffer));
+		spin_unlock_bh(&rwnx_hw->cb_lock);
 #endif
 		cfm->rxgain_24g_addr	= 	cfm2.rxgain_24g_addr;
     	cfm->rxgain_5g_addr 	= 	cfm2.rxgain_5g_addr;

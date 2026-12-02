@@ -4,6 +4,20 @@
 `f50pro-6.12`。原始 MU300 和 U30 Pro 仓库只是审查来源；不建立另一套
 生产根、不引入相邻仓库依赖，也不把上游多产品分支整树覆盖进来。
 
+## 2026-12-03 上游复核
+
+- Pro `main` 从 `37bba73a` 到 `d35114fa` 新增两个提交，MU300 维护分支从
+  `494958b5` 到 `47a96b32` 新增一个提交。原始 MU300 `main` 仍为 `833616a6`。
+- `d35114fa` 和 `47a96b32` 从旧 OpenWrt 构建入口移除裁剪 VPN 菜单的逻辑。
+  该入口在 F50 Pro 已停用。实机镜像 `r20261202.161156` 已包含官方
+  `admin/vpn` 和 Tailscale、EasyTier 子菜单。两项提交还将 LuCI 的 APK 安装
+  默认改为 `add --allow-untrusted`，本分支沿用实机核验过的官方 `add` 签名策略。
+  [Pro 提交](https://github.com/kanoqwq/u30pro_openwrt/commit/d35114fa20611b9692da5ef5a491f9083d49f973) · [MU300 提交](https://github.com/kanoqwq/mu300-linux/commit/47a96b3289bdbf6386fc9010ab43731bc98a7410)
+- `32a943ab` 将未配置的基带运行时 NV 通知改为自动写入两份持久化分区。
+  上游验证基于合成 NV，下一次启动就会改变未配置设备的写回行为。本分支
+  保留现有默认 `off` 及显式 `on`、`dry`、`off` 选项。
+  [Pro 提交](https://github.com/kanoqwq/u30pro_openwrt/commit/32a943ab8a714c02d48b05a4804983dd0deae041)
+
 ## 2026-12-01 上游复核
 
 Pro `main` 已拉取至 `37bba73a`。补齐其中适用于 MU3356 的安装修复：原厂保存的

@@ -12,13 +12,16 @@
 # alone decides the pool and lease time.
 mu300_early_usb() {
 	[ -e /sys/class/net/usb0 ] || return 0
-	/opt/mu300/bin/busybox ifconfig usb0 192.168.77.1 netmask 255.255.255.0 up
-	cat > /run/udhcpd-usb0.conf <<'EOF'
-start 192.168.77.200
-end 192.168.77.200
+	local lan_ip host_ip
+	lan_ip=$(/opt/mu300/bin/mu300-lan-ip)
+	host_ip=${lan_ip%.*}.200
+	/opt/mu300/bin/busybox ifconfig usb0 "$lan_ip" netmask 255.255.255.0 up
+	cat > /run/udhcpd-usb0.conf <<EOF
+start $host_ip
+end $host_ip
 interface usb0
 option subnet 255.255.255.0
-option router 192.168.77.1
+option router $lan_ip
 option lease 3600
 lease_file /run/udhcpd-usb0.leases
 EOF

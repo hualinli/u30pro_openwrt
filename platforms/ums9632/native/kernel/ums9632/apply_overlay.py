@@ -31,6 +31,17 @@ def edit_once(name,old,new,ignore=''):
   p.write_text(s.replace(old,new))
 for n in ['arch/arm64/kernel/setup.c','init/main.c']:
  edit_once(n,'#include <linux/init.h>','#include <linux/init.h>\n#include <linux/u30pro_early_ramcon.h>')
+
+# Board-powered SDIO can opt out of the initial scan and request it after power-on.
+edit_once('include/linux/mmc/host.h', '#define MMC_CAP2_ALT_GPT_TEGRA',
+          '#define MMC_CAP2_NO_INITIAL_SCAN (1 << 29)\t/* Board driver starts detection */\n'
+          '#define MMC_CAP2_ALT_GPT_TEGRA')
+edit_once('drivers/mmc/core/core.c',
+          '\tmmc_gpiod_request_cd_irq(host);\n\t_mmc_detect_change(host, 0, false);',
+          '\tmmc_gpiod_request_cd_irq(host);\n'
+          '\tif (!(host->caps2 & MMC_CAP2_NO_INITIAL_SCAN))\n'
+          '\t\t_mmc_detect_change(host, 0, false);')
+
 edit_once('fs/pstore/ram.c','#include <linux/module.h>','#include <linux/module.h>\n#include <linux/u30pro_early_ramcon.h>')
 edit_once('arch/arm64/include/asm/fixmap.h','\tFIX_EARLYCON_MEM_BASE,\n','\tFIX_EARLYCON_MEM_BASE,\n#ifdef CONFIG_U30PRO_EARLY_RAMCON\n\tFIX_U30PRO_RAMCON,\n#endif\n')
 edit_once('arch/arm64/kernel/setup.c','\tjump_label_init();\n\tparse_early_param();','\tjump_label_init();\n\tu30pro_early_ramcon_init();\n\tu30pro_early_ramcon_checkpoint("before-early-params");\n\tparse_early_param();\n\tu30pro_early_ramcon_checkpoint("after-early-params");',ignore='\tu30pro_reset_checkpoint(6);\n')
