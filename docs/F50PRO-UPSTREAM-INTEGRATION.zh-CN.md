@@ -182,7 +182,7 @@ stock 脚本和用户配置决定：只有未改动的默认 pool 列表会先�
   `mu300-next-boot` 把 LK 的计数设为失败额度加 1，故默认值 6 对应 `tries=7`。
   缺少配置时直接使用默认值，已有配置无效时记录告警后使用默认值。
   继承路径 `boot/init` 使用相同的失败额度，F50 Pro 规范启动镜像由
-  `platforms/ums9632/init` 和 LK 控制。desktop/Magisk 安装路径显式写入 5。
+  `platforms/ums9632/init` 和 LK 控制。桌面安装与 Android 端干净重装写入默认值 6。
 - `tools/test-u30pro-root.py` 登记新启动器，准备根核对仍受审计。
 
 ### 短信筛选的完整接入

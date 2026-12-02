@@ -250,7 +250,7 @@ install_part_pending() {
                 { umount /part-root; losetup -d "$lo"; umount "$mp"; part_fail 'incomplete system'; return 1; }
             mkdir -p /part-root/.mu300
             echo openwrt > /part-root/.mu300/boot-os
-            echo 5 > /part-root/.mu300/boot-attempts
+            echo 6 > /part-root/.mu300/boot-attempts
             echo 0 > /part-root/.mu300/boot-tries
             echo linux > /part-root/openwrt/etc/mu300/default-boot
             echo part > /part-root/openwrt/etc/mu300/desktop-mode

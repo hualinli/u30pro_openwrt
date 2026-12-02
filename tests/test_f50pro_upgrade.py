@@ -81,11 +81,29 @@ class CleanInstall(unittest.TestCase):
             for directory in (vendor, vendor/'modem', vendor/'firmware', vendor/'firmware/aic8800'):
                 directory.chmod(0o700)
             seed = TOP/'desktop/f50pro-seed.sh'
-            command = ['sh', '-ec', 'umask 077; . "$1"; f50pro_seed "$2" "$3" "$4" ""',
+            # Match the installer's conditional call, which disables errexit inside the helper.
+            command = ['sh', '-ec', 'umask 077; . "$1"; f50pro_seed "$2" "$3" "6.12-test" "" || exit 1',
                        'seed', str(seed), str(disk), str(root)]
-            self.assertNotEqual(subprocess.run(command + ['wrong-kernel']).returncode, 0)
-            self.assertFalse((disk/'f50pro-system').exists())
-            subprocess.run(command + ['6.12-test'], check=True)
+            boot = root/'f50pro-clean/boot'
+            valid = boot.read_text()
+            kernel_sha = '0'*64
+            for reason, contents in {
+                'missing line': f'6.12-test\n{kernel_sha}\n',
+                'extra line': valid+'extra\n',
+                'extra unterminated line': valid+'extra',
+                'wrong version': valid.replace('6.12-test', 'wrong-kernel'),
+                'short kernel digest': valid.replace(kernel_sha, '0'),
+                'invalid kernel digest': valid.replace(kernel_sha, 'z'*64),
+                'short image digest': valid.replace(digest, '0'),
+                'wrong image digest': valid.replace(digest, 'f'*64),
+            }.items():
+                with self.subTest(reason=reason):
+                    boot.write_text(contents)
+                    self.assertNotEqual(subprocess.run(command).returncode, 0)
+                    self.assertFalse((disk/'f50pro-system').exists())
+                    self.assertTrue((vendor/'modem/map.tsv').is_file())
+            boot.write_text(valid)
+            subprocess.run(command, check=True)
             system = disk/'f50pro-system'
             generation = 'd-'+'0'*32
             release = 's-'+digest

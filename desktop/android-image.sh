@@ -47,7 +47,9 @@ fi
 rm -rf "$R/opt/mu300/android"
 sh "$P/mu300-vendor-from-device.sh" "$R" openwrt
 mkdir -p "$M/.mu300" "$M/boot" "$R/etc/mu300"
-echo openwrt > "$M/.mu300/boot-os"; echo 5 > "$M/.mu300/boot-attempts"; echo 0 > "$M/.mu300/boot-tries"
+echo openwrt > "$M/.mu300/boot-os"
+echo 6 > "$M/.mu300/boot-attempts"
+echo 0 > "$M/.mu300/boot-tries"
 echo "$KERNEL" > "$M/boot/kernel"; echo "$KERNEL" > "$M/boot/installed.kernel"
 echo linux > "$R/etc/mu300/default-boot"
 echo "$DESKTOP_MODE" > "$R/etc/mu300/desktop-mode"
@@ -73,7 +75,10 @@ if [ -n "${PWHASH:-}" ]; then
 fi
 if [ "$clean" = 1 ]; then
     . "$P/f50pro-seed.sh"
-    f50pro_seed "$M" "$R" "$KERNEL" "${PWHASH:-}"
+    f50pro_seed "$M" "$R" "$KERNEL" "${PWHASH:-}" || {
+        echo 'failed to seed the F50 Pro clean root' >&2
+        exit 1
+    }
 elif [ "$(cat "$R/etc/mu300/platform" 2>/dev/null)" = u30pro ]; then
     [ -x "$R/sbin/init" ] || [ -L "$R/sbin/init" ]
     [ -s "$R/opt/mu300/vendor/u30pro/modem/map.tsv" ] &&
