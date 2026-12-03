@@ -21,7 +21,6 @@ import stat
 import subprocess
 import sys
 import tarfile
-import tempfile
 
 TOP = Path(__file__).resolve().parents[1]
 NATIVE = TOP / 'platforms/ums9632/native'
@@ -37,9 +36,8 @@ BOARD = Path(LAYOUT['board_bundle'])
 RUNTIME = WORK / 'artifacts/u30pro-runtime'
 KERNEL = Path(LAYOUT['kernel_objects'])
 ROOT_IMAGE = LAYOUT['rootfs_image']
-VOICE_TRIAL = os.environ.get('F50PRO_VOICE_TRIAL') == '1'
-VOICE_OVERLAY = TOP / 'devices/f50pro/audio-trial'
-VOICE_MODULES = {
+AUDIO_RUNTIME = Path('usr/libexec/f50pro-audio')
+AUDIO_MODULES = {
     'sprd-dma.ko', 'virt-dma.ko', 'snd.ko', 'snd-timer.ko', 'snd-pcm.ko',
     'snd-compress.ko', 'snd-soc-core.ko', 'audio-misc.ko', 'audio-card.ko',
     'audio-codec.ko', 'audio-dai.ko', 'audio-platform.ko',
@@ -54,8 +52,8 @@ PACKAGES = ('dnsmasq-full', 'bluez-daemon', 'luci', 'luci-i18n-base-zh-cn', 'luc
             'rpcd-mod-ucode', 'ucode-mod-fs', 'ucode-mod-uci', 'ucode-mod-ubus',
             'ucode-mod-uloop', 'ucode-mod-socket', 'ucode-mod-rtnl',
             'ucode-mod-nl80211', 'e2fsprogs', 'resize2fs', 'f2fs-tools',
-            'f2fsck', 'losetup', 'blkid', 'i2c-tools', 'gpiod-tools')
-BLUETOOTH_OVERLAY = TOP/'devices/f50pro/overlay'
+            'f2fsck', 'losetup', 'blkid', 'i2c-tools', 'gpiod-tools', 'alsa-utils')
+F50PRO_OVERLAY = TOP/'devices/f50pro/overlay'
 DBUS_WHEEL = 'dbus_next-0.2.3-py3-none-any.whl'
 DBUS_WHEEL_SHA = '58948f9aff9db08316734c0be2a120f6dc502124d9642f55e90ac82ffb16a18b'
 BLUETOOTH_DISTRO_AUTOLOAD = (
@@ -64,6 +62,7 @@ BLUETOOTH_DISTRO_AUTOLOAD = (
     '09-crypto-rng', '09-crypto-sha3', '09-crypto-sha512', '10-crypto-ecdh',
     '20-lib-crc16', '60-input-evdev', '61-hid',
 )
+AUDIO_DISTRO_AUTOLOAD = '30-sound-core'
 
 
 def digest(path):
@@ -97,20 +96,17 @@ def verified_kernel():
         raise ValueError('F50 Pro requires the NFC GPIO driver disabled; rebuild the kernel')
     if '# CONFIG_CHARGER_U30PRO_SGM41513 is not set' not in config:
         raise ValueError('F50 Pro requires the SGM41513 charger driver disabled; rebuild the kernel')
-    if VOICE_TRIAL:
-        if MODEL['id'] != 'f50pro' or not {
-            'CONFIG_UNISOC_AUDIO=m', 'CONFIG_SND_SOC=m', 'CONFIG_PM_GENERIC_DOMAINS_OF=y',
-            'CONFIG_SPRD_DMA=m',
-        }.issubset(config):
-            raise ValueError('Voice trial requires the matching F50 Pro experimental audio kernel')
-        dma = {
-            'patch_sha256': digest(overlay.parent/'sprd-dma-agcp.patch'),
-            'module_sha256': digest(KERNEL/'drivers/dma/sprd-dma.ko'),
-        }
-        if report.get('audio_dma') != dma:
-            raise ValueError('Voice trial audio DMA receipt mismatch; rebuild current experiment')
-    elif '# CONFIG_SOUND is not set' not in config:
-        raise ValueError('Experimental audio kernel cannot be used for a release package; rebuild without --voice-audio')
+    if not {
+        'CONFIG_UNISOC_AUDIO=m', 'CONFIG_SND_SOC=m', 'CONFIG_PM_GENERIC_DOMAINS_OF=y',
+        'CONFIG_SPRD_DMA=m',
+    }.issubset(config):
+        raise ValueError('F50 Pro requires the matching cellular audio kernel')
+    dma = {
+        'patch_sha256': digest(overlay.parent/'sprd-dma-agcp.patch'),
+        'module_sha256': digest(KERNEL/'drivers/dma/sprd-dma.ko'),
+    }
+    if report.get('audio_dma') != dma:
+        raise ValueError('F50 Pro audio DMA receipt mismatch; rebuild the kernel')
     return report
 
 
@@ -302,6 +298,8 @@ def sources(refresh=False):
         missing.append('dnsmasq-full')
     if 'bluez-daemon' not in installed:
         missing.append('bluez-daemon')
+    if 'alsa-utils' not in installed:
+        missing.append('alsa-utils')
     if missing:
         # Refresh stale prepared roots before the native module selection below.
         command = apk_command()
@@ -330,10 +328,10 @@ def sources(refresh=False):
     translations.mkdir(parents=True, exist_ok=True)
     for p in (plugin / 'lmo').glob('*.lmo'):
         shutil.copyfile(p, translations / p.name)
-    wheel = BLUETOOTH_OVERLAY/'usr/lib/f50pro-bluetooth/vendor'/DBUS_WHEEL
+    wheel = F50PRO_OVERLAY/'usr/lib/f50pro-bluetooth/vendor'/DBUS_WHEEL
     if digest(wheel) != DBUS_WHEEL_SHA:
         raise ValueError('Bluetooth Python dependency checksum mismatch')
-    copy_tree(BLUETOOTH_OVERLAY, ROOT)
+    copy_tree(F50PRO_OVERLAY, ROOT)
     if MODEL['id']!='f50pro':
         if digest(BASE)!=BASE_SHA:raise ValueError('Invalid registered baseline')
         runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['restore_runtime'](ROOT,BASE)
@@ -440,7 +438,8 @@ def sources(refresh=False):
     # The native Bluetooth stack is built into Image, and the board UART
     # power driver is requested only by its service.
     for policy in ('etc/modules.d', 'etc/modules-boot.d'):
-        for name in BLUETOOTH_DISTRO_AUTOLOAD:
+        # ALSA tools pull the distribution sound package; diagnostics load the source-built modules.
+        for name in (*BLUETOOTH_DISTRO_AUTOLOAD, AUDIO_DISTRO_AUTOLOAD):
             (ROOT/policy/name).unlink(missing_ok=True)
     # Firmware follows MU300's protected per-device vendor namespace. Keep the
     # hardware driver's original firmware path through a relative link only.
@@ -477,7 +476,7 @@ def sources(refresh=False):
     PAYLOAD['prune'](ROOT, MODEL)
     (STAGE / 'state.json').write_text(json.dumps({
         'base': BASE_SHA, 'step': 'sources-installed',
-        'voice_trial': VOICE_TRIAL, 'image_sha256': report['image_sha256'],
+        'image_sha256': report['image_sha256'],
     }))
     print('Shared UMS9632 sources installed for '+MODEL['label']+': ' + str(ROOT))
 
@@ -787,88 +786,57 @@ def root_archive_member(member):
 
 
 def require_root_kernel(state, report):
-    if state.get('voice_trial', False) != VOICE_TRIAL or (
-        'image_sha256' in state and state['image_sha256'] != report['image_sha256']
-    ) or (VOICE_TRIAL and 'image_sha256' not in state):
-        raise ValueError('Prepared root and kernel variant differ; reapply sources')
+    if state.get('image_sha256') != report['image_sha256']:
+        raise ValueError('Prepared root and kernel differ; reapply sources')
 
 
-def stage_voice_trial(report):
+def require_audio(report):
     module_root = ROOT / 'lib/modules' / report['version']
     outputs = [Path(name).with_suffix('.ko') for name in
                (KERNEL / 'modules.order').read_text().splitlines()]
-    voice_outputs = {path.name: KERNEL / path for path in outputs if path.name in VOICE_MODULES}
-    if voice_outputs.keys() != VOICE_MODULES:
-        raise ValueError('Build is missing source-built voice modules')
-    for name, built in voice_outputs.items():
+    audio_outputs = {path.name: KERNEL / path for path in outputs if path.name in AUDIO_MODULES}
+    if audio_outputs.keys() != AUDIO_MODULES:
+        raise ValueError('Build is missing source-built cellular audio modules')
+    for name, built in audio_outputs.items():
         prepared = module_root / name
         if not prepared.is_file() or digest(prepared) != digest(built):
-            raise ValueError('Prepared voice module differs from the build: '+name)
-    autoload = [ROOT/'etc/modules.d', ROOT/'etc/modules-boot.d']
-    existing = {path for directory in autoload for path in directory.glob('*')}
-    command = apk_command()
-    for attempt in range(3):
-        result = subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', 'alsa-utils'])
-        if result.returncode == 0:
-            break
-    else:
-        raise ValueError('ALSA tools could not be installed')
-    for directory in autoload:
-        for path in set(directory.glob('*')) - existing:
-            path.unlink()
-    distro_modules = ROOT / 'lib/modules/6.12.94'
-    if distro_modules.exists():
-        if distro_modules.is_symlink():
-            raise ValueError('Unexpected distribution module directory')
-        shutil.rmtree(distro_modules)
-    copy_tree(VOICE_OVERLAY, ROOT)
-    # APK can recreate distribution directories previously stripped by the
-    # immutable root stage. Reapply the same policy after installing voice.
-    runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['install_runtime'](ROOT)
-    for relative in ('usr/bin/amixer', 'usr/bin/arecord', 'usr/bin/aplay',
-                     'usr/libexec/f50pro-audio/prepare-audio', 'usr/libexec/f50pro-audio/pcm-scene',
-                     'usr/libexec/f50pro-audio/check-audio'):
-        if not (ROOT/relative).is_file():
-            raise ValueError('Incomplete ALSA trial runtime: '+relative)
-    if any(name.startswith(('asterisk', 'luci-app-f50pro-voice')) for name in installed_packages()):
-        raise ValueError('Unexpected SIP package in the audio trial root')
+            raise ValueError('Prepared audio module differs from the build: '+name)
+    installed = installed_packages()
+    if 'alsa-utils' not in installed:
+        raise ValueError('Prepared root is missing the ALSA tools package')
+    for name in ('amixer', 'arecord', 'aplay'):
+        path = ROOT/'usr/bin'/name
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise ValueError('Prepared ALSA tool is missing or not executable: '+name)
+    for name in ('prepare-audio', 'pcm-scene', 'check-audio'):
+        path = ROOT/AUDIO_RUNTIME/name
+        expected = (F50PRO_OVERLAY/AUDIO_RUNTIME/name).read_bytes().replace(b'\r\n', b'\n')
+        if not path.is_file() or not os.access(path, os.X_OK) or path.read_bytes() != expected:
+            raise ValueError('Prepared audio diagnostic is missing, stale or not executable: '+name)
+    for directory in ('etc/modules.d', 'etc/modules-boot.d'):
+        for path in (ROOT/directory).iterdir():
+            if not path.is_file():
+                continue
+            for line in path.read_text().splitlines():
+                fields = line.split()
+                if fields and fields[0].replace('_', '-') + '.ko' in AUDIO_MODULES:
+                    raise ValueError('Unexpected audio boot autoload: '+str(path.relative_to(ROOT)))
+    if any(name.startswith(('asterisk', 'luci-app-f50pro-voice')) for name in installed):
+        raise ValueError('Unexpected SIP package in the prepared F50 Pro root')
     for relative in ('etc/asterisk', 'etc/init.d/f50pro-voice', 'usr/libexec/f50pro-voice',
                      'usr/libexec/rpcd/f50pro_voice', 'usr/share/luci/menu.d/luci-app-f50pro-voice.json'):
         if os.path.lexists(ROOT/relative):
-            raise ValueError('Unexpected SIP runtime in the audio trial root: '+relative)
+            raise ValueError('Unexpected SIP runtime in the prepared F50 Pro root: '+relative)
 
 
 def package():
-    global ROOT
     owned()
     report = verified_kernel()
     state = json.loads((STAGE/'state.json').read_text())
     if state['step'] != 'root-ready':
         raise ValueError('Root is not finalized')
     require_root_kernel(state, report)
-    if not VOICE_TRIAL:
-        return assemble_package(report)
-    # Use one prepared root. Voice package files and APK database writes go to
-    # a temporary upper layer so a later standard build has no trial residue.
-    lower = ROOT
-    with tempfile.TemporaryDirectory(prefix='voice-', dir=STAGE) as path:
-        stage = Path(path)
-        upper, work, merged = (stage / name for name in ('upper', 'work', 'root'))
-        for directory in (upper, work, merged):
-            directory.mkdir()
-        subprocess.run(['mount', '-t', 'overlay', 'overlay', '-o',
-                        f'lowerdir={lower},upperdir={upper},workdir={work}', str(merged)], check=True)
-        try:
-            ROOT = merged
-            stage_voice_trial(report)
-            assemble_package(report)
-        finally:
-            ROOT = lower
-            subprocess.run(['umount', str(merged)], check=True)
-
-
-def assemble_package(report):
-    owned()
+    require_audio(report)
     require_dnsmasq_full()
     require_wifi()
     if MODEL['id']=='f50pro':
@@ -896,10 +864,6 @@ def assemble_package(report):
     if (ROOT/'etc/mu300/model').read_text().strip()!=MODEL['id']:
         raise ValueError('Prepared root product differs from requested release')
     release = runpy.run_path(str(TOP/'tools/release-identity.py'))['identify'](TOP,MODEL['id'],report['version'])
-    if VOICE_TRIAL:
-        release['image_version'] += '-audio-trial'
-        release['package_name'] += '-audio-trial'
-        release['experimental'] = 'voice-audio'
     release['android_models']=MODEL['android_models']
     release['distribution'] = 'full-installer'
     clean = MODEL['id']=='f50pro'

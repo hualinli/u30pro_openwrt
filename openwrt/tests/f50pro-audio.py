@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 
-AUDIO = Path(__file__).resolve().parents[2] / 'devices/f50pro/audio-trial/usr/libexec/f50pro-audio'
+AUDIO = Path(__file__).resolve().parents[2] / 'devices/f50pro/overlay/usr/libexec/f50pro-audio'
 CHECK = runpy.run_path(str(AUDIO / 'check-audio'))
 PREPARE = runpy.run_path(str(AUDIO / 'prepare-audio'))
 

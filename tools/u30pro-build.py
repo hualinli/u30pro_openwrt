@@ -17,7 +17,7 @@ import runpy
 TOP = Path(__file__).resolve().parents[1]
 PROFILE = TOP / 'platforms/ums9632'
 NATIVE = PROFILE / 'native'
-VOICE_AUDIO_CONFIG = TOP / 'devices/f50pro/voice-audio.config'
+AUDIO_CONFIG = TOP / 'devices/f50pro/voice-audio.config'
 PIN = 'df3b44fce648105aa785204571f8ad6317a95959'
 FRAGMENTS = ('native-wifi', 'native-thermal', 'native-router',
              'native-idle', 'native-cpufreq', 'native-router2', 'native-kmods',
@@ -173,7 +173,7 @@ def check_inputs(paths):
             'hardware_verified': False}
 
 
-def kernel_command(paths, jobs, configure_only=False, voice_audio=False):
+def kernel_command(paths, jobs, configure_only=False):
     if jobs < 1 or jobs > 256:
         raise ValueError('Kernel jobs must be between 1 and 256')
     command = [sys.executable, str(NATIVE / 'kernel/ums9632/build_linux.py'),
@@ -181,16 +181,12 @@ def kernel_command(paths, jobs, configure_only=False, voice_audio=False):
                '--out', paths['kernel_objects'].name, '--jobs', str(jobs)]
     for fragment in FRAGMENTS:
         command += ['--extra-config', fragment + '.config']
-    command += ['--extra-config', str(PROFILE / 'port.config')]
+    command += ['--extra-config', str(PROFILE / 'port.config'), '--extra-config', str(AUDIO_CONFIG)]
     for setting in REQUIRED:
         command += ['--require', setting]
-    if voice_audio:
-        command += ['--extra-config', str(VOICE_AUDIO_CONFIG)]
-        for setting in VOICE_AUDIO_CONFIG.read_text().splitlines():
-            if setting.startswith('CONFIG_'):
-                command += ['--require', setting]
-    else:
-        command += ['--require', '# CONFIG_SOUND is not set']
+    for setting in AUDIO_CONFIG.read_text().splitlines():
+        if setting.startswith('CONFIG_'):
+            command += ['--require', setting]
     if configure_only:
         command += ['--configure-only']
     return command
@@ -254,7 +250,6 @@ def main():
     parser.add_argument('--workspace', type=Path)
     parser.add_argument('--sources-only', action='store_true')
     parser.add_argument('--configure-only', action='store_true')
-    parser.add_argument('--voice-audio', action='store_true', help='build the experimental MU3356 voice audio modules')
     parser.add_argument('--jobs', type=int, default=2)
     args = parser.parse_args()
     workspace, paths = load_layout(args.config, args.workspace)
@@ -263,7 +258,7 @@ def main():
         print(json.dumps({'profile': 'f50pro-6.12', 'sources': sources,
                          'workspace': workspace, 'inputs': paths,
                          'output': TOP / 'release',
-                         'kernel_command': kernel_command(paths, args.jobs, args.configure_only, args.voice_audio),
+                         'kernel_command': kernel_command(paths, args.jobs, args.configure_only),
                          'device_actions': [], 'package_ready': False}, indent=2, default=str))
         return
     if args.sources_only:
@@ -280,7 +275,7 @@ def main():
     env = dict(os.environ, U30PRO_WORKSPACE=str(workspace),
                U30PRO_KERNEL_SOURCE=str(paths['kernel_source']),
                U30PRO_KERNEL_OBJECTS=str(paths['kernel_objects']))
-    subprocess.run(kernel_command(paths, args.jobs, args.configure_only, args.voice_audio), env=env, check=True)
+    subprocess.run(kernel_command(paths, args.jobs, args.configure_only), env=env, check=True)
 
 
 if __name__ == '__main__':

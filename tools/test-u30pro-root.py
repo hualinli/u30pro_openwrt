@@ -44,6 +44,11 @@ def kernel_checks():
     runpy.run_path(str(TOP/'openwrt/stage-lpac.py'))['audit'](ROOT)
     package=runpy.run_path(str(TOP/'tools/u30pro-package.py'))
     report=package['verified_kernel']()
+    package['require_audio'](report)
+    run('chroot /target /usr/bin/amixer --version; '
+        'chroot /target /usr/bin/arecord --version; '
+        'chroot /target /usr/bin/aplay --version; '
+        'chroot /target /usr/libexec/f50pro-audio/check-audio --help')
     abi=runpy.run_path(str(TOP/'tools/kernel-abi.py'))['receipt'](Path(LAYOUT['kernel_source']),Path(LAYOUT['kernel_objects']))
     assert json.loads((ROOT/'usr/share/mu300/kernel-abi.json').read_text())==abi, 'Stale module ABI receipt'
     objects=Path(LAYOUT['kernel_objects'])

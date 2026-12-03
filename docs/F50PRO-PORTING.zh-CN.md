@@ -597,7 +597,7 @@ Linux 6.12.94 的语音实验配置使用 ZTE 公布的 MU5358 6.6.46 源码中
 Qogirn5/UMS9632 的 Lark 音频驱动。归档来源、SHA-256 和导入文件的
 校验值记录在 `platforms/ums9632/audio-source.json`。声卡、路由、codec、
 PCM 和 DSP 传输与电源驱动按模块编译，沿用 MU3356 自身的设备树和 DSP
-固件。实验配置未加入正式安装包。
+固件。初期以独立试验包交付。
 
 离线检查了本机 Android 槽备份中的 `vendor_boot`。其中的基础设备树
 包含声卡、Lark 音频组件和 DMA 控制器。普通 PCM 组件及后端 DAI 引用
@@ -609,23 +609,16 @@ DSP 内存。核对备份中的原厂 `audio.primary.ums9632.so` 后，确认其
 按驱动 `ldinfo` 报告的长度分块传输。首轮实验按这套顺序从实机
 确认过的 Android 槽读取分区，下文记录了复位及直接装载驱动的对照结果。
 
-在登记的 Linux 构建环境中编译实验内核：
+在登记的 Linux 构建环境中编译包含通话音频的产品内核：
 
 ```sh
-python3 tools/build-release.py run --profiles f50pro-6.12 --label f50pro-voice-audio -- \
-  python3 tools/u30pro-build.py kernel --jobs 12 --voice-audio
+python3 tools/build-release.py run --profiles f50pro-6.12 --label f50pro-kernel -- \
+  python3 tools/u30pro-build.py kernel --jobs 12
 ```
 
-实验 Image 和五个音频模块已完成 6.12.94 交叉编译与 modpost 链接检查，
-ALSA、DMA 和音频模块的版本及装载依赖通过离线验证。使用同一构建工作区生成
-标有 `-audio-trial` 的完整安装包：
-
-```sh
-python3 tools/build-release.py run --profiles f50pro-6.12 --label f50pro-audio-trial -- \
-  python3 tools/u30pro-build-all.py --jobs 4 --voice-audio
-```
-
-该包执行与日用包相同的 Android 签名和干净重装校验。默认打包要求关闭音频。
+日用完整包包含通话音频模块、ALSA 工具和手动诊断命令，使用常规的
+`tools/build-release.py build` 入口。组包校验模块与内核的匹配关系，开机由常规
+基带服务维持通话控制，音频诊断按需加载驱动。
 
 早期 SIP、Asterisk 和语音信箱实验保存在 `d30d3a36`。当前分支
 用本机 ALSA 命令验证 DSP 和通话 PCM，见[音频试验流程](#本机音频试验流程)。
@@ -700,8 +693,7 @@ OpenWrt 的 SIP 外拨与经现有 AT owner 的直接外拨均收到基带的 `C
 
 ### 本机音频试验流程
 
-音频试验包标为 `-audio-trial`，包含与内核匹配的驱动、ALSA 工具和
-手动诊断命令。设备启动时由正常的基带服务维持通话控制，音频诊断按需执行。
+早期音频试验包使用 `-audio-trial` 标记。以下手动流程同样适用于当前日用包。
 
 - `/usr/libexec/f50pro-audio/check-audio probe` 加载音频模块，等待原厂
   DSP 实际应答，并检查 PCM 5 的两路及 PCM 9、18 是否注册。重启及断电后
@@ -715,10 +707,9 @@ OpenWrt 的 SIP 外拨与经现有 AT owner 的直接外拨均收到基带的 `C
   路由顺序、音频转换、短读和静音后的清理。软件录放回环可在 ARM64
   OpenWrt 中用 ALSA 文件设备验证。
 
-本轮四项模拟回归通过。ARM64 OpenWrt 容器中的实际 `arecord` 和
+初期四项模拟回归通过。ARM64 OpenWrt 容器中的实际 `arecord` 和
 `aplay` 用文件 PCM 验证了 8000 个输入样本和 16000 个输出样本的逐项对应。
 音频试验 ZIP 已校验签名、SquashFS 中的诊断文件、ALSA 工具和编译模块摘要。
-设备侧的 DSP 冷启动及真实蜂窝通话录放待实机验收。
 
 刷入音频试验包后，在逻辑 SIM 2 上通过现有 AT owner 接听实际蜂窝来电。
 首轮使用 3 秒采集，用户只听到提示音。复测将采集延长至 6 秒并以 20 ms

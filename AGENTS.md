@@ -7,8 +7,8 @@
   for the product definition, `devices/f50pro/overlay` for product services,
   and `platforms/ums9632` for shared platform sources. The `u30pro` identifier
   remains part of the platform, installer and build-cache interfaces.
-- Build daily firmware with audio disabled. The explicit `--voice-audio` build
-  produces a separate F50 Pro audio trial with manual ALSA diagnostics. SIP,
+- Include the MU3356 cellular audio modules and manual ALSA diagnostics in the
+  daily build. Load the audio modules on demand through `check-audio`. SIP,
   Asterisk and voicemail belong to earlier experiments in Git history.
 - Preserve MU3356 SIM routing, USB/Type-C, power, thermal and native transport
   ownership. Keep the retired screen, battery UI, MU5358 card mapping and

@@ -35,7 +35,7 @@ class RetainedRoot(unittest.TestCase):
         (self.root/'etc/mu300/platform').write_text('u30pro\n')
         self.apk_db = self.root/'lib/apk/db/installed'
         self.apk_db.parent.mkdir(parents=True)
-        self.write_packages('dnsmasq-full', 'bluez-daemon', *package.EASYTIER_DEPS)
+        self.write_packages('dnsmasq-full', 'bluez-daemon', 'alsa-utils', *package.EASYTIER_DEPS)
         (self.stage/'.owner').write_text(package.OWNER+'\n')
         self.state = {'base': package.BASE_SHA, 'step': 'packaged',
                       'release': str(self.work/'deleted-checkout/old.zip'),
@@ -88,11 +88,11 @@ class RetainedRoot(unittest.TestCase):
         self.assertEqual(json.loads((self.stage/'state.json').read_text()), self.state)
 
     def test_retained_root_replaces_dnsmasq_before_source_copy(self):
-        self.write_packages('dnsmasq', 'bluez-daemon', *package.EASYTIER_DEPS)
+        self.write_packages('dnsmasq', 'bluez-daemon', 'alsa-utils', *package.EASYTIER_DEPS)
 
         def apk(args, *, check):
             if args[-1] == 'dnsmasq-full':
-                self.write_packages('dnsmasq-full', 'bluez-daemon', *package.EASYTIER_DEPS)
+                self.write_packages('dnsmasq-full', 'bluez-daemon', 'alsa-utils', *package.EASYTIER_DEPS)
 
         with mock.patch.object(package.subprocess, 'run', side_effect=apk) as run:
             with self.assertRaises(SourceCopyReached):
@@ -102,7 +102,7 @@ class RetainedRoot(unittest.TestCase):
                              ['add', '--scripts=no', '--commit-hooks=no', 'dnsmasq-full'])
 
     def test_retained_root_installs_easytier_dependencies_before_source_copy(self):
-        self.write_packages('dnsmasq-full', 'bluez-daemon')
+        self.write_packages('dnsmasq-full', 'bluez-daemon', 'alsa-utils')
 
         with mock.patch.object(package.subprocess, 'run') as run:
             with self.assertRaises(SourceCopyReached):
@@ -110,6 +110,16 @@ class RetainedRoot(unittest.TestCase):
             self.assertEqual(run.call_count, 2)
             self.assertEqual(run.call_args.args[0][-5:],
                              ['add', '--scripts=no', '--commit-hooks=no', 'luci-compat', 'luci-lua-runtime'])
+
+    def test_retained_root_installs_alsa_for_default_build(self):
+        self.write_packages('dnsmasq-full', 'bluez-daemon', *package.EASYTIER_DEPS)
+        self.assertIn('alsa-utils', package.PACKAGES)
+        with mock.patch.object(package.subprocess, 'run') as run:
+            with self.assertRaises(SourceCopyReached):
+                package.sources(refresh=True)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args.args[0][-4:],
+                         ['add', '--scripts=no', '--commit-hooks=no', 'alsa-utils'])
 
     def test_require_full_rejects_two_dnsmasq_variants(self):
         self.apk_db.write_text('P:dnsmasq-full\nP:dnsmasq-dhcpv6\n')

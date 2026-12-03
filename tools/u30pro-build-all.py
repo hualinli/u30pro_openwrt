@@ -46,13 +46,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--jobs', type=int, default=2)
     p.add_argument('--prepare-only', action='store_true')
-    p.add_argument('--voice-audio', action='store_true', help='build a separately marked F50 Pro voice trial')
     args = p.parse_args()
     if not 1 <= args.jobs <= 256:
         p.error('--jobs must be between 1 and 256')
     if os.environ.get('U30PRO_BUILD_LOCKED') != '1':
         raise ValueError('Use tools/build-release.py build')
-    os.environ['F50PRO_VOICE_TRIAL'] = '1' if args.voice_audio else '0'
     _, work, layout = load('build-settings.py')['settings']()
     if os.geteuid() != 0:
         raise ValueError('Rootfs assembly needs root ownership and permissions; run sudo python3 '
@@ -93,8 +91,7 @@ def main():
     if args.prepare_only:
         print('Public dependencies and static tools ready; no kernel/firmware package built', flush=True)
         return
-    voice_options = ['--voice-audio'] if args.voice_audio else []
-    call(sys.executable, TOP/'tools/u30pro-build.py', 'kernel', '--jobs', args.jobs, *voice_options)
+    call(sys.executable, TOP/'tools/u30pro-build.py', 'kernel', '--jobs', args.jobs)
     call(sys.executable, TOP/'tools/u30pro-runtime.py')
     call(sys.executable, TOP/'tools/u30pro-iwinfo.py')
     package['sources']()
