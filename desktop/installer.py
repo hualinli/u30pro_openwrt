@@ -872,14 +872,21 @@ def main(argv=None):
             ('data', 'Userdata image [EXPERIMENTAL] / userdata 镜像【实验性：可能损坏 Android F2FS】'),
             part, reinstall, resume, ('update', 'Update OpenWrt / 更新'), boot_once,
         ]
-        for number, (_, label) in enumerate(actions, 1):
+        choices = {}
+        for number, (action, label) in enumerate(actions, 1):
             print(f'{number} {label}')
-        selected = input('Choose / 选择: ' if clean else 'Choose / 选择 [1]: ').strip()
-        if not selected and not clean:
-            selected = '1'
-        if selected not in tuple(map(str,range(1,len(actions)+1))):raise ValueError('Invalid menu choice')
-        choices = [action for action, _ in actions]
-        setattr(args,choices[int(selected)-1],True)
+            choices[str(number)] = action
+        prompt = f'Enter a menu number (1-{len(choices)}) / 请输入菜单编号: ' if clean else 'Choose / 选择 [1]: '
+        while True:
+            selected = input(prompt).strip()
+            if not clean:
+                selected = selected or '1'
+            if selected in choices:
+                break
+            if not clean:
+                raise ValueError('Invalid menu choice')
+            print('Choose one of the listed numbers / 请选择上方列出的编号。')
+        setattr(args, choices[selected], True)
     if args.update:return update(args,root)
     return install(args,root,manifest)
 

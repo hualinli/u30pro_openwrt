@@ -580,4 +580,22 @@ desktop_free_loop
         self.assertIn('EXPERIMENTAL',output.getvalue())
         self.assertIn('Android F2FS',output.getvalue())
 
+    def test_clean_menu_reprompts_until_an_operation_is_selected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root/'desktop').mkdir()
+            (root/'desktop/manifest.json').write_text(json.dumps({
+                'kernel': '6.12', 'install_policy': 'clean-only', 'magisk': {}, 'desktop': {},
+            }))
+            with patch.object(installer,'package_root',return_value=root), \
+                 patch('builtins.input',side_effect=['', '5', ' 2 ']) as prompt, \
+                 patch.object(installer,'install',return_value=installer.Outcome('checked','test')) as install, \
+                 patch.object(installer.sys,'stdout',io.StringIO()) as output:
+                installer.main([])
+        self.assertEqual(prompt.call_count,3)
+        self.assertIn('1-4',prompt.call_args.args[0])
+        self.assertEqual(output.getvalue().count('请选择上方列出的编号'),2)
+        install.assert_called_once()
+        self.assertTrue(install.call_args.args[0].reinstall_part)
+
 if __name__=='__main__':unittest.main()

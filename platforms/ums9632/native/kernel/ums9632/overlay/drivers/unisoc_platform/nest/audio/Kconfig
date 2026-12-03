@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+menu "Unisoc UMS9632 Audio"
+
+config UNISOC_AUDIO
+	tristate "Unisoc Audio Driver"
+	depends on SND_SOC && DMA_ENGINE
+	help
+	  Choose this option if you have a Unisoc chipset.
+	  If M is selected the module will be built for kernel modules.
+
+config UNISOC_AUDIO_SOC_N5
+	bool "Unisoc Audio N5 SOC"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc N5 SOC,
+	  This option will build N5 SOC,
+	  This config is used for N5 SOC,
+	  set Y, else N.
+
+config UNISOC_AUDIO_CODEC_UMP9650
+	bool "Unisoc UMP9650 Codec "
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc UMP9650 Codec,
+	  This option will build Audio driver,
+	  This config is used for Audio driver,
+	  set Y, else N
+
+config UNISOC_AUDIO_PLAT_COMPRESS
+	bool "Unisoc compress platform "
+	depends on UNISOC_AUDIO
+	select SND_SOC_COMPRESS
+	help
+	  Support Unisoc compress platform,
+	  set Y, else N.
+
+config UNISOC_AUDIO_PLAT_DMAENGINE
+	bool "Unisoc dmaengine platform "
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc dmaengine platform,
+	  set Y, else N.
+
+config UNISOC_AUDIO_PLAT_ROUTING_LARK
+	bool "Unisoc platform routing lark"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc platform routing lark,
+	  This option will build Audio driver,
+	  This config is used for Audio driver,
+	  set Y, else N.
+
+config UNISOC_AUDIO_PLAT_DEEPBUFFER
+	bool "Unisoc platform deepbuffer"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc platform deepbuffer,
+	  This option will build Audio driver,
+	  This config is used for Audio driver,
+	  set Y, else N.
+
+config UNISOC_AUDIO_PLAT_DMA_LARK_NORMAL
+	bool "Unisoc dma platform for lark NORMAL "
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc dma platform for lark normal,
+	  This option will build Audio driver,
+	  This config is used for Audio driver,
+	  set Y, else N.
+
+config UNISOC_AUDIO_DAI_LARK
+	bool "Unisoc dai lark"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc dai lark,
+	  This option will build Audio driver,
+	  This config is used for Audio driver,
+	  set Y, else N.
+
+config UNISOC_AUDIO_MISC_MEM
+	bool "Unisoc misc audio mem"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc misc audio mem,
+	  set Y, else N.
+
+config UNISOC_AUDIO_MISC_SIPC
+	bool "Unisoc misc audio sipc"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc misc audio sipc,
+	  set Y, else N.
+
+config UNISOC_AUDIO_MISC_AGDSP_PD
+	bool "Unisoc misc audio agdsp pd"
+	depends on UNISOC_AUDIO && PM && OF
+	select PM_GENERIC_DOMAINS
+	help
+	  Support Unisoc misc audio agdsp pd,
+	  set Y, else N.
+
+config UNISOC_AUDIO_MISC_PIPE
+	bool "Unisoc misc audio pipe"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc misc audio pipe,
+	  set Y, else N.
+
+config UNISOC_AUDIO_MISC_DSPDUMP
+	bool "Unisoc misc audio dspdump"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc misc audio dspdump,
+	  set Y, else N.
+
+config UNISOC_AUDIO_MISC_CPBOOT
+	bool "Unisoc misc audio cpboot"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc misc audio cpboot,
+	  set Y, else N.
+
+config UNISOC_AUDIO_MISC_MODULE_KCTR
+	bool "Unisoc misc audio module kcontrol"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc misc audio module kcontrol,
+	  This option will build Audio driver,
+	  This config is used for Audio driver,
+	  set Y, else N.
+
+config UNISOC_AUDIO_MISC_HFIFO_AP
+	bool "Unisoc misc audio hfifo ap"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc misc audio hfifo ap,
+	  This option will build Audio driver,
+	  This config is used for Audio driver,
+	  set Y, else N.
+
+config UNISOC_AUDIO_MISC_MCDT_LARK_R1
+	bool "Unisoc misc audio mcdt lark r1"
+	depends on UNISOC_AUDIO
+	help
+	  Support Unisoc misc audio mcdt lark r1,
+	  This option will build Audio driver,
+	  This config is used for Audio driver,
+	  set Y, else N.
+
+config UNISOC_AUDIO_MISC_VOLT_SENSOR
+	bool "Unisoc audio volt sensor support"
+	depends on UNISOC_AUDIO
+	help
+	  Support for Unisoc volt sensor function,
+	  This option will build volt sensor driver,
+	  This config is used for volt sensor driver,
+	  set Y, else N.
+
+endmenu

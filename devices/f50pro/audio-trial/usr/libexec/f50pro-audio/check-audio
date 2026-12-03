@@ -1,0 +1,243 @@
+#!/usr/bin/python3
+"""Probe the cellular voice PCMs or play a tone and a short echo in an active call."""
+import argparse
+import asyncio
+from contextlib import asynccontextmanager
+import fcntl
+import logging
+from math import sin, tau
+from pathlib import Path
+import re
+import signal
+import struct
+import subprocess
+import sys
+import time
+
+PCM_SCENE = Path(__file__).with_name('pcm-scene')
+LOG = logging.getLogger('f50pro-audio')
+CAPTURE_RATE = 8000
+PLAYBACK_RATE = 16000
+FRAMES_PER_SECOND = 50
+CAPTURE_FRAME_BYTES = CAPTURE_RATE * 2 // FRAMES_PER_SECOND
+VOICE_SCENE_ROUTE = (
+    ('agdsp_access_en', 'on'),
+    ('VBC_DA0_CODEC VOICE_DA0_CODEC', 'on'),
+    ('VOICE VOICE_AD0_AD1_CODEC', 'on'),
+)
+VOICE_MEDIA_ROUTE = (
+    ('VBC_DSP_VOICE_CAPTURE_TYPE', '0'),
+    ('VBC_DSP_VOICE_PCM_PLAY_MODE', '1'),
+    ('DSP_VOICE_CAP VOICE_CAP', 'on'),
+    ('DSP_VOICE_PLAY VOICE_PLAY', 'on'),
+)
+
+
+class AudioError(Exception):
+    pass
+
+
+async def pcm_process(tool, device):
+    playback = tool == 'aplay'
+    # MU3356 Android's INCALL_RECORD and INCALL_MUSIC hardware parameters.
+    rate, period, buffer = ('16000', '640', '1280') if playback else ('8000', '320', '2560')
+    return await asyncio.create_subprocess_exec(
+        tool, '-q', '-D', device, '-t', 'raw',
+        '-c', '1', '-r', rate, '-f', 'S16_LE', '--period-size', period, '--buffer-size', buffer,
+        stdin=asyncio.subprocess.PIPE if playback else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL if playback else asyncio.subprocess.PIPE)
+
+
+async def stop_process(process):
+    if process.returncode is None:
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            pass
+        try:
+            await asyncio.wait_for(process.wait(), 2)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+
+
+async def mixer(card, operation, name, *values):
+    process = await asyncio.create_subprocess_exec(
+        'amixer', '-c', card, operation, f'name={name}', *values,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(), 5)
+    finally:
+        await stop_process(process)
+    if process.returncode:
+        raise AudioError(f'mixer control unavailable: {name}')
+    match = re.search(rb'^\s*:\s*values=(on|off|\d+)\s*$', output, re.MULTILINE)
+    if not match:
+        raise AudioError(f'mixer value unavailable: {name}')
+    return match[1].decode()
+
+
+@asynccontextmanager
+async def mixer_routes(card, controls):
+    changed = []
+    try:
+        for name, value in controls:
+            old = await mixer(card, 'cget', name)
+            if old != value:
+                changed.append((name, old))
+                if await mixer(card, 'cset', name, value) != value:
+                    raise AudioError(f'mixer value rejected: {name}')
+        yield
+    finally:
+        failed = []
+        for name, old in reversed(changed):
+            try:
+                if await mixer(card, 'cset', name, old) != old:
+                    raise AudioError(f'mixer value rejected: {name}')
+            except (AudioError, OSError, TimeoutError):
+                LOG.warning('Could not restore mixer control %s', name)
+                failed.append(name)
+        if failed:
+            raise AudioError('Mixer controls could not be restored: ' + ', '.join(failed))
+
+
+@asynccontextmanager
+async def pcm_scene(card):
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, '-B', str(PCM_SCENE), card,
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE)
+    try:
+        if await asyncio.wait_for(process.stdout.readline(), 5) != b'ready\n':
+            raise AudioError('PCM 5 did not start')
+        yield
+    finally:
+        await stop_process(process)
+
+
+@asynccontextmanager
+async def voice_routes(card):
+    async with (mixer_routes(card, VOICE_SCENE_ROUTE), pcm_scene(card),
+                mixer_routes(card, VOICE_MEDIA_ROUTE)):
+        yield
+
+
+def probe(card, asound=Path('/proc/asound')):
+    root = asound / f'card{card}'
+    devices = (('pcm5c', 'call scene capture'), ('pcm5p', 'call scene playback'),
+               ('pcm9c', 'voice capture'), ('pcm18p', 'voice playback'))
+    # DSP readiness can arrive before ASoC finishes registering the card.
+    deadline = time.monotonic() + 10
+    while missing := [root / name for name, _ in devices if not (root / name).is_dir()]:
+        if time.monotonic() >= deadline:
+            raise AudioError('PCM registration incomplete: ' + ', '.join(map(str, missing)))
+        time.sleep(0.25)
+    for name, description in devices:
+        print(f'{name}: {description}')
+
+
+def to_playback_rate(samples):
+    return b''.join(samples[i:i + 2] * 2 for i in range(0, len(samples), 2))
+
+
+async def record_frames(capture, count):
+    frames = []
+    try:
+        for _ in range(count):
+            frames.append(await asyncio.wait_for(capture.stdout.readexactly(CAPTURE_FRAME_BYTES), 3))
+    except asyncio.IncompleteReadError as error:
+        captured = len(frames) * CAPTURE_FRAME_BYTES + len(error.partial)
+        raise AudioError(f'capture ended after {captured} bytes') from None
+    return frames
+
+
+def tone_frame(frequency):
+    frames = PLAYBACK_RATE // FRAMES_PER_SECOND
+    return struct.pack(f'<{frames}h', *(
+        round(4000 * sin(tau * frequency * i / PLAYBACK_RATE)) for i in range(frames)))
+
+
+async def paced_playback(out, frames):
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    for index, frame in enumerate(frames, 1):
+        out.stdin.write(frame)
+        await asyncio.wait_for(out.stdin.drain(), 2)
+        await asyncio.sleep(max(0, start + index / FRAMES_PER_SECOND - loop.time()))
+
+
+async def echo(card, seconds):
+    async with voice_routes(card):
+        out = await pcm_process('aplay', f'hw:CARD={card},DEV=18')
+        try:
+            capture = await pcm_process('arecord', f'hw:CARD={card},DEV=9')
+            try:
+                total = seconds * FRAMES_PER_SECOND
+                first, second = tone_frame(600), tone_frame(900)
+                silence = bytes(len(first))
+                read = asyncio.create_task(record_frames(capture, total))
+                try:
+                    await paced_playback(out, (first if 12 <= i < 27 else silence for i in range(total)))
+                    frames = await asyncio.wait_for(read, 3)
+                finally:
+                    read.cancel()
+                    await asyncio.gather(read, return_exceptions=True)
+                spoken = frames[25:]
+                if not any(any(frame) for frame in spoken):
+                    raise AudioError('Captured samples are silent')
+                replay = [second if 5 <= i < 14 or 23 <= i < 32 else silence for i in range(42)]
+                replay.extend(to_playback_rate(frame) for frame in spoken)
+                replay.extend([silence] * 25)
+                await paced_playback(out, replay)
+                out.stdin.close()
+                if await asyncio.wait_for(out.wait(), 4):
+                    raise AudioError('Voice playback failed')
+                print(f'Captured {total * CAPTURE_RATE // FRAMES_PER_SECOND} samples at {CAPTURE_RATE} Hz and replayed the speech interval')
+            finally:
+                await stop_process(capture)
+        finally:
+            await stop_process(out)
+
+
+async def cancellable_echo(card, seconds):
+    loop = asyncio.get_running_loop()
+    task = asyncio.current_task()
+    signals = (signal.SIGTERM, signal.SIGHUP)
+
+    def interrupt():
+        # A second signal must let mixer and PCM cleanup finish.
+        if not task.cancelling():
+            task.cancel()
+
+    for signum in signals:
+        loop.add_signal_handler(signum, interrupt)
+    try:
+        await echo(card, seconds)
+    except asyncio.CancelledError:
+        raise AudioError('Echo interrupted') from None
+    finally:
+        for signum in signals:
+            loop.remove_signal_handler(signum)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('mode', choices=('probe', 'echo'), nargs='?', default='probe')
+    parser.add_argument('--card', type=int, default=0)
+    parser.add_argument('--seconds', type=int, choices=range(1, 11), default=6)
+    args = parser.parse_args()
+    if args.card < 0:
+        parser.error('--card must be non-negative')
+    try:
+        with open('/run/f50pro-audio-check.lock', 'a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            subprocess.run([sys.executable, str(Path(__file__).with_name('prepare-audio'))],
+                           check=True, timeout=150)
+            probe(args.card)
+            if args.mode == 'echo':
+                asyncio.run(cancellable_echo(str(args.card), args.seconds))
+    except (AudioError, OSError, TimeoutError, subprocess.SubprocessError) as error:
+        raise SystemExit(f'f50pro-audio: {error}') from None
+
+
+if __name__ == '__main__':
+    main()

@@ -580,3 +580,158 @@ PHY、MUSB、BC1.2 和 Type-C 正常绑定，USB 设备以 High-Speed 枚举。�
 
 本轮保持 OpenWrt 在线。USB 主机／OTG、两张实体卡同时驻网和 Wi-Fi 客户端
 吞吐不在这次只读验证范围内。
+## MU3356 蜂窝通话音频移植
+
+同一台 F50 Pro 在原厂 Android B28（Linux 6.6.98）下注册
+`sprdphone-sc2730` ALSA 声卡。原厂 `/proc/asound/pcm` 可见以下 PCM，
+控制面同时提供 `VBC_DSP_VOICE_CAPTURE_TYPE` 和
+`VBC_DSP_VOICE_PCM_PLAY_MODE`。
+
+| PCM 编号 | 原厂名称 | 用途 |
+| --- | --- | --- |
+| 5 | `FE_ST_VOICE` | 通话场景 |
+| 9 | `FE_ST_VOICE_C` | 通话音频采集 |
+| 18 | `FE_ST_VOICE_PCM_P` | 通话音频回放 |
+
+Linux 6.12.94 的语音实验配置使用 ZTE 公布的 MU5358 6.6.46 源码中
+Qogirn5/UMS9632 的 Lark 音频驱动。归档来源、SHA-256 和导入文件的
+校验值记录在 `platforms/ums9632/audio-source.json`。声卡、路由、codec、
+PCM 和 DSP 传输与电源驱动按模块编译，沿用 MU3356 自身的设备树和 DSP
+固件。实验配置未加入正式安装包。
+
+离线检查了本机 Android 槽备份中的 `vendor_boot`。其中的基础设备树
+包含声卡、Lark 音频组件和 DMA 控制器。普通 PCM 组件及后端 DAI 引用
+`agdsp-power-domain`，因此实验配置启用 Linux 通用电源域支持。
+该机两个 `l_agdsp` 槽的分区镜像各 15 MiB，均有 AVB 尾部，记录的
+原始内容各 14,029,888 字节，能放入原厂设备树预留的 14 MiB 音频
+DSP 内存。核对备份中的原厂 `audio.primary.ums9632.so` 后，确认其
+`agdsp_boot` 按 `stop → agdsp → start` 操作，文件从偏移 0 开始，
+按驱动 `ldinfo` 报告的长度分块传输。首轮实验按这套顺序从实机
+确认过的 Android 槽读取分区，下文记录了复位及直接装载驱动的对照结果。
+
+在登记的 Linux 构建环境中编译实验内核：
+
+```sh
+python3 tools/build-release.py run --profiles f50pro-6.12 --label f50pro-voice-audio -- \
+  python3 tools/u30pro-build.py kernel --jobs 12 --voice-audio
+```
+
+实验 Image 和五个音频模块已完成 6.12.94 交叉编译与 modpost 链接检查，
+ALSA、DMA 和音频模块的版本及装载依赖通过离线验证。使用同一构建工作区生成
+标有 `-audio-trial` 的完整安装包：
+
+```sh
+python3 tools/build-release.py run --profiles f50pro-6.12 --label f50pro-audio-trial -- \
+  python3 tools/u30pro-build-all.py --jobs 4 --voice-audio
+```
+
+该包执行与日用包相同的 Android 签名和干净重装校验。默认打包要求关闭音频。
+
+早期 SIP、Asterisk 和语音信箱实验保存在 `d30d3a36`。当前分支
+用本机 ALSA 命令验证 DSP 和通话 PCM，见[音频试验流程](#本机音频试验流程)。
+
+首个语音实验整包已在这台 MU3356 上从 Android 干净安装。只读系统、独立
+数据层及蜂窝联网正常。手动加载 `sprd-dma` 时内核发生异步 SError，
+设备自动重启并恢复 OpenWrt。当时尚未写入 DSP 固件，也未拨打电话。
+完整的崩溃栈包含 `sprd_gate_enable → regmap_mmio_read32le`，与
+原厂设备树里音频 DMA 时钟提供者的读改写操作一致。从该整包提取的
+模块反汇编也显示，`sprd_dma_probe+0x27c` 是 `clk_enable()` 的返回位置。
+结合原厂驱动的运行时电源顺序，实验内核
+将 Qogirn5 上使用 UMS9632 音频时钟的 DMA 控制器保持在挂起状态，
+等实际申请通道才开启时钟和中断。初版实验分别验证了 DSP 固件传输和
+DMA、ALSA 驱动注册。
+
+随后使用相同 Image 的临时模块完成复测。两组 DMA 控制器均绑定，
+空闲时保持挂起，启动 ID 及蜂窝连接保持正常。原厂 Android B28 的
+`audio-codec.ko`（SHA-256
+`f0a5aef5b2c3bfd4469bfa8eb6749fa02f5ecf7e382da4d0dcfd2bfbf6eeff8f`）
+只查找 PMIC、PMU 与 `aud-aon-regs`。移植驱动按这三项绑定后，
+OpenWrt 注册了 `sprdphonesc2730` 和 PCM 5、9、18。
+
+原厂 Android B28 播放静音后可观察到 DSP 的正常应答。切回 OpenWrt 后，
+沿用开机时已经准备好的 DSP，驱动成功发出初始化请求并收到应答。
+即使保留已有映像，执行 `stop → start` 也会使应答消失。直接重启
+OpenWrt、只装载驱动再次收到应答。实验版以这条路径启动音频，使用
+`prepare-audio` 加载驱动。SIP 网关在拨号、接听前需要 PCM 和
+`/sys/devices/platform/audiocp_boot/ipc_ready`，后者确认 DSP 的两个
+队列位置都比驱动绑定时有所推进。这一阶段验证了 DSP 应答和 PCM 注册。
+最终实验包中的 DMA、codec 和音频通信模块通过实机临时装载验证。
+正常重启后 `prepare-audio` 返回成功，`ipc_ready` 为 1，蜂窝联网正常。
+正常关机后重新接电，OpenWrt 从默认槽启动。临时装载同一组模块后，
+DSP 回复了两条初始化请求，`ipc_ready` 为 1，声卡和 PCM 5、9、18
+全部注册。蜂窝 WAN 在装载前后均在线。
+在 F50 Pro 上用回环地址和模拟基带、PCM 重跑了 Asterisk 的认证、SIP
+呼入呼出和双向音频回环。
+
+实机 PCM 9 和 18 的 8 kHz 单声道硬件参数已获 DSP 应答。两条 PCM
+需要原厂音频路由配置中的 `DSP_VOICE_CAP VOICE_CAP` 与
+`DSP_VOICE_PLAY VOICE_PLAY`。启用后，空闲状态可启动两路流，
+实际读写返回 I/O 错误。网关仅在接入通话媒体时设置这些控件，
+关闭设备后恢复原值。
+
+2026-11-29 在电信 LTE 的逻辑 SIM 2 上接入两次真实来电。临时原生 SIP
+分机收到来电，接听后基带进入通话状态，Asterisk 进入 AudioSocket，PCM 9
+和 18 均打开。第一次采集返回 `EIO`，Asterisk 等待 2 秒未收到音频后结束
+通话。第二次从 SIP 分机主动送出 50 帧合成音，收到的语音帧为 0，采集和
+回放均返回 `EIO`，拨号方未听到测试音。日志曾显示采集在 `TRIGGER_STOP`
+时的硬件指针仍为 0。结果确认原生 SIP 来电信令和实际蜂窝接听已通过，双向
+音频和实机拨出仍待验证。
+
+从原厂 `audio_platform_config_whale.xml` 和 Audio HAL 的 `voice_start_call`
+确认，原厂设置 AGDSP 访问和通话路由后，先打开并启动 PCM 5 的采集和回放。
+PCM 5 使用 8 kHz、单声道、S16_LE、160 帧 × 2 周期，停止阈值为 `-1`。
+PCM 9 使用 8 kHz、320 帧 × 8 周期采集通话声音，PCM 18 使用 16 kHz、
+640 帧 × 2 周期回放到上行。SIP 侧仍以 8 kHz 运行，回放前转换为 16 kHz。
+
+按这组顺序和参数用临时原生 SIP 分机复测了实际呼入和回拨。两次都由拨号方
+确认听到了 SIP 分机送来的合成短音和自己说话的回声。呼入收到 520 帧，回拨
+收到 422 帧，二者都有非静音样本。测试同时补齐了 PCM 5 场景与录放参数，未
+单独隔离两项改动。两次通话结束时仍有 ALSA `EIO` 日志。临时分机已关闭，
+测试未保存通话音频。
+
+2026-11-30 单独验收外拨。使用外置 SIM 1（IMEI 2）的电信卡和同一测试号码，
+OpenWrt 的 SIP 外拨与经现有 AT owner 的直接外拨均收到基带的 `Call rejected`。
+原厂 Android B28 使用同一张卡拨到该号码，通话进入 `ACTIVE`。随后临时跟踪
+原厂 RIL 的 `at_send_command`，确认普通 IMS 语音外拨使用 `ATD+86…;`，
+号码未去掉国家码。测试结束后移除跟踪点，记录中省略电话号码。
+返回 OpenWrt 的热重启到达 `switch-root`，但管理连接未恢复，设备回到 Android。
+重试进入芯片故障转储模式，随后仍回到 Android。正常关机、断电 20 秒后的
+一次性 OpenWrt 启动同样短暂枚举了 OpenWrt USB，随后进入故障转储并回到 Android。
+
+### 本机音频试验流程
+
+音频试验包标为 `-audio-trial`，包含与内核匹配的驱动、ALSA 工具和
+手动诊断命令。设备启动时由正常的基带服务维持通话控制，音频诊断按需执行。
+
+- `/usr/libexec/f50pro-audio/check-audio probe` 加载音频模块，等待原厂
+  DSP 实际应答，并检查 PCM 5 的两路及 PCM 9、18 是否注册。重启及断电后
+  各做一次，记录 DSP 就绪和模块加载错误。
+- 已通过既有 AT owner 确认测试通话进入 `ACTIVE` 时执行
+  `/usr/libexec/f50pro-audio/check-audio echo --seconds 6`。它保存混音器当前值，
+  依次启动 PCM 5、打开 PCM 9 采集和 PCM 18 回放，然后送出一声提示音、留出说话时间，再用两声短音提示回放。
+  采集全程在内存中，完成或失败后关闭流并恢复混音器。通话的接听与挂断由
+  实机验收时单独控制。
+- `python3 -B openwrt/tests/f50pro-audio.py` 用模拟设备验证 DSP 就绪、
+  路由顺序、音频转换、短读和静音后的清理。软件录放回环可在 ARM64
+  OpenWrt 中用 ALSA 文件设备验证。
+
+本轮四项模拟回归通过。ARM64 OpenWrt 容器中的实际 `arecord` 和
+`aplay` 用文件 PCM 验证了 8000 个输入样本和 16000 个输出样本的逐项对应。
+音频试验 ZIP 已校验签名、SquashFS 中的诊断文件、ALSA 工具和编译模块摘要。
+设备侧的 DSP 冷启动及真实蜂窝通话录放待实机验收。
+
+刷入音频试验包后，在逻辑 SIM 2 上通过现有 AT owner 接听实际蜂窝来电。
+首轮使用 3 秒采集，用户只听到提示音。复测将采集延长至 6 秒并以 20 ms
+分帧连续回放，用户确认听到两段提示音和自己的回声。设备读取了 48000 个
+8 kHz 样本，回放其中 5.5 秒。通话正常结束，采集内容留在内存。
+结果验证此次来电的双向音频，首轮没听到回声的具体原因未单独隔离。
+
+下一层可以是通过 USB 或局域网连接的原生客户端。先用本机回声证明媒体链路，
+再由独立的蜂窝控制负责来电和挂断，并根据客户端形态选择媒体传输。
+从 Android 只读校验 `system.squashfs`，摘要与该机原安装包的校验记录及分区内
+启动元数据一致。现有记录未捕获故障触发点，OpenWrt 外拨复测暂停。
+
+经用户授权，从 Android 用已验签的 `r20261128.112419` 语音实验整包干净重装。
+OpenWrt 分区、文件系统几何和四个启动镜像回读通过。重启后版本及只读底包
+与整包一致，LuCI、SSH 和 Wi-Fi 恢复，Linux 默认启动已确认。语音网关保持
+新装的默认关闭状态，旧 FastAGI 密钥已清空。本轮未复测外拨。

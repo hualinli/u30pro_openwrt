@@ -21,3 +21,4 @@ obj-$(CONFIG_U30PRO_SPRD_CPUFREQ_V2) += cpufreq/
 obj-$(CONFIG_U30PRO_SPRD_PMU_SAMPLE) += pmu/
 obj-$(CONFIG_U30PRO_SPRD_SCUFREQ) += scufreq/
 obj-$(CONFIG_U30PRO_SPRD_TRNG) += hw_random/
+obj-$(CONFIG_UNISOC_AUDIO) += nest/audio/

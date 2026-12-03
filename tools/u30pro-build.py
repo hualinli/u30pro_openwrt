@@ -17,6 +17,7 @@ import runpy
 TOP = Path(__file__).resolve().parents[1]
 PROFILE = TOP / 'platforms/ums9632'
 NATIVE = PROFILE / 'native'
+VOICE_AUDIO_CONFIG = TOP / 'devices/f50pro/voice-audio.config'
 PIN = 'df3b44fce648105aa785204571f8ad6317a95959'
 FRAGMENTS = ('native-wifi', 'native-thermal', 'native-router',
              'native-idle', 'native-cpufreq', 'native-router2', 'native-kmods',
@@ -75,6 +76,20 @@ def check_sources(profile=PROFILE):
             raise ValueError('Imported/adapted source differs from its reviewed manifest: ' + name)
     if set(adaptations) - set(manifest['files']):
         raise ValueError('Adaptation does not name an imported source')
+    audio = read_json(profile / 'audio-source.json')
+    if audio.get('format') != 1:
+        raise ValueError('Unrecognized Unisoc audio source manifest')
+    overlay = native / 'kernel/ums9632/overlay'
+    audio_dir = overlay / 'drivers/unisoc_platform/nest/audio'
+    audio_files = {path.relative_to(overlay).as_posix()
+                   for path in audio_dir.rglob('*') if path.is_file()}
+    audio_files.add('include/uapi/sound/sprd_audiodsp_ioctl.h')
+    if audio_files != set(audio['files']):
+        raise ValueError('Imported Unisoc audio source list differs from its manifest')
+    for name, record in audio['files'].items():
+        path = overlay / name
+        if path.is_symlink() or not path.resolve().is_relative_to(overlay) or sha(path) != record['sha256']:
+            raise ValueError('Imported/adapted Unisoc audio source differs from its manifest: ' + name)
     retired = read_json(profile/'retired-sources.json') if (profile/'retired-sources.json').exists() else {'files':{}}
     for name in retired['files']:
         if (native/name).exists():
@@ -87,7 +102,8 @@ def check_sources(profile=PROFILE):
             profile_data['hardware']['wifi'] != 'aic8800-sdio'):
         raise ValueError('U30 Pro platform contract differs')
     return {'files': len(manifest['files']), 'reference': PIN,
-            'local_adaptations': sorted(adaptations), 'hardware_verified': False}
+            'local_adaptations': sorted(adaptations), 'audio_files': len(audio_files),
+            'hardware_verified': False}
 
 
 def load_layout(config, workspace=None):
@@ -157,7 +173,7 @@ def check_inputs(paths):
             'hardware_verified': False}
 
 
-def kernel_command(paths, jobs, configure_only=False):
+def kernel_command(paths, jobs, configure_only=False, voice_audio=False):
     if jobs < 1 or jobs > 256:
         raise ValueError('Kernel jobs must be between 1 and 256')
     command = [sys.executable, str(NATIVE / 'kernel/ums9632/build_linux.py'),
@@ -168,6 +184,13 @@ def kernel_command(paths, jobs, configure_only=False):
     command += ['--extra-config', str(PROFILE / 'port.config')]
     for setting in REQUIRED:
         command += ['--require', setting]
+    if voice_audio:
+        command += ['--extra-config', str(VOICE_AUDIO_CONFIG)]
+        for setting in VOICE_AUDIO_CONFIG.read_text().splitlines():
+            if setting.startswith('CONFIG_'):
+                command += ['--require', setting]
+    else:
+        command += ['--require', '# CONFIG_SOUND is not set']
     if configure_only:
         command += ['--configure-only']
     return command
@@ -231,6 +254,7 @@ def main():
     parser.add_argument('--workspace', type=Path)
     parser.add_argument('--sources-only', action='store_true')
     parser.add_argument('--configure-only', action='store_true')
+    parser.add_argument('--voice-audio', action='store_true', help='build the experimental MU3356 voice audio modules')
     parser.add_argument('--jobs', type=int, default=2)
     args = parser.parse_args()
     workspace, paths = load_layout(args.config, args.workspace)
@@ -239,7 +263,7 @@ def main():
         print(json.dumps({'profile': 'f50pro-6.12', 'sources': sources,
                          'workspace': workspace, 'inputs': paths,
                          'output': TOP / 'release',
-                         'kernel_command': kernel_command(paths, args.jobs, args.configure_only),
+                         'kernel_command': kernel_command(paths, args.jobs, args.configure_only, args.voice_audio),
                          'device_actions': [], 'package_ready': False}, indent=2, default=str))
         return
     if args.sources_only:
@@ -256,7 +280,7 @@ def main():
     env = dict(os.environ, U30PRO_WORKSPACE=str(workspace),
                U30PRO_KERNEL_SOURCE=str(paths['kernel_source']),
                U30PRO_KERNEL_OBJECTS=str(paths['kernel_objects']))
-    subprocess.run(kernel_command(paths, args.jobs, args.configure_only), env=env, check=True)
+    subprocess.run(kernel_command(paths, args.jobs, args.configure_only, args.voice_audio), env=env, check=True)
 
 
 if __name__ == '__main__':

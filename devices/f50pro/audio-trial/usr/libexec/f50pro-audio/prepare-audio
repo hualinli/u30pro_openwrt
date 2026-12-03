@@ -1,0 +1,29 @@
+#!/usr/bin/python3
+"""Bind the F50 Pro audio drivers to the DSP image prepared by stock boot."""
+from pathlib import Path
+import subprocess
+import time
+
+MODEL = Path('/etc/mu300/model')
+DSP_READY = Path('/sys/devices/platform/audiocp_boot/ipc_ready')
+AUDIO_MODULES = ('audio-misc', 'sprd-dma', 'audio-dai', 'audio-platform', 'audio-codec')
+
+
+def prepare_audio(model=MODEL, dsp_ready=DSP_READY):
+    if model.read_text().strip() != 'f50pro':
+        raise ValueError('F50 Pro required')
+    for module in AUDIO_MODULES:
+        subprocess.run(['modprobe', module], check=True, timeout=25)
+    for _ in range(80):
+        if dsp_ready.is_file() and dsp_ready.read_text().strip() == '1':
+            return
+        time.sleep(0.25)
+    raise RuntimeError('No reply from the audio DSP after driver initialization')
+
+
+if __name__ == '__main__':
+    try:
+        prepare_audio()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        raise SystemExit(f'f50pro-audio: {error}')
+    print('Audio DSP is responding to OpenWrt')

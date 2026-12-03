@@ -1,0 +1,218 @@
+--- a/drivers/dma/sprd-dma.c
++++ b/drivers/dma/sprd-dma.c
+@@ -211,6 +211,7 @@
+ 	struct clk		*clk;
+ 	struct clk		*ashb_clk;
+ 	int			irq;
++	bool			defer_clock;
+ 	u32			total_chns;
+ 	struct sprd_dma_chn	channels[] __counted_by(total_chns);
+ };
+@@ -218,6 +219,7 @@
+ static void sprd_dma_free_desc(struct virt_dma_desc *vd);
+ static bool sprd_dma_filter_fn(struct dma_chan *chan, void *param);
+ static struct of_dma_filter_info sprd_dma_info = {
++	.dma_cap = { .bits = { BIT(DMA_MEMCPY) } },
+ 	.filter_fn = sprd_dma_filter_fn,
+ };
+ 
+@@ -270,8 +272,11 @@
+ 	 * The ashb_clk is optional and only for AGCP DMA controller, so we
+ 	 * need add one condition to check if the ashb_clk need enable.
+ 	 */
+-	if (!IS_ERR(sdev->ashb_clk))
++	if (!IS_ERR(sdev->ashb_clk)) {
+ 		ret = clk_prepare_enable(sdev->ashb_clk);
++		if (ret)
++			clk_disable_unprepare(sdev->clk);
++	}
+ 
+ 	return ret;
+ }
+@@ -633,7 +638,7 @@
+ 
+ static int sprd_dma_alloc_chan_resources(struct dma_chan *chan)
+ {
+-	return pm_runtime_get_sync(chan->device->dev);
++	return pm_runtime_resume_and_get(chan->device->dev);
+ }
+ 
+ static void sprd_dma_free_chan_resources(struct dma_chan *chan)
+@@ -1107,11 +1112,31 @@
+ 	return true;
+ }
+ 
++static bool sprd_dma_qogirn5_agcp(struct device_node *np)
++{
++	struct of_phandle_args clock;
++	int index;
++	bool agcp;
++
++	if (!of_device_is_compatible(np, "sprd,qogirn5-dma"))
++		return false;
++
++	index = of_property_match_string(np, "clock-names", "enable");
++	if (index < 0 ||
++	    of_parse_phandle_with_args(np, "clocks", "#clock-cells", index, &clock))
++		return false;
++
++	agcp = of_device_is_compatible(clock.np, "sprd,ums9632-audcpglb-gate");
++	of_node_put(clock.np);
++	return agcp;
++}
++
+ static int sprd_dma_probe(struct platform_device *pdev)
+ {
+ 	struct device_node *np = pdev->dev.of_node;
+ 	struct sprd_dma_dev *sdev;
+ 	struct sprd_dma_chn *dma_chn;
++	unsigned long irq_flags;
+ 	u32 chn_count;
+ 	int ret, i;
+ 
+@@ -1158,10 +1183,16 @@
+ 	 * does not request the irq. Thus the DMA interrupts property should
+ 	 * be optional.
+ 	 */
++	/*
++	 * The audio island can be off at probe. Only consumers of this
++	 * controller may take a runtime reference and enable its clock.
++	 */
++	sdev->defer_clock = sprd_dma_qogirn5_agcp(np);
++	irq_flags = sdev->defer_clock ? IRQF_NO_AUTOEN : 0;
+ 	sdev->irq = platform_get_irq(pdev, 0);
+ 	if (sdev->irq > 0) {
+ 		ret = devm_request_irq(&pdev->dev, sdev->irq, dma_irq_handle,
+-				       0, "sprd_dma", (void *)sdev);
++				       irq_flags, "sprd_dma", sdev);
+ 		if (ret < 0) {
+ 			dev_err(&pdev->dev, "request dma irq failed\n");
+ 			return ret;
+@@ -1175,6 +1206,8 @@
+ 		return PTR_ERR(sdev->glb_base);
+ 
+ 	dma_cap_set(DMA_MEMCPY, sdev->dma_dev.cap_mask);
++	if (sdev->defer_clock)
++		dma_cap_set(DMA_PRIVATE, sdev->dma_dev.cap_mask);
+ 	sdev->total_chns = chn_count;
+ 	INIT_LIST_HEAD(&sdev->dma_dev.channels);
+ 	INIT_LIST_HEAD(&sdev->dma_dev.global_node);
+@@ -1203,16 +1236,23 @@
+ 	}
+ 
+ 	platform_set_drvdata(pdev, sdev);
+-	ret = sprd_dma_enable(sdev);
+-	if (ret)
+-		return ret;
+-
+-	pm_runtime_set_active(&pdev->dev);
++	if (sdev->defer_clock) {
++		ret = pm_runtime_set_suspended(&pdev->dev);
++		if (ret)
++			return ret;
++	} else {
++		ret = sprd_dma_enable(sdev);
++		if (ret)
++			return ret;
++
++		ret = pm_runtime_set_active(&pdev->dev);
++		if (ret) {
++			sprd_dma_disable(sdev);
++			return ret;
++		}
++		pm_runtime_get_noresume(&pdev->dev);
++	}
+ 	pm_runtime_enable(&pdev->dev);
+-
+-	ret = pm_runtime_get_sync(&pdev->dev);
+-	if (ret < 0)
+-		goto err_rpm;
+ 
+ 	ret = dma_async_device_register(&sdev->dma_dev);
+ 	if (ret < 0) {
+@@ -1220,22 +1260,21 @@
+ 		goto err_register;
+ 	}
+ 
+-	sprd_dma_info.dma_cap = sdev->dma_dev.cap_mask;
+ 	ret = of_dma_controller_register(np, of_dma_simple_xlate,
+ 					 &sprd_dma_info);
+ 	if (ret)
+ 		goto err_of_register;
+ 
+-	pm_runtime_put(&pdev->dev);
++	if (!sdev->defer_clock)
++		pm_runtime_put(&pdev->dev);
+ 	return 0;
+ 
+ err_of_register:
+ 	dma_async_device_unregister(&sdev->dma_dev);
+ err_register:
+-	pm_runtime_put_noidle(&pdev->dev);
+-	pm_runtime_disable(&pdev->dev);
+-err_rpm:
+-	sprd_dma_disable(sdev);
++	if (!sdev->defer_clock)
++		pm_runtime_put_noidle(&pdev->dev);
++	pm_runtime_force_suspend(&pdev->dev);
+ 	return ret;
+ }
+ 
+@@ -1244,7 +1283,11 @@
+ 	struct sprd_dma_dev *sdev = platform_get_drvdata(pdev);
+ 	struct sprd_dma_chn *c, *cn;
+ 
+-	pm_runtime_get_sync(&pdev->dev);
++	of_dma_controller_free(pdev->dev.of_node);
++	if (sdev->defer_clock)
++		pm_runtime_force_suspend(&pdev->dev);
++	else
++		pm_runtime_get_sync(&pdev->dev);
+ 
+ 	/* explicitly free the irq */
+ 	if (sdev->irq > 0)
+@@ -1256,12 +1299,12 @@
+ 		tasklet_kill(&c->vc.task);
+ 	}
+ 
+-	of_dma_controller_free(pdev->dev.of_node);
+ 	dma_async_device_unregister(&sdev->dma_dev);
+-	sprd_dma_disable(sdev);
+-
+-	pm_runtime_put_noidle(&pdev->dev);
+-	pm_runtime_disable(&pdev->dev);
++	if (!sdev->defer_clock) {
++		sprd_dma_disable(sdev);
++		pm_runtime_put_noidle(&pdev->dev);
++		pm_runtime_disable(&pdev->dev);
++	}
+ }
+ 
+ static const struct of_device_id sprd_dma_match[] = {
+@@ -1274,6 +1317,8 @@
+ {
+ 	struct sprd_dma_dev *sdev = dev_get_drvdata(dev);
+ 
++	if (sdev->defer_clock && sdev->irq > 0)
++		disable_irq(sdev->irq);
+ 	sprd_dma_disable(sdev);
+ 	return 0;
+ }
+@@ -1284,10 +1329,14 @@
+ 	int ret;
+ 
+ 	ret = sprd_dma_enable(sdev);
+-	if (ret)
++	if (ret) {
+ 		dev_err(sdev->dma_dev.dev, "enable dma failed\n");
+-
+-	return ret;
++		return ret;
++	}
++	if (sdev->defer_clock && sdev->irq > 0)
++		enable_irq(sdev->irq);
++
++	return 0;
+ }
+ 
+ static const struct dev_pm_ops sprd_dma_pm_ops = {
