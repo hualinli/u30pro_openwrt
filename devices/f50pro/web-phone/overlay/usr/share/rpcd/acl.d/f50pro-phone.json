@@ -1,0 +1,7 @@
+{
+  "f50pro-phone": {
+    "description": "Use the F50 Pro cellular phone",
+    "read": { "ubus": { "f50pro-phone": ["state", "history"] } },
+    "write": { "ubus": { "f50pro-phone": ["connect", "action"] } }
+  }
+}

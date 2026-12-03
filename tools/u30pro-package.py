@@ -332,6 +332,8 @@ def sources(refresh=False):
     if digest(wheel) != DBUS_WHEEL_SHA:
         raise ValueError('Bluetooth Python dependency checksum mismatch')
     copy_tree(F50PRO_OVERLAY, ROOT)
+    if MODEL['id']=='f50pro':
+        runpy.run_path(str(TOP/'tools/f50pro-web-phone.py'))['stage'](ROOT, WORK)
     if MODEL['id']!='f50pro':
         if digest(BASE)!=BASE_SHA:raise ValueError('Invalid registered baseline')
         runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))['restore_runtime'](ROOT,BASE)
@@ -608,7 +610,7 @@ def finish():
     selected+=('f50pro-leds','f50pro-led-ready','f50pro-buttons','f50pro-system',
                'dbus','bluetoothd','f50pro-bluetooth')
     if MODEL['id']=='f50pro':
-        selected+=('tailscale-settings','easytier')
+        selected+=('tailscale-settings','easytier','f50pro-web-phone')
     for name in ('S09mu300-vendor', 'S15mu300-wifi-client'):
         old=rc/name
         if old.is_symlink() and os.readlink(old)=='../init.d/'+name[3:]:old.unlink()
@@ -840,6 +842,7 @@ def package():
     require_dnsmasq_full()
     require_wifi()
     if MODEL['id']=='f50pro':
+        runpy.run_path(str(TOP/'tools/f50pro-web-phone.py'))['audit'](ROOT, WORK)
         runpy.run_path(str(TOP/'tools/f50pro-tailscale.py'))['audit'](ROOT)
         runpy.run_path(str(TOP/'tools/f50pro-easytier.py'))['audit'](ROOT)
         runpy.run_path(str(TOP/'tools/f50pro-vpn-firewall.py'))['audit'](target)

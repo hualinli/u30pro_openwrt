@@ -67,6 +67,7 @@ python3 tools/build-release.py status
 | Linux 6.12.94 | kernel.org 官方源码归档 |
 | OpenWrt 根文件系统、ARM64 musl 工具链 | OpenWrt 25.12.5 官方下载站 |
 | json-c / libubox / ubus / UCI 开发库与头文件 | 从 OpenWrt 对应版本的公开源码归档编译，供链接使用；不替换系统运行库 |
+| 网页电话 | Go 官方固定版本和 Go 模块固定校验值，构建 ARM64 用户态程序 |
 | BusyBox | busybox.net 官方源码，本仓库编译为静态 ARM64 程序 |
 | AT 传输和硬件服务 | 本仓库和已固定的原生源码，现场编译 |
 | 启动模板、AIC 固件和基带 XML | 本仓库 `platforms/ums9632/build-inputs/`，13 个必要文件的精简归档，按成员摘要提取 |

@@ -66,10 +66,7 @@ return view.extend({
         var physical=data[2]||{}, physicalSelect=null, physicalButton=null, physicalNote=null, pairSelects=[],pairButton=null;
         if(physical.error)panel.append(el('p',message(physical.error),'mud-note'));
         function physicalName(n) {
-            // MU3356's official needReversePsimMapping maps external 1 to raw
-            // card 4 (logical SIM2), external 2 to card 3 (logical SIM1).
-            if(physical.model==='f50pro' && (n===3 || n===4))return M.translate('外置 SIM')+' '+(n===4?1:2);
-            return M.translate(n===3?'外置 SIM':'内置 SIM')+' '+(n===3?1:n+1);
+            return M.physicalCardName(n, physical.model) || M.translate('未连接');
         }
         function paintPhysical(r,initial) {
             physical=r;

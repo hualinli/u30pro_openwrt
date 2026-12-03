@@ -77,12 +77,16 @@ function callSimGet() {
         .finally(function(){simRequest=null;});
     return simRequest;
 }
+function physicalCardName(id, model) {
+    if(id===3 || (id===4 && model==='f50pro'))return translate('外置 SIM')+' '+(model==='f50pro' && id===3?2:1);
+    if(id===0 || id===1 || id===2)return translate('内置 SIM')+' '+(id+1);
+    return null;
+}
 function slotName(slot, info) {
     var physical=(info || simInfo || {}).physical;
     if(physical && ['f50pro','u30pro','v50'].includes(physical.model) && physical.supported!==false) {
-        var id=(physical.logical_cards || [])[Number(slot)];
-        if(id===3 || (id===4 && physical.model==='f50pro'))return translate('外置 SIM')+' '+(physical.model==='f50pro' && id===3?2:1);
-        if(id===0 || id===1 || id===2)return translate('内置 SIM')+' '+(id+1);
+        var name=physicalCardName((physical.logical_cards || [])[Number(slot)],physical.model);
+        if(name)return name;
     }
     return 'SIM '+(Number(slot)+1);
 }
@@ -2119,7 +2123,7 @@ return baseclass.extend({
 	callSmsList: callSmsList, callSmsShow: callSmsShow, callSmsSend: callSmsSend, callSmsJob: callSmsJob,
 	callSmsDel: callSmsDel, callSmsSync: callSmsSync,
 	callForwardGet: callForwardGet, callForwardStatus: callForwardStatus,
-	callSimGet: callSimGet, simSelector: simSelector, slotName: slotName, slotSupported: slotSupported, selectedSlot: selectedSlot, resolveSelectedSlot: resolveSelectedSlot, selectViewedSlot: selectViewedSlot,
+	callSimGet: callSimGet, physicalCardName: physicalCardName, simSelector: simSelector, slotName: slotName, slotSupported: slotSupported, selectedSlot: selectedSlot, resolveSelectedSlot: resolveSelectedSlot, selectViewedSlot: selectViewedSlot,
 	callForwardSet: callForwardSet, callForwardTest: callForwardTest, callForwardClear: callForwardClear,
 	callTrafficGet: callTrafficGet, callTrafficSet: callTrafficSet,
 	callTrafficClear: callTrafficClear,

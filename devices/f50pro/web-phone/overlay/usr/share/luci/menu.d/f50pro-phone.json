@@ -1,0 +1,8 @@
+{
+  "admin/modem/phone": {
+    "title": "电话",
+    "order": 3,
+    "action": { "type": "view", "path": "f50pro/phone" },
+    "depends": { "acl": ["f50pro-phone"] }
+  }
+}

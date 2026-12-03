@@ -45,6 +45,9 @@ def kernel_checks():
     package=runpy.run_path(str(TOP/'tools/u30pro-package.py'))
     report=package['verified_kernel']()
     package['require_audio'](report)
+    runpy.run_path(str(TOP/'tools/f50pro-web-phone.py'))['audit'](ROOT, WORK)
+    rpc = json.loads(run('chroot /target /usr/libexec/rpcd/f50pro-phone list'))
+    assert set(rpc) == {'state', 'history', 'connect', 'action'}, 'Unexpected web phone RPC methods'
     run('chroot /target /usr/bin/amixer --version; '
         'chroot /target /usr/bin/arecord --version; '
         'chroot /target /usr/bin/aplay --version; '

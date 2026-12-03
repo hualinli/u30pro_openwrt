@@ -71,6 +71,7 @@ def main():
     root_image(work, layout)
     call('sh', TOP/'openwrt/build-lpac.sh', layout['lpac_apks'])
     call(sys.executable, TOP/'tools/f50pro-wifi.py')
+    call(sys.executable, TOP/'tools/f50pro-web-phone.py')
     package = load('u30pro-package.py')
     if not package['STAGE'].exists():
         package['bootstrap']()

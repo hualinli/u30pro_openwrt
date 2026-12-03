@@ -1,0 +1,72 @@
+#!/usr/bin/python3
+"""Expose the private web-phone process only to authorized LuCI sessions."""
+import http.client
+import json
+import re
+import socket
+import subprocess
+import sys
+
+OBJECT = 'f50pro-phone'
+SOCKET = '/run/f50pro-web-phone/control.sock'
+SESSION = re.compile(r'[0-9a-f]{32}')
+SCHEMA = {
+    'state': {'session': ''},
+    'history': {},
+    'connect': {'offer': {}},
+    'action': {'session': '', 'action': '', 'source': 0, 'key': '', 'number': ''},
+}
+
+
+class LocalConnection(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(SOCKET)
+
+
+def allowed(session, method):
+    query = json.dumps({'ubus_rpc_session': session, 'scope': 'ubus',
+                        'object': OBJECT, 'function': method})
+    result = subprocess.check_output(['ubus', '-S', '-t', '3', 'call', 'session', 'access', query],
+                                     timeout=4)
+    return json.loads(result).get('access') is True
+
+
+def call(method, payload):
+    session = payload.get('ubus_rpc_session', '')
+    if (not isinstance(session, str) or not SESSION.fullmatch(session) or
+            session == '0' * 32 or not allowed(session, method)):
+        return {'error': '当前 LuCI 会话无权使用电话。'}
+    peer = payload.get('session', '')
+    if not isinstance(peer, str) or (peer and not re.fullmatch(r'[0-9a-f]{48}', peer)):
+        return {'error': '网页音频会话无效。'}
+    body = {key: payload[key] for key in SCHEMA[method] if key in payload}
+    connection = LocalConnection('localhost', timeout=9)
+    try:
+        read_only = method in ('state', 'history')
+        connection.request('GET' if read_only else 'POST', '/api/' + method,
+                           None if read_only else json.dumps(body),
+                           {'X-LuCI-Session': session, 'X-Phone-Session': peer})
+        reply = connection.getresponse()
+        content = reply.read(128 << 10)
+        return json.loads(content) if content else {'accepted': True}
+    finally:
+        connection.close()
+
+
+def main():
+    if sys.argv[1:] == ['list']:
+        return SCHEMA
+    if len(sys.argv) == 3 and sys.argv[1] == 'call' and sys.argv[2] in SCHEMA:
+        payload = json.loads(sys.stdin.buffer.read(64 << 10))
+        if isinstance(payload, dict):
+            return call(sys.argv[2], payload)
+    return {'error': '无效的电话请求。'}
+
+
+if __name__ == '__main__':
+    try:
+        print(json.dumps(main(), ensure_ascii=False))
+    except (OSError, ValueError, subprocess.SubprocessError, http.client.HTTPException):
+        print(json.dumps({'error': '电话服务暂不可用。'}, ensure_ascii=False))
