@@ -962,7 +962,7 @@ static inline int rwnx_rx_sm_connect_ind(struct rwnx_hw *rwnx_hw,
 
     }else {//roaming
         if(ind->status_code != 0){
-            AICWFDBG(LOGINFO, "%s roaming fail to notify disconnect \r\n", __func__);
+            AICWFDBG(LOGWARN, "%s roaming fail to notify disconnect \r\n", __func__);
 			cfg80211_disconnected(dev, 0, NULL, 0,1, GFP_ATOMIC);
 			rwnx_set_conn_state(&rwnx_vif->drv_conn_state, (int)RWNX_DRV_STATUS_DISCONNECTED);
 			rwnx_external_auth_disable(rwnx_vif);
@@ -1039,7 +1039,7 @@ void rwnx_cfg80211_unlink_bss(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif
 		cfg80211_put_bss(bss);
 #endif
 	}else{
-		AICWFDBG(LOGINFO, "%s(): cfg80211_unlink error %s!!\n", __func__, rwnx_vif->sta.ssid);
+		AICWFDBG(LOGWARN, "%s(): cfg80211_unlink error %s!!\n", __func__, rwnx_vif->sta.ssid);
 	}
 }
 
@@ -1176,7 +1176,7 @@ static inline int rwnx_rx_sm_external_auth_required_ind(struct rwnx_hw *rwnx_hw,
 	params.key_mgmt_suite = ind->akm;
 
 	while (wdev->conn_owner_nlportid == 0) {
-		AICWFDBG(LOGINFO, "%s WARNING conn_owner_nlportid = 0, msleep 100ms.\r\n", __func__);
+		AICWFDBG(LOGWARN, "%s WARNING conn_owner_nlportid = 0, msleep 100ms.\r\n", __func__);
 		msleep(100);
 		retry_counter--;
 		if (retry_counter == 0) {

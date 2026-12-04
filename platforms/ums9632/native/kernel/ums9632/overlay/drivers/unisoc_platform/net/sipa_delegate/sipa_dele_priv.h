@@ -32,15 +32,6 @@
 #define SMSG_VAL_DELE_REQ_SUCCESS	0x0
 #define SMSG_VAL_DELE_REQ_FAIL		0x1
 
-struct sipa_delegate_plat_drv_cfg {
-	phys_addr_t mem_base;
-	phys_addr_t mem_end;
-	phys_addr_t reg_base;
-	phys_addr_t reg_end;
-	u32 ul_fifo_depth;
-	u32 dl_fifo_depth;
-};
-
 enum sipa_dele_state {
 	SIPA_DELE_ACTIVE,
 	SIPA_DELE_REQUESTING,
@@ -61,7 +52,6 @@ struct sipa_dele_smsg_work_type {
 
 struct sipa_delegator {
 	struct device *pdev;
-	struct sipa_delegate_plat_drv_cfg *cfg;
 	enum sipa_rm_res_id prod_id;
 	enum sipa_rm_res_id cons_prod;
 	enum sipa_rm_res_id cons_user;
@@ -128,7 +118,6 @@ struct cp_delegator {
 
 struct sipa_delegator_create_params {
 	struct device *pdev;
-	struct sipa_delegate_plat_drv_cfg *cfg;
 	enum sipa_rm_res_id prod_id;
 	enum sipa_rm_res_id cons_prod;
 	enum sipa_rm_res_id cons_user;

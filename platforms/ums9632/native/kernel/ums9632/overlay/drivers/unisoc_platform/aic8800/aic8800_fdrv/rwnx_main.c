@@ -963,6 +963,15 @@ extern bool fw_bt_power_on;
 extern bool fw_wifi_power_on;
 #endif
 
+static char *rwnx_reg_country(struct rwnx_hw *rwnx_hw)
+{
+#ifdef CONFIG_AIC_POWER_RESET
+	if (rwnx_hw->reg_alpha2[0])
+		return rwnx_hw->reg_alpha2;
+#endif
+	return country_code;
+}
+
 /*********************************************************************
  * netdev callbacks
  ********************************************************************/
@@ -1335,7 +1344,7 @@ static int rwnx_close(struct net_device *dev)
 			if (testmode == 0) {
 				rwnx_send_me_config_req(rwnx_hw);
 				// Set channel parameters to firmware
-				rwnx_send_me_chan_config_req(rwnx_hw, country_code);
+				rwnx_send_me_chan_config_req(rwnx_hw, rwnx_reg_country(rwnx_hw));
 			}
 		}
 #endif
@@ -1357,7 +1366,7 @@ static int rwnx_close(struct net_device *dev)
 			msleep(50);
 		}
 		rwnx_unregister_hostwake_irq(rwnx_hw->sdiodev->dev);
-		rwnx_hw->sdiodev->bus_if->state = BUS_HOLD_ST; //BUS_HOLD_ST
+		aicwf_sdio_bus_hold(rwnx_hw->sdiodev);
 		aicbsp_set_subsys(AIC_WIFI, AIC_PWR_OFF);
 		//msleep(200);
 #if 0
@@ -5348,6 +5357,7 @@ static void rwnx_reg_notifier(struct wiphy *wiphy,
 							  struct regulatory_request *request)
 {
 	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
+	char alpha2[3] = { request->alpha2[0], request->alpha2[1] };
 
 	// For now trust all initiator
 #ifdef CONFIG_RADAR_OR_IR_DETECT
@@ -5360,9 +5370,21 @@ static void rwnx_reg_notifier(struct wiphy *wiphy,
 		((rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800DC||
 		 rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800DW ||
 		 rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800D80 ||
-		 rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800D80X2) && testmode == 0)){
-			rwnx_send_me_chan_config_req(rwnx_hw, &request->alpha2[0]);
-		}
+		 rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800D80X2) && testmode == 0)) {
+#ifdef CONFIG_AIC_POWER_RESET
+		/* cfg80211 and ndo_open/stop hold RTNL. Reinit can use the
+		 * latest country and channel limits after powering back on.
+		 */
+		if (!rwnx_hw->mod_params->custregd)
+			memcpy(rwnx_hw->reg_alpha2, alpha2, sizeof(alpha2));
+
+		/* A firmware timeout can also put the bus in HOLD. */
+		if (READ_ONCE(rwnx_hw->sdiodev->bus_if->state) == BUS_HOLD_ST &&
+		    !READ_ONCE(fw_wifi_power_on))
+			return;
+#endif
+		rwnx_send_me_chan_config_req(rwnx_hw, alpha2);
+	}
 }
 
 static void rwnx_enable_mesh(struct rwnx_hw *rwnx_hw)
@@ -6116,8 +6138,11 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
 		msleep(50);
 	}
 	rwnx_unregister_hostwake_irq(rwnx_hw->sdiodev->dev);
-	rwnx_hw->sdiodev->bus_if->state = BUS_HOLD_ST; //BUS_HOLD_ST
+	/* Serialize the probe's HOLD/power-off transition with cfg80211. */
+	rtnl_lock();
+	aicwf_sdio_bus_hold(rwnx_hw->sdiodev);
 	aicbsp_set_subsys(AIC_WIFI, AIC_PWR_OFF);
+	rtnl_unlock();
 	//msleep(200);
 #if 0
 	rwnx_hw->cmd_mgr->print(rwnx_hw->cmd_mgr);
@@ -6232,13 +6257,12 @@ int rwnx_cfg80211_reinit(struct rwnx_hw *rwnx_hw)
 		}
 
 
-	//rwnx_send_me_chan_config_req(rwnx_hw, country_code);
 	if (rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8801 ||
 		((rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800DC ||
 		rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800DW ||
 		rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800D80 ||
 		rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800D80X2) && testmode == 0)) {
-		rwnx_send_me_chan_config_req(rwnx_hw, country_code);
+		rwnx_send_me_chan_config_req(rwnx_hw, rwnx_reg_country(rwnx_hw));
 	}
 
 #ifdef CONFIG_OOB_FDRV

@@ -438,7 +438,6 @@ int sipa_delegator_init(struct sipa_delegator *delegator,
 {
 	/* value init */
 	delegator->pdev = params->pdev;
-	delegator->cfg = params->cfg;
 	delegator->prod_id = params->prod_id;
 	delegator->cons_prod = params->cons_prod;
 	delegator->cons_user = params->cons_user;

@@ -580,6 +580,196 @@ PHY、MUSB、BC1.2 和 Type-C 正常绑定，USB 设备以 High-Speed 枚举。�
 
 本轮保持 OpenWrt 在线。USB 主机／OTG、两张实体卡同时驻网和 Wi-Fi 客户端
 吞吐不在这次只读验证范围内。
+
+### GPU 老化补偿
+
+同机 Android B28 重建树与 OpenWrt 运行树的 ASE 链编号一致。0 由 PMIC
+核心供电驱动注册，1 是 `sprd,mali-natt` GPU 的 `ase-gpu`，2、3、4
+由两组 CPU 调频驱动注册。日用 OpenWrt 没有该 Mali 驱动。原版 ASE
+在探测后 120 秒检查全部链，GPU 有非零校准数据却没有回调，因此实机在
+约 120.4 秒记录了 `sys(1) is not init sys ops`。
+
+产品内核显式跳过 `ase-gpu` 的初始化和定期检测，保留设备树、硬件链编号及
+五条链的寄存器布局。PMIC 和 CPU 仍按原有顺序注册、测量并报告错误。
+离线检查覆盖产品开关的两种状态、活动链缺少回调的报错及后续检测调度。
+Linux 6.12.94 已编译，新 Image 与回执一致，261 个模块与准备根逐字节一致。
+第一轮干净安装 `r20261203.140056` 等过首轮 ASE 检测后，没有再出现 GPU
+链缺少回调的报错。
+
+### CPU7 老化补偿
+
+`r20261204.074612` 启动约 120 秒后，`ase-core7`（链 4）三次报告供电未就绪，
+并采用 50 mV 的兜底补偿。第四次测量完成并报告 0 mV。两组调频策略及 8 颗 CPU 均在线。
+同机 B28 与 OpenWrt 树都将这条链的 CPU 掩码设为 `0x80`，并指向 UMP9651 的
+`sprd,ase-pwm` 和 `sprd,ase-pwm-reg`。
+
+B28 原厂 `sprd-ase-driver.ko`（SHA-256
+`afbce2a1ce8f305d063590627e630b1e57ca4dfd1ce4f3bb9885628f980398ed`）
+在 ASE 期间暂停 CPU 深度空闲。它先请原有调频回调准备测试电压，再按设备树
+打开对应 PMIC 的 PWM 模式，等待 20 微秒后进行测量，最后恢复原有供电模式和空闲策略。
+Linux 6.12 移植已补齐该顺序，保留原有链编号、重试和保护性补偿。
+离线测试覆盖两种 PMIC 寄存器格式、原先已处于 PWM 的情况及测量失败时的恢复顺序。
+干净刷入 `r20261204.085055` 后于开机约 156 秒复查，链 0、2、3、4
+均完成首轮检测，链 4 测得补偿 3.125 mV，未再出现供电未就绪和重试。
+
+### SIPA 基带资源代理
+
+B28 的 DTBO 第 1 项重建树（SHA-256 `0adadb3100ff575ff5beee9c52c8110f6a155b8ed42bf1948d94b52169925a66`）
+与本机 `r20261203.140056` 启动树（SHA-256 `3e46c8674a1c6733899f3aac8cab54a7126fbc732399d4ff4b4f5f9982bb92eb`）
+在 `/soc/ipa-apb/sipa-dele` 和同级 `sipa@25220000` 的属性逐字节一致。
+代理节点声明 `sprd,orca-sipa-delegate` 和 phandle。`ipa-base`、FIFO 深度及中断由
+SIPA 核心节点提供。该轮实机只读检查确认代理已绑定且 `sipa_eth8` 为 `LOWER_UP`，WAN 在线。
+
+原探测函数读取的 `mem-base`、`reg-base` 和两个 FIFO 深度在编入产品的代理驱动中无消费者，
+读取失败后原代码仍继续初始化。B28 `vendor_boot` 中的原厂 `sipa-dele.ko`
+（SHA-256 `dde923ddf18bd786dc60bea57d086468f4cdd1162d44ec0f214f0604af00ef13`）
+也在解析失败后调用 `cp_delegator_init`。删除这段解析和空转的配置结构。代理仍通过 PSCP 的
+`SMSG_CH_COMM_SIPA` 分配资源，DMA 仍由 SIPA 核心管理。
+新 Image 已编译并通过源文件及内置代理符号校验，40 项 SIPA 流控、收发、缓冲区和生命周期
+离线回归通过。第二轮干净安装 `r20261203.145216` 后原代理解析错误消失，
+蜂窝 WAN 已上线。
+
+### SIPC 传感器邮箱
+
+同一对设备树中的 `/sipc-virt` 处理器节点及邮箱控制器属性均一致。
+`core@6` 是 PM_SYS，只有第一个 mailbox，硬件通道为 `<1 0>`。
+`core@9` 是 CH，使用主通道 `<2 0>`，并声明传感器通道 `<6 1>`。
+PSCP、NR PHY 分别保留 `core@5` 的主通道 `<3 0>` 和 `core@7` 的 `<4 0>`。
+B28 `vendor_boot` 的原厂 `sipc-core.ko`
+（SHA-256 `48ecdda0db5322fbe558e9c9a8078d79935743af57ee6a2a2802f32f0ad0ca5b`）
+也对 PM_SYS 和 CH 无条件请求第二个 mailbox。当前实机报错来自 PM_SYS 缺少第二个声明，
+其第一个 mailbox 和对应共享内存在启动中正常注册。
+
+SIPC 现在按设备树声明检查 mailbox 数量，PM_SYS 或 CH 只有在声明第二个 mailbox 时
+才注册传感器接收回调。主 mailbox 的失败仍是探测错误，传感器通道获取失败仍报告
+具体错误码并维持原有主通道启动策略。九个离线分支覆盖 B28 布局、双 mailbox PM_SYS 布局、
+既有接收回调及声明和资源错误。最终 Image SHA-256 为
+`641d82bf21168a9bfe9905e176a8bfad1ed5348a65ecfcb2d1df3243ee15e31a`，
+SIPC 和 SIPA 均为内置驱动，261 个配套模块与准备根逐字节一致。
+最终构建和验证任务为 `20261203-142951-f50pro-sipc-mailbox-kernel-786011` 和
+`20261203-143119-f50pro-sipc-mailbox-verify-789971`。第二轮干净安装
+`r20261203.145216` 后未再出现传感器邮箱探测错误。
+
+### 基带加载与监控的用户态唤醒锁
+
+第三轮干净安装 `r20261203.152223` 的 `u30-modemd` 报告无法打开
+`/sys/power/wake_lock` 和 `wake_unlock`。实机只读核对确认两个节点均缺失，
+`/sys` 可写，基带进程 UID 为 0 且拥有 `CAP_BLOCK_SUSPEND`。该版本的
+`state` 为 `freeze mem`，`mem_sleep` 为 `s2idle [deep]`，其内核配置启用
+`SUSPEND` 和 `PM_SLEEP`。同机原厂 B28 `boot.img` 中的 Linux 6.6.98 内核
+（SHA-256 `fc9bd8f2c77ec889cacb100a8723bb5714027fe5d97e03bbf44df117bb601435`）
+内嵌配置启用了 `PM_WAKELOCKS`，关闭 `PM_AUTOSLEEP`。
+
+F50 Pro 启用 `CONFIG_PM_WAKELOCKS=y`，沿用 Linux 的 100 个用户态唤醒源上限和
+空闲清理默认值。Linux 按名称保持激活状态，重复获取同名锁不会增加引用。
+首次 CP 加载先于监控线程启动，运行期重载由同一个监控线程串行调度。监控保留原有
+`modem_control` 锁及引用计数。CP 加载器使用 `modem_control_loader`，使内层加载结束
+可以释放自己的唤醒锁，外层继续保护并发的监控事件和重载后的 ALIVE 等待。
+驱动校验的进程名仍为 `modem_control`，加载、验证、重放及 NV 事务沿用原有顺序。
+
+构建 `20261203-190701-f50pro-modem-wakelock-build-908377` 和回归
+`20261203-190931-f50pro-modem-wakelock-verify-912965` 核对 Image 内嵌配置，
+确认配置差异仅为唤醒锁及其两个默认选项，休眠状态与 autosleep 配置无需变动。
+两个 sysfs 属性、261 个模块和 ARM64 `u30-modemd` 的构建回执均通过核验。
+离线夹具覆盖首次加载、引用计数及重载时两把锁交叠，17 项组包状态回归通过。
+Image SHA-256 为 `1c6e33be5f351a6e3070999edc2b4dfed0f1da84c5ffea5216d10094042b218a`，
+`u30-modemd` SHA-256 为 `bc917b7fc3047d26e2b82fdf84b343e5622361362c1d10fc66daf5f4a12ff4c2`。
+第四轮干净安装 `r20261203.191032` 后，两个 sysfs 节点均可用，内核计数显示
+两个基带唤醒锁在启动中各获取一次并均已释放。未出现节点访问错误，蜂窝 WAN
+正常上线。离线验证覆盖重载交叠，实机本轮只验证正常启动。
+
+### AIC8800 启动日志
+
+本机 `r20261203.140056` 的启动记录有 544 条带 AICWFDBG 标签的 WARN，
+其中 LOGINFO 504 条、LOGTRACE 34 条、LOGDEBUG 6 条。BSP 与 FDRV 的厂商宏
+使用无显式级别的 `printk`，把设备探测、固件加载与射频配置等常规日志记成 WARN。
+两个模块现在使用相同的 Linux 优先级映射和各自原有日志掩码。常规消息使用 INFO、
+调试与跟踪使用 DEBUG，LOGERROR 使用 ERR，原标为 LOGINFO 的明确告警与失败继续使用 WARN。
+
+本机探测 `/mnt/vendor/aic_userconfig_8800d80x2.txt` 后，成功从
+`/odm/firmware/aic8800/aic_userconfig_8800d80x2.txt` 读取 2860 字节并解析配置。
+可选文件缺失（ENOENT）使用 DEBUG，其他探测错误仍为 WARN，最终文件打开或读取失败仍报错。
+原厂可选配置优先级、射频与固件参数、配置加载路径均维持原先的行为。
+
+启动后 6.407 秒先出现 Wi-Fi 电源关闭日志，6.435 秒电源定时器发现总线非 UP，
+7.390 秒一条固件消息也因总线非 UP 未送出。9.375 秒开始上电，9.616 秒调谐成功，
+之后热点正常工作，监管域为 CN，`mmc2` 的错误计数均为零。两处报错均出自驱动的软件
+状态检查，未取得该固件消息的命令 ID 或定时器安排来源，保留 SDIO 错误处理和级别。
+
+本地增量构建 `20261203-144434-f50pro-aic-logging-kernel-794539` 重链了两个 AIC8800 模块。
+`20261203-144602-f50pro-aic-logging-verify-798658` 核对准备源摘要、模块版本和日志格式，
+通过 33 项 SDIO 时钟、发送、恢复及 Wi-Fi 配置回归。新增回归覆盖 BSP/FDRV 的日志掩码、
+可选配置缺失、可选配置优先、意外打开失败以及最终加载失败。Image SHA-256 为
+`641d82bf21168a9bfe9905e176a8bfad1ed5348a65ecfcb2d1df3243ee15e31a`。
+第二轮干净安装 `r20261203.145216` 已核验这两个模块，原 544 条分类错误消失。
+
+### FDRV 关停时同步撤销电源定时器
+
+第二轮在 6.441 秒结束首次 cfg80211 配置，6.442 秒关闭 hostwake，6.444 秒完成
+Wi-Fi 下电。6.470 秒一条 FDRV 电源控制定时器回调仍然运行。该驱动的空闲超时
+为 30 ms。初次探测和最后一个接口关闭原先都直接设置 BUS_HOLD_ST 并下电，
+没有撤销定时器。常规 stop 路径也在发布 BUS_DOWN_ST 前后给重排留下窗口，
+且 `timer_pending()` 无法判断已出队却仍在运行的回调。
+
+FDRV 现在用原有电源状态信号量串行化定时器排程、SDIO 唤醒与睡眠操作，以及
+显式的 HOLD/DOWN 转换。先同步取消定时器再发布总线状态。回调只通知线程，
+不获取该信号量或 SDIO host，意外发现总线不在线仍记录 ERR。FDRV 探测、最后一个
+接口的 ndo_stop、失败清理和设备移除均在进程上下文调用同步撤销，且调用处未持有
+SDIO host。定时器及信号量在首次可失败的 RX 分配之前建立，卸载可重复撤销，
+原有重新上电、OOB 和 SDIO 传输路径继续使用既定流程。
+
+另一次固件消息在 7.465 秒被拦截，随后设备于 9.204 秒正常开始上电。
+产品启动包含 `iw reg reload`，Linux 的监管域重载会调用 FDRV 监管域通知，
+因此它是候选触发路径。现有记录未携带调用位置或消息编号，保留监管域重载及
+固件消息处理。FDRV 的该条 ERR 现附总线状态、固件消息名和编号，便于下轮实机确认。
+
+`20261203-150713-f50pro-aic-bus-lifecycle-kernel-828666` 构建完成。
+`20261203-150931-f50pro-aic-bus-lifecycle-verify-832827` 核对准备源及 FDRV 模块，
+覆盖挂起期间禁止重新启动定时器、同步等待已出队回调、总线恢复后重新排程、
+重复撤销和真实错误分支。第三轮干净安装 `r20261203.152223` 的启动和 3 小时 25 分钟
+复查均没有再发生该定时器报错，`mmc2` 错误计数均为零。
+
+### FDRV 重新上电时应用最新监管域
+
+第三轮干净安装在 6.470528 秒开始关闭 Wi-Fi，7.477516 秒唯一一笔被拦截的
+固件消息明确为 `ME_CHAN_CONFIG_REQ`（`0x1402`，总线状态 `BUS_HOLD_ST`），
+8.921967 秒开始重新上电。热点、蜂窝 WAN 与 USB 正常，当前监管域为 CN。
+Linux 6.12.94 的 `reg_reload_regdb()` 会重新提交当前监管域，准备根内的
+netifd/mac80211 也会在接口启动前按配置提交国家码。因此首个数据库请求已从
+initramfs 成功加载时，正常国家码通知仍可能处在 FDRV 探测与重新上电之间。
+
+本地适配沿用内核在 RTNL 下的监管域通知和接口启停顺序。DFS 继续即时更新驱动。
+当 FDRV 总线为 HOLD 且 BSP 确认 Wi-Fi 已关闭时，保存 cfg80211 最新国家码，
+由原有重新上电流程在开始首个接口前按当前 wiphy 信道标志和功率重新发送配置。
+BSP 已上电的超时 HOLD 和 BUS_DOWN 仍走原有发送诊断。厂商自定义监管域模式保留
+自身的国家码来源。首次探测只在 HOLD 与下电转换期间持有 RTNL，原有命令清理在锁外。
+`mu300-hw` 移除早期数据库缺失时使用的 `iw reg reload`，仍按原顺序绑定接口、
+导入配置并启动无线。已保存的国家码仍由 netifd 应用。
+
+增量构建任务 `20261203-185843-f50pro-aic-regulatory-kernel-final-875213` 重新链接了
+`aic8800_fdrv.ko`。准备根模块与构建产物的 SHA-256 均为
+`6268d871e7585e3dc3ca077cd2c0ebdcae800a50a0a2080e86b1cabd1b3c6d47`，准备根的
+`mu300-hw` 与产品源逐字节一致。任务 `20261203-190015-f50pro-aic-regulatory-root-879149`
+通过 10 项 SDIO 回归和开机服务回归，覆盖主动下电时多次修改国家码、恢复时应用最新值、
+活动状态和 DFS、超时 HOLD 与实际 BUS_DOWN。第四轮干净安装
+`r20261203.191032` 启动未再出现对应的固件指令和电源定时器错误，
+默认 CN 监管域正常应用，热点启动，`mmc2` 错误计数为零。
+其他国家码、主动关闭和重新开启热点的实机路径未在本轮覆盖。
+
+### 高精度定时器告警
+
+本机运行 Linux `6.12.94-u30pro-p1`，在开机后 6093.787657 秒记录级别 4 的
+`hrtimer: interrupt took 4285268 ns`。内核在一次 `hrtimer_interrupt()` 内连续
+三次重设下一时钟事件失败后，延后安排下一次事件，并用 `pr_warn_once()`
+报告进入处理程序以来经过的约 4.285 ms。复查至开机后 8923 秒，
+`/proc/timer_list` 的八核累计约 284 万次事件，只有 CPU0 的 `nr_hangs` 为 1，
+`max_hang_time` 正好是 4285268 ns。
+
+告警前 0.526 ms 有 SIPA 定时器回调报告资源尚未就绪，后 2.486 ms 有 SIPA
+准备挂起并切到单队列的信息。保留的日志中有 195 次这两条 SIPA 消息在 5 ms 内相继
+出现，未取得此次中断的回调调用链或逐项耗时，无法据此确定根因。本轮仅只读采样，
+保留现有时钟和 SIPA 驱动实现。
+
 ## MU3356 蜂窝通话音频移植
 
 同一台 F50 Pro 在原厂 Android B28（Linux 6.6.98）下注册
@@ -690,6 +880,66 @@ OpenWrt 的 SIP 外拨与经现有 AT owner 的直接外拨均收到基带的 `C
 返回 OpenWrt 的热重启到达 `switch-root`，但管理连接未恢复，设备回到 Android。
 重试进入芯片故障转储模式，随后仍回到 Android。正常关机、断电 20 秒后的
 一次性 OpenWrt 启动同样短暂枚举了 OpenWrt USB，随后进入故障转储并回到 Android。
+
+### 音频初始化日志
+
+同机原厂 B28 设备树和 OpenWrt 运行树的 `agdsp-power-domain` 都声明了
+AGCP AHB、PMU APB 和 AGCP GLB，均未声明 AUDCP 时钟、DVFS 和 APB 的三个
+可选 regcache 映射。驱动跳过未声明的可选项，必需或已声明的映射查找失败时
+保留原错误码。
+
+`BE_VBC_DA0_CODEC` 的 CPU 和 codec 分别绑定 Lark 后端 DAI 和 PMIC codec。
+`audio-platform` 和 `audio-codec` 都依赖 `audio-card`，因此声卡探测可能先于
+codec 注册。驱动通过 `dev_err_probe()` 记录 `-EPROBE_DEFER` 的等待原因并交给
+内核重试，配置和注册错误仍报错。原日志中外置 PA 的 `-22` 来自未声明的
+`sprd,spk-ext-pa-info`，空接收缓存来自 DSP 消息的非阻塞读取，两类均为
+INFO。
+
+本轮已编译 Linux 6.12.94 和配套模块。14 项模拟检查覆盖可选或必需 syscon、
+延迟探测和真实解析错误，7 项音频诊断回归通过。干净安装
+`r20261203.140056` 后，原有可选 syscon 和 DAI 延迟探测错误日志已消失。
+`check-audio probe` 确认 `ipc_ready=1`，PCM 5 的采集和回放以及 PCM 9、18
+均已注册。
+
+这次探测仍有 120 条成功填充共享块接收描述符的错误级日志、SIPC 创建成功、
+codec 寄存器偏移和三条普通录音 IRAM 缺省。原厂 B28 基础设备树和 OpenWrt
+运行树的 `audio-mem-mgr` 均声明 DDR32 DMA，均缺省三项普通录音 IRAM。
+F50 Pro 的 N5 音频平台编译为默认使用 DDR。SharkL5 解析器只读取已声明的
+这三项 IRAM，解析失败仍报告属性名及错误码。
+
+收发描述符及 codec 寄存器偏移改为 DEBUG，描述符日志省去内核虚拟地址。
+SIPC 创建成功改为 INFO，非阻塞清队列的空读和逐次接收跟踪改为 DEBUG。
+接收的其他错误、命令重试耗尽、共享内存分配和映射失败仍报错。
+同期的两条 BE DAI 日志来自禁用的 USB 音频 offload 注册桩。
+
+完整编译核对了 261 个配套模块的内核版本、变更源码回执和两个更新后的音频模块。
+11 项定向模拟检查和 7 项音频诊断回归通过，见
+`20261203-143647-f50pro-audio-vendor-log-kernel-790270` 和
+`20261203-143834-f50pro-audio-vendor-log-verify-794260`。第二轮干净安装
+`r20261203.145216` 后，上述共享块、codec、IRAM 和 SIPC 错误级别日志消失。
+`check-audio probe` 再次确认 DSP 响应，PCM 5 采集和回放、PCM 9 和 18 均就绪。
+
+第二轮的声卡初始化仍出现两条 BE DAI USB offload 注册桩日志、一条 ALSA
+driver 截断提示和三条旧功放节点的 `unknown pin`。BE DAI 使用与 offload API
+一致的编译选项决定是否注册两个回调。F50 Pro 的 offload 保持关闭。
+
+原厂 B28 与 OpenWrt 设备树的声卡名均是 `sprdphone-sc2730`。ALSA 的
+`driver[16]` 包含结尾的 NUL，原有自动截断对外提供 `sprdphone-sc273`。
+板驱动显式提供相同的 driver 值。原内核命名代码验证了修复前后的 shortname、
+longname 和 driver 逐字节一致。ALSA ID 仍由相同的 shortname 生成。
+
+两棵设备树均以 `HP Pin`、`SPK Pin`、`EAR Pin` 连接 codec 和板级端点。
+原厂 B28 的 `audio-card.ko` 保留三项 `inter HP PA`、`inter Spk PA`、
+`inter Ear PA` 名称，其 `audio-codec.ko` 以及当前 UMP9650 codec 图均没有
+对应节点。声卡现在先在原 ASoC API 搜索的同一 DAPM context 中查找同名节点，
+存在时才设置原有的 `ignore_suspend`。外部功放的板级控制和挂起设置沿用原路径。
+
+USB offload 两种配置、ALSA 字节级兼容、DAPM 节点缺省及同名场景的离线检查
+通过。最终 Image 和 261 个配套模块通过核对，7 项音频诊断回归通过，见
+`20261203-151544-f50pro-asoc-init-final-kernel-837457` 和
+`20261203-151638-f50pro-asoc-init-final-verify-841420`。第三轮干净安装
+`r20261203.152223` 复查时上述六条报错均未再出现，ALSA driver 和 ID 与刷机前
+完全一致，DSP 响应且四个 PCM 已注册。本轮未做实机挂起或通话音频测试。
 
 ### 本机音频试验流程
 

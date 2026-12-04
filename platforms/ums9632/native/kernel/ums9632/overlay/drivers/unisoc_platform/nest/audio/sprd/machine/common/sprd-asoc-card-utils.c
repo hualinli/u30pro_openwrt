@@ -547,10 +547,8 @@ int snd_soc_of_get_fsm_dai_link_codecs(struct device *dev,
 	/* Parse the list */
 	for_each_link_codecs(dai_link, index, component) {
 		ret = snd_soc_of_get_dlc_fsm(of_node, NULL, component, index);
-		if (ret) {
-			pr_err("ERR: %s sfor_each_link_codecs  failed\n", __func__);
+		if (ret)
 			goto err;
-		}
 	}
 	return 0;
 err:
@@ -610,9 +608,11 @@ static int asoc_sprd_card_dai_link_of(struct device_node *node,
 
 	/* Get room for cpu/codec/platform of snd_soc_dai_link,
 	      but only malloc one struction space for every component temporarily. */
-	component = devm_kzalloc(dev,
-				       sizeof(struct snd_soc_dai_link_component) * 3,
-				       GFP_KERNEL);
+	component = devm_kcalloc(dev, 3, sizeof(*component), GFP_KERNEL);
+	if (!component) {
+		ret = -ENOMEM;
+		goto dai_link_of_err;
+	}
 	dai_link->cpus = component;
 	dai_link->codecs = component + 1;
 	dai_link->platforms = component + 2;
@@ -625,15 +625,10 @@ static int asoc_sprd_card_dai_link_of(struct device_node *node,
 
 	ret = asoc_sprd_card_sub_parse_of(codec, &dai_props->codec_dai,
 					  dai_link->codecs, NULL);
-	if (ret < 0) {
-		if (-ENOENT == ret) {
-			pr_debug("%s: parse for codec failed. Go to use a dummy codec.\n",
-			     __func__);
-			ret = asoc_sprd_card_dummy_codec_sel(codec, dai_link->codecs);
-			if (ret)
-				goto dai_link_of_err1;
-		}
-	}
+	if (ret == -ENOENT)
+		ret = asoc_sprd_card_dummy_codec_sel(codec, dai_link->codecs);
+	if (ret < 0)
+		goto dai_link_of_err1;
 	dai_link->num_codecs = 1;
 
 	if (multi_codecs) {
@@ -654,14 +649,13 @@ static int asoc_sprd_card_dai_link_of(struct device_node *node,
 		#endif
 		//zte add it for compatible 2pa begin
 		if (ret < 0) {
-			dai_link->num_codecs = 0;
-			if (-ENOENT == ret) {
-				pr_info("%s: snd_soc_of_get_dai_link_codecs failed. Go to use a dummy codec.\n",
-					__func__);
-				ret = asoc_sprd_card_dummy_codec_sel(codec, dai_link->codecs);
-			}
+			if (ret != -ENOENT)
+				goto dai_link_of_err1;
+			dai_link->codecs = component + 1;
+			ret = asoc_sprd_card_dummy_codec_sel(codec, dai_link->codecs);
 			if (ret)
 				goto dai_link_of_err1;
+			dai_link->num_codecs = 1;
 		}
 		for (i = 0; i < dai_link->num_codecs; i++) {
 			pr_info("Asoc codecs info: codec[%d], codec_name = %s codec_dai_name = %s\n",
@@ -670,6 +664,7 @@ static int asoc_sprd_card_dai_link_of(struct device_node *node,
 	}
 
 	if (!dai_link->cpus->dai_name || !dai_link->codecs->dai_name) {
+		ret = -EINVAL;
 		dev_err(dev, "%s: cpu or codec dai is NULL\n", __func__);
 		goto dai_link_of_err1;
 	}
@@ -679,6 +674,8 @@ static int asoc_sprd_card_dai_link_of(struct device_node *node,
 
 		ret = of_parse_phandle_with_args(plat, "sound-dai",
 						 "#sound-dai-cells", 0, &args);
+		if (ret)
+			goto dai_link_of_err1;
 		dai_link->platforms->of_node = args.np;
 	} else {
 		/* Assumes platform == cpu */
@@ -717,6 +714,8 @@ static int asoc_sprd_card_dai_link_of(struct device_node *node,
 	goto dai_link_of_err;
 
 dai_link_of_err1:
+	of_node_put(component[0].of_node);
+	of_node_put(component[1].of_node);
 	dai_link->num_cpus = 0;
 	dai_link->num_codecs = 0;
 	dai_link->num_platforms = 0;
@@ -735,7 +734,6 @@ static int asoc_sprd_card_parse_of(struct device_node *node,
 {
 	struct device *dev = sprd_priv_to_dev(priv);
 	struct device_node *np = NULL;
-	const char *link_name;
 	int i = 0;
 	int ret;
 
@@ -769,10 +767,11 @@ static int asoc_sprd_card_parse_of(struct device_node *node,
 			dev_dbg(dev, "\tlink %d:\n", i);
 			ret = asoc_sprd_card_dai_link_of(np, priv, i, false);
 			if (ret < 0) {
+				const char *link_name = np->name;
+
 				of_property_read_string(np, "link-name", &link_name);
-				dev_err(dev,
-					"%s: Parsing dai link %s(%d) failed(%d)!\n",
-					__func__, link_name, i, ret);
+				dev_err_probe(dev, ret, "failed to parse DAI link %s (%d)\n",
+					      link_name, i);
 				of_node_put(np);
 				return ret;
 			}
@@ -782,7 +781,8 @@ static int asoc_sprd_card_parse_of(struct device_node *node,
 		/* For single DAI link & old style of DT node */
 		ret = asoc_sprd_card_dai_link_of(node, priv, 0, true);
 		if (ret < 0)
-			return ret;
+			return dev_err_probe(dev, ret, "failed to parse DAI link %pOF\n",
+					     node);
 	}
 
 	if (!priv->snd_card.name)

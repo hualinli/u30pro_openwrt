@@ -2317,7 +2317,7 @@ int aicwf_dpd_calib_8800dc(struct aic_sdio_dev *sdiodev, rf_misc_ram_lite_t *dpd
 
     ret = aicwf_misc_ram_valid_check_8800dc(sdiodev, &valid_flag);
     if (ret) {
-        AICWFDBG(LOGINFO, "misc ram check fail: %d\n", ret);
+        AICWFDBG(LOGWARN, "misc ram check fail: %d\n", ret);
         return ret;
     }
     if (valid_flag) {
@@ -2326,7 +2326,7 @@ int aicwf_dpd_calib_8800dc(struct aic_sdio_dev *sdiodev, rf_misc_ram_lite_t *dpd
     }
     ret = aicwf_plat_calib_load_8800dc(sdiodev);
     if (ret) {
-        AICWFDBG(LOGINFO, "load calib bin fail: %d\n", ret);
+        AICWFDBG(LOGWARN, "load calib bin fail: %d\n", ret);
         return ret;
     }
     /* fw start */
@@ -2335,7 +2335,7 @@ int aicwf_dpd_calib_8800dc(struct aic_sdio_dev *sdiodev, rf_misc_ram_lite_t *dpd
     AICWFDBG(LOGINFO, "Start app: %08x, %d\n", fw_addr, boot_type);
     ret = rwnx_send_dbg_start_app_req(sdiodev, fw_addr, boot_type, NULL);
     if (ret) {
-        AICWFDBG(LOGINFO, "start app fail: %d\n", ret);
+        AICWFDBG(LOGWARN, "start app fail: %d\n", ret);
         return ret;
     }
     { // read dpd res
@@ -2483,7 +2483,7 @@ int aicwf_dpd_result_write_8800dc(void *buf, int buf_len)
 
     path = __getname();
     if (!path) {
-        AICWFDBG(LOGINFO, "get path fail\n");
+        AICWFDBG(LOGWARN, "get path fail\n");
         return -1;
     }
 
@@ -2492,7 +2492,7 @@ int aicwf_dpd_result_write_8800dc(void *buf, int buf_len)
 
     fp = filp_open(path, O_RDWR | O_CREAT, 0644);
     if (IS_ERR(fp)) {
-        AICWFDBG(LOGINFO, "fp open fial\n");
+        AICWFDBG(LOGWARN, "fp open fial\n");
 		__putname(path);
         fp = NULL;
         return -1;
@@ -2529,7 +2529,7 @@ int aicwf_loft_calib_8800dc(struct aic_sdio_dev *sdiodev, rf_misc_ram_lite_t *lo
 
     ret = aicwf_misc_ram_valid_check_8800dc(sdiodev, &valid_flag);
     if (ret) {
-        AICWFDBG(LOGINFO, "misc ram check fail: %d\n", ret);
+        AICWFDBG(LOGWARN, "misc ram check fail: %d\n", ret);
         return ret;
     }
     if (valid_flag) {
@@ -2538,7 +2538,7 @@ int aicwf_loft_calib_8800dc(struct aic_sdio_dev *sdiodev, rf_misc_ram_lite_t *lo
     }
     ret = aicwf_plat_calib_load_8800dc(sdiodev);
     if (ret) {
-        AICWFDBG(LOGINFO, "load calib bin fail: %d\n", ret);
+        AICWFDBG(LOGWARN, "load calib bin fail: %d\n", ret);
         return ret;
     }
     /* fw start */
@@ -2547,7 +2547,7 @@ int aicwf_loft_calib_8800dc(struct aic_sdio_dev *sdiodev, rf_misc_ram_lite_t *lo
     AICWFDBG(LOGINFO, "Start app: %08x, %d\n", fw_addr, boot_type);
     ret = rwnx_send_dbg_start_app_req(sdiodev, fw_addr, boot_type, NULL);
     if (ret) {
-        AICWFDBG(LOGINFO, "start app fail: %d\n", ret);
+        AICWFDBG(LOGWARN, "start app fail: %d\n", ret);
         return ret;
     }
     { // read loft res

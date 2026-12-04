@@ -5126,7 +5126,7 @@ static int sprd_codec_ana_probe(struct platform_device *pdev)
 		pr_err("%s error, no property of 'reg'\n", __func__);
 		return -ENXIO;
 	}
-	pr_err("%s adi_rgmp %p, val 0x%x\n", __func__, adi_rgmp, val);
+	pr_debug("%s: codec register offset %#x\n", __func__, val);
 	arch_audio_codec_set_regmap(adi_rgmp);
 	arch_audio_codec_set_reg_offset((unsigned long)val);
 	/* Set global register accessing vars for headset. */

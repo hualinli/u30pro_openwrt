@@ -15,6 +15,8 @@ python3 "$top/tests/u30pro_sipa_flow.py"
 python3 "$top/tests/u30pro_sipa_datapath.py"
 python3 "$top/tests/u30pro_sipa_buffers.py"
 python3 "$top/tests/u30pro_sipa_lifecycle.py"
+python3 "$top/tests/test_sipc_mailboxes.py"
+python3 -m unittest discover -s "$top/tests" -p test_u30pro_ase.py
 python3 "$top/openwrt/tests/f50pro-audio.py"
 python3 "$top/tests/test_pdp_ipv6.py"
 python3 "$top/tests/test_cell_signal.py"

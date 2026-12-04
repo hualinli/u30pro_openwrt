@@ -10,6 +10,7 @@
 
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/string.h>
 #include <sound/control.h>
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
@@ -132,7 +133,11 @@ static int sprd_asoc_card_parse_misc(struct device *dev,
 
 static int sprd_card_late_probe(struct snd_soc_card *card)
 {
+	static const char * const internal_pa_pins[] = {
+		"inter HP PA", "inter Spk PA", "inter Ear PA",
+	};
 	phys_addr_t agdsp_access_en_phys, agdsp_exception_info_phys;
+	struct snd_soc_dapm_widget *widget;
 	int size;
 #if IS_ENABLED(CONFIG_UNISOC_AUDIO_SOC_N5) || IS_ENABLED(CONFIG_UNISOC_AUDIO_SOC_L8)
 	int ret;
@@ -140,9 +145,12 @@ static int sprd_card_late_probe(struct snd_soc_card *card)
 
 	sprd_asoc_board_controls_late_probe(card);
 
-	snd_soc_dapm_ignore_suspend(&card->dapm, "inter HP PA");
-	snd_soc_dapm_ignore_suspend(&card->dapm, "inter Spk PA");
-	snd_soc_dapm_ignore_suspend(&card->dapm, "inter Ear PA");
+	for_each_card_widgets(card, widget) {
+		if (widget->dapm == &card->dapm &&
+		    match_string(internal_pa_pins, ARRAY_SIZE(internal_pa_pins),
+				 widget->name) >= 0)
+			snd_soc_dapm_ignore_suspend(&card->dapm, widget->name);
+	}
 
 	if (smartamp_boost_control_add(card))
 		pr_err("ERR: %s, smartamp_boost_control_add failed!\n", __func__);
@@ -202,6 +210,11 @@ static int sprd_card_probe(struct platform_device *pdev)
                 }
 		goto error;
 	}
+
+	/* Preserve the existing ALSA driver name within its 15-byte limit. */
+	if (!card->driver_name && card->name &&
+	    !strcmp(card->name, "sprdphone-sc2730"))
+		card->driver_name = "sprdphone-sc273";
 
 	/* MUST use priv after asoc_sprd_card_probe */
 	priv = snd_soc_card_get_drvdata(card);

@@ -64,6 +64,12 @@ struct ase_sys_info {
 	unsigned int young_src; /* delta_src */
 	unsigned int age_src; /* slope */
 
+	struct regmap *pwm_map;
+	u32 pwm_reg;
+	u32 pwm_mask;
+	u32 pwm_unlock_reg;
+	u32 pwm_unlock_key;
+
 	struct ase_reg_info age_calc_reg;
 	struct ase_reg_info young_calc_reg;
 	struct ase_reg_info init_fail;

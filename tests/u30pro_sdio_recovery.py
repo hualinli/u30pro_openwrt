@@ -13,7 +13,7 @@ AIC=BASE/'unisoc_platform/aic8800/aic8800_fdrv'
 
 
 def function(text,name):
-    m=re.search(r'^(?:static )?(?:int|bool|void|u32) '+name+r'\([^;]*?\)\s*\{',text,re.M)
+    m=re.search(r'^(?:static )?(?:(?:int|bool|void|u32) |char \*)'+name+r'\([^;]*?\)\s*\{',text,re.M)
     if not m: raise AssertionError(name)
     end=m.end();depth=1
     while depth: depth+=(text[end]=='{')-(text[end]=='}');end+=1
@@ -83,6 +83,48 @@ class Recovery(unittest.TestCase):
                                   function(tx, 'rwnx_send_rf_calib_req') + '\n' +
                                   function((AIC / 'aic_vendor.c').read_text(), 'aicwf_vendor_get_rf_calib')))
 
+    def test_log_priority_and_userconfig_override(self):
+        driver = (AIC / 'rwnx_platform.c').read_text()
+        load = function(driver, 'rwnx_load_firmware')
+        probe = load[load.index('if(!strcmp(name,custom_fw))'):
+                     load.index('    size = i_size_read(file_inode(fp));')]
+        paths = '\n'.join(line for line in driver.splitlines()
+                          if re.match(r'#define (custom_fw|custom_path) ', line))
+        header = (AIC.parent / 'aicwf_log.h').read_text().replace('#include <linux/printk.h>\n', '')
+        fixture = (TOP / 'tests/fixtures/aic_logging.c').read_text()
+        for log_header in (AIC / 'aicwf_debug.h', AIC.parent / 'aic8800_bsp/aic_bsp_driver.h'):
+            mask = next(line for line in log_header.read_text().splitlines()
+                        if line.startswith('#define AICWF_LOG_MASK '))
+            self.compile_run(fixture.replace('/* LOG_HEADER */', header + '\n' + mask)
+                             .replace('/* PATHS */', paths)
+                             .replace('/* PRODUCTION_PROBE */', probe))
+
+    def test_power_timer_quiesces_before_deliberate_bus_hold_or_stop(self):
+        source = (AIC / 'aicwf_sdio.c').read_text()
+        signature = 'static void aicwf_sdio_bus_pwrctl(struct timer_list *t)\n'
+        callback = source.split(signature + '#endif\n', 1)[1]
+        callback = signature + callback[:callback.index('\n}\n') + 2]
+        routines = '\n'.join(function(source, name) for name in (
+            'aicwf_sdio_pwrctl_timer', 'aicwf_sdio_pwr_stctl',
+            'aicwf_sdio_bus_quiesce', 'aicwf_sdio_bus_hold'))
+        fixture = (TOP / 'tests/fixtures/aic_power_timer.c').read_text()
+        self.compile_run(fixture.replace('/* PRODUCTION_CALLBACK */', callback)
+                         .replace('/* PRODUCTION_ROUTINES */', routines))
+
+        init = source[source.index('void *aicwf_sdio_bus_init('):source.index('uint8_t crc8')]
+        self.assertLess(init.index('timer_setup(&sdiodev->timer'), init.index('aicwf_rx_init'))
+        self.assertLess(init.index('sema_init(&sdiodev->pwrctl_wakeup_sema'), init.index('aicwf_rx_init'))
+        main = (AIC / 'rwnx_main.c').read_text()
+        for name in ('rwnx_cfg80211_init', 'rwnx_close'):
+            start = main.index(f'int {name}(')
+            path = main[start:main.index('\n}', start)]
+            self.assertLess(path.index('aicwf_sdio_bus_hold('),
+                            path.index('aicbsp_set_subsys(AIC_WIFI, AIC_PWR_OFF)'))
+        release = function(source, 'aicwf_sdio_release')
+        self.assertLess(release.index('aicwf_sdio_bus_quiesce('), release.index('sdio_claim_host('))
+        bus_stop = function(source, 'aicwf_sdio_bus_stop')
+        self.assertLess(bus_stop.index('aicwf_sdio_bus_quiesce('), bus_stop.index('aicwf_txpipe_cancel('))
+
     def test_card_setup_and_fifo_errors_preserve_non_replay_semantics(self):
         for path in [AIC/'aicwf_sdio.c',AIC.parent/'aic8800_bsp/aicsdio.c']:
             text=path.read_text();start=text.index('int aicwf_sdiov3_func_init(')
@@ -93,6 +135,22 @@ class Recovery(unittest.TestCase):
         self.assertEqual(text.count('sdio_writesb(sdiodev->func, sdiodev->sdio_reg.wr_fifo_addr, buf, count)'),1)
         self.assertIn('regaddr == sdiodev->sdio_reg.flow_ctrl_reg',text)
         self.assertNotIn('sdio_retune_crc_disable(func)',text)
+
+    def test_regulatory_updates_survive_only_intentional_power_hold(self):
+        source = (AIC / 'rwnx_main.c').read_text()
+        reinit = function(source, 'rwnx_cfg80211_reinit')
+        power_up = function(source, 'rwnx_open')
+        channel_config = 'rwnx_send_me_chan_config_req(rwnx_hw, rwnx_reg_country(rwnx_hw));'
+        self.assertLess(reinit.index('rwnx_send_reset'), reinit.index(channel_config))
+        self.assertLess(power_up.index('do_fdrv_sdio_recovery()'),
+                        power_up.index('rwnx_cfg80211_reinit(rwnx_hw)'))
+        self.assertLess(power_up.index('rwnx_cfg80211_reinit(rwnx_hw)'),
+                        power_up.index('rwnx_send_start(rwnx_hw)'))
+        fixture = (TOP / 'tests/fixtures/aic_regulatory.c').read_text()
+        self.compile_run(fixture.replace('/* PRODUCTION_NOTIFIER */',
+                                         function(source, 'rwnx_reg_notifier'))
+                         .replace('/* PRODUCTION_COUNTRY */', function(source, 'rwnx_reg_country'))
+                         .replace('/* PRODUCTION_REPLAY */', channel_config))
 
     def test_d80_irq_sees_ready_bus_at_host_release(self):
         bsp = (AIC.parent / 'aic8800_bsp/aicsdio.c').read_text()

@@ -684,13 +684,16 @@ static int rwnx_load_firmware(u32 **fw_buf, const char *name, struct device *dev
 	
 	//printk("start check name");
 		if(!strcmp(name,custom_fw)){
-			printk("name is %s",name);
 			snprintf(custom_fw_path, FW_PATH_MAX_LEN, "%s/%s", custom_path, name);
 			fp = filp_open(custom_fw_path,O_RDONLY, 0);
 			if (IS_ERR_OR_NULL(fp)) {
-				printk("path failed to open %s",custom_fw_path);
+				if (PTR_ERR(fp) == -ENOENT)
+					pr_debug("aicwf: optional config %s absent, using %s\n",
+						 custom_fw_path, path);
+				else
+					pr_warn("aicwf: cannot open optional config %s (%pe), using %s\n",
+						custom_fw_path, fp, path);
 			} else {
-				printk("custom_path find file");
 				path = custom_fw_path;
 			}			
 		}		

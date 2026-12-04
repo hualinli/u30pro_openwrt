@@ -144,6 +144,10 @@ static int64_t hw_part_size(void *ctx, const char *path)
 
 static int hw_wake_lock(void *ctx, int on)
 {
+    /* Reload runs while the monitor may already hold "modem_control".
+     * Sysfs wake locks are active/inactive per name, without nesting.
+     */
+    static const char name[] = "modem_control_loader";
     (void)ctx;
     int fd = open(on ? "/sys/power/wake_lock" : "/sys/power/wake_unlock", O_WRONLY | O_CLOEXEC);
     if (fd < 0) {
@@ -151,7 +155,7 @@ static int hw_wake_lock(void *ctx, int on)
                strerror(errno));
         return -errno;
     }
-    ssize_t w = write(fd, "modem_control", 14);
+    ssize_t w = write(fd, name, sizeof(name) - 1);
     close(fd);
     return w < 0 ? -errno : 0;
 }

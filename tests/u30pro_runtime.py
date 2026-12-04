@@ -62,7 +62,7 @@ logger() { echo "ERROR $*"; }
                 self.assertNotEqual(result.returncode,0)
                 self.assertNotIn('INSTANCE ',result.stdout)
 
-    def test_regdb_reload_precedes_wifi_and_failure_does_not_start_ap(self):
+    def test_wifi_import_precedes_ap_without_reloading_regdb(self):
         for failure in (False,True):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
                 log=Path(folder)/'log'
@@ -70,17 +70,19 @@ logger() { echo "ERROR $*"; }
                 text=text.replace('/usr/sbin/u30pro-nodes --populate-nodes','populate')
                 text=text.replace('/usr/sbin/u30pro-usb-boot','usb_boot')
                 text=text.replace('/opt/mu300/bin/zram-start','zram')
+                text=text.replace('/usr/libexec/f50pro-wifi-ifname','bind_wifi')
                 text=text.replace('/opt/mu300/bin/openwrt-wifi-config','configure_wifi').replace('/sbin/wifi up','start_wifi')
                 script='''populate() { :; }
 zram() { :; }
 usb_boot() { :; }
-iw() { echo "REG $*" >> "$LOG"; return '''+('1' if failure else '0')+'''; }
-configure_wifi() { echo CONFIG >> "$LOG"; }
+bind_wifi() { echo BIND >> "$LOG"; }
+iw() { echo "REG $*" >> "$LOG"; }
+configure_wifi() { echo CONFIG >> "$LOG"; return '''+('1' if failure else '0')+'''; }
 start_wifi() { echo AP >> "$LOG"; }
 logger() { echo ERROR >> "$LOG"; }
 '''+text+'\nboot\nwait\n'
                 subprocess.run(['sh','-c',script],env=dict(os.environ,LOG=str(log)),check=True)
-                self.assertEqual(log.read_text().splitlines(),['REG reg reload','ERROR'] if failure else ['REG reg reload','CONFIG','AP'])
+                self.assertEqual(log.read_text().splitlines(), ['BIND', 'CONFIG', 'ERROR' if failure else 'AP'])
 
     def test_factory_import_never_mounts_writable_or_changes_factory_files(self):
         for bad_mac in (False,True):

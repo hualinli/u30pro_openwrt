@@ -53,7 +53,24 @@ class RetainedRoot(unittest.TestCase):
         (self.stage/'state.json').write_text(json.dumps(self.state))
 
     def write_packages(self, *names):
-        self.apk_db.write_text(''.join(f'P:{name}\n' for name in names))
+        self.apk_db.write_text(''.join(f'P:{name}\n' for name in (*names, *package.PYTHON_RUNTIME)))
+
+    def test_early_regdb_uses_the_unmodified_wireless_regdb_package_file(self):
+        regdb = self.root/package.REGDB
+        regdb.parent.mkdir()
+        data = b'RGDB\x00\x00\x00\x14database content'
+        regdb.write_bytes(data)
+        owner = f'/{package.REGDB} is owned by wireless-regdb-1-r1\n'
+        with mock.patch.object(package, 'target', return_value=owner):
+            self.assertEqual(package.regulatory_database(), data)
+        for audit in (owner.replace('wireless-regdb', 'another-package'),
+                      owner+f'U {package.REGDB}\n'):
+            with self.subTest(audit=audit), mock.patch.object(package, 'target', return_value=audit):
+                with self.assertRaisesRegex(ValueError, 'differs from the wireless-regdb APK'):
+                    package.regulatory_database()
+        regdb.unlink()
+        with self.assertRaisesRegex(ValueError, 'Missing or invalid prepared root file'):
+            package.regulatory_database()
 
     def test_epoch_dated_native_file_can_be_archived_without_changing_payload(self):
         source = self.work/'native.apk'

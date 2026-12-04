@@ -97,4 +97,11 @@ if dma_sha != dma_fixed:
  if hashlib.sha256(result).hexdigest() != dma_fixed:
   raise ValueError('Unexpected Spreadtrum AGCP DMA patch result')
  dma.write_bytes(result)
+
+# The initial regulatory hint queues firmware I/O. Start it after the
+# initramfs unpack has been scheduled, while still ahead of device initcalls.
+if os.environ.get('UMS9632_MODEL') == 'f50pro':
+ edit_once('net/wireless/core.c', 'fs_initcall(cfg80211_init);',
+           '#ifdef MODULE\nmodule_init(cfg80211_init);\n#else\n'
+           'rootfs_initcall(cfg80211_init);\n#endif')
 print('PORT_OVERLAY_APPLIED',TREE)

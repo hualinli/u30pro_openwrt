@@ -2701,8 +2701,12 @@ static int sprd_be_dai_dev_probe(struct platform_device *pdev)
 	device_set_wakeup_path(&pdev->dev);
 	dev_info(&pdev->dev, "<-- agdsp_pd is enabled for THIS device now\n");
 
-	usb_offload_register_send_disconnect(&be_dai_send_usb_disconnect, be_dai);
-	usb_offload_register_send_hw_params(&be_dai_send_usb_hw_params);
+	if (IS_ENABLED(CONFIG_UNISOC_AUDIO_MISC_USB_OFFLOAD)) {
+		usb_offload_register_send_disconnect(
+			&be_dai_send_usb_disconnect, be_dai);
+		usb_offload_register_send_hw_params(
+			&be_dai_send_usb_hw_params);
+	}
 
 	return ret;
 }

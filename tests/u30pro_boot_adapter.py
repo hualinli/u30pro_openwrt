@@ -298,12 +298,16 @@ class NativeBoot(unittest.TestCase):
         for name,data in android.original.items():self.assertEqual((android.parts/name).read_bytes(),data)
 
     def test_repair_real_layered_ramdisk_preserves_kernel_dtb_and_android(self):
-        for slot in ('a', 'b'):
-            with self.subTest(slot=slot):
+        for slot, profile in (('a', 'u30pro'), ('b', 'f50pro')):
+            with self.subTest(slot=slot, profile=profile):
                 tx=self.root/('tx-'+slot);(tx/'backup').mkdir(parents=True);(tx/'native-boot').mkdir()
                 (self.root/'desktop/manifest.json').write_text(json.dumps({'platform':'u30pro'}))
                 templates={'boot':boot(),'vendor_boot':vendor(),'init_boot':boot(b'',b'ANDROID')}
-                ram=fw.lz4_legacy(fw.cpio_write({'init':(stat.S_IFREG|0o755,b'old init')}))
+                base = fw.cpio_write({'init':(stat.S_IFREG|0o755,b'old init')})
+                regdb = 'lib/firmware/regulatory.db'
+                if profile == 'f50pro':
+                    base += fw.cpio_write({regdb:(stat.S_IFREG|0o644,b'early database')})
+                ram=fw.lz4_legacy(base)
                 ram+=fw.lz4_legacy(fw.cpio_write({'etc/mu300-android-slot':(stat.S_IFREG|0o644,(slot+'\n').encode())}))
                 installed=adapter.images(self.root,boot(b'UNCHANGED-KERNEL',ram,True),templates)
                 installed['dtbo']=b'UNCHANGED-DTBO'
@@ -315,12 +319,14 @@ class NativeBoot(unittest.TestCase):
                     (tx/'native-boot'/(name+'.img')).write_bytes(data)
                     record['planned'][name]=hashlib.sha256(data).hexdigest()
                 (tx/'backup/native-before.json').write_text(json.dumps(record))
-                (tx/'transaction.json').write_text(json.dumps({'device':{'slot':'_'+slot},'package':{'path':str(self.root)}}))
+                (tx/'transaction.json').write_text(json.dumps({'device':{'slot':'_'+slot,'profile':profile},'package':{'path':str(self.root)}}))
                 before={p:p.read_bytes() for p in tx.rglob('*.bin')}
                 target=tx/'repair';repair.build(tx,target)
                 result=fw.boot((target/'boot.img').read_bytes())
                 self.assertEqual(result[0],b'UNCHANGED-KERNEL')
                 entries=fw.cpio_read(fw.unlz4(result[1]))
+                if profile == 'f50pro':
+                    self.assertEqual(entries[regdb], (stat.S_IFREG|0o644,b'early database'))
                 self.assertIn('etc/u30pro-boot-wait.sh',entries)
                 helper = 'rootfs/overlay/opt/mu300/bin/mu300-lan-ip'
                 source = (TOP/helper).read_bytes()
@@ -329,7 +335,7 @@ class NativeBoot(unittest.TestCase):
                 manifest = json.loads((target/'manifest.json').read_text())
                 self.assertEqual(manifest['source'][helper], hashlib.sha256(source).hexdigest())
                 self.assertEqual(entries['init'][1],(TOP/'platforms/ums9632/init').read_bytes().replace(b'\r\n',b'\n'))
-                self.assertEqual(fw.vendor_boot((target/'vendor_boot.img').read_bytes())[1:],(b'DTB',b'CONF'))
+                self.assertEqual(fw.vendor_boot((target/'vendor_boot.img').read_bytes()),(result[1],b'DTB',b'CONF'))
                 self.assertFalse((target/'init_boot.img').exists())
                 for path,data in before.items():self.assertEqual(path.read_bytes(),data)
                 # A corrupt recovery input must stop before creating outputs.

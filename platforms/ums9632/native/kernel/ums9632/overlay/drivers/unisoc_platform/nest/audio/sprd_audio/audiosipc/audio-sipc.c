@@ -253,7 +253,7 @@ static int audio_sipc_create(int target_id)
 	if (ret)
 		return -1;
 
-	pr_err("%s successfully\n", __func__);
+	pr_info("%s successfully\n", __func__);
 
 	return 0;
 }
@@ -526,9 +526,9 @@ int aud_recv_cmd(u16 channel, u32 cmd, struct aud_smsg *result,
 
 	ret = aud_smsg_recv(AUD_IPC_AGDSP, &mrecv, timeout);
 	if (ret < 0) {
-		if (-ENODATA == ret) {
-			pr_warn("%s channel =%u cmd=%u ENODATA\n",
-				__func__, channel, cmd);
+		if (ret == -ENODATA && timeout == 0) {
+			pr_debug("%s: channel=%u cmd=%u receive queue empty\n",
+				 __func__, channel, cmd);
 			return ret;
 		}
 		pr_err("%s, Failed to recv channel =%d cmd(0x%x),ret(%d)\n",
@@ -620,8 +620,8 @@ int aud_send_cmd_no_param(u16 channel, u32 cmd,
 	do {
 		ret = aud_recv_cmd(channel, cmd, &value, timeout);
 		repeat_count++;
-		pr_warn("%s channel=%d, cmd=%d repeat_count=%d\n",
-			__func__, channel, cmd, repeat_count);
+		pr_debug("%s: channel=%u cmd=%u receive attempt=%d ret=%d\n",
+			 __func__, channel, cmd, repeat_count, ret);
 	} while ((ret < 0) && (repeat_count < 4));
 
 	if (ret < 0) {
@@ -665,8 +665,8 @@ int aud_send_cmd_no_param_result(u16 channel, u32 cmd,
 	do {
 		ret = aud_recv_cmd(channel, cmd, &value, timeout);
 		repeat_count++;
-		pr_warn("%s channel=%d, cmd=%d repeat_count=%d\n",
-			__func__, channel, cmd, repeat_count);
+		pr_debug("%s: channel=%u cmd=%u receive attempt=%d ret=%d\n",
+			 __func__, channel, cmd, repeat_count, ret);
 	} while ((ret < 0) && (repeat_count < 4));
 
 	if (ret < 0) {

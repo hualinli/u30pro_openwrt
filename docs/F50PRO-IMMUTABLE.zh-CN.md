@@ -36,6 +36,13 @@ mu300root（ext4）
 `squashfs-tools` 对正式根目录生成底包并做真实只读试挂载，ZIP 内校验绑定到
 同包的规范 boot。安装器按目标设备模板和槽位构造原生三镜像。
 
+F50 Pro 的内置 cfg80211 在内核安排 initramfs 解包之后、普通设备初始化之前
+提交首次监管域请求。规范 boot 从准备根复制 OpenWrt `wireless-regdb` APK
+安装的 `lib/firmware/regulatory.db`，复制前核对文件归属和内容；Android 和桌面
+安装均将此文件随初始 ramdisk 传给内核。开机时由 netifd 应用无线配置的国家码。
+仅修补 initramfs 的离线工具会保留已安装的数据库和内核。旧版需要更新内核和
+ramdisk 时，使用包含两者的完整安装包。
+
 发布包提供 Windows 和 Apple Silicon 的控制台安装启动器与 Python 入口。
 设备网页没有固件上传、在线升级、系统补丁和旧配置恢复。新版本通过完整 ZIP 重装。
 

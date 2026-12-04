@@ -1094,7 +1094,7 @@ int aicwf_plat_rftest_load_8800dc(struct aic_sdio_dev *sdiodev)
     int ret = 0;
     ret = rwnx_plat_bin_fw_upload_android(sdiodev, RAM_LMAC_FW_ADDR, RWNX_MAC_FW_RF_BASE_NAME_8800DC);
     if (ret) {
-        AICWFDBG(LOGINFO, "load rftest bin fail: %d\n", ret);
+        AICWFDBG(LOGWARN, "load rftest bin fail: %d\n", ret);
         return ret;
     }
     return ret;
@@ -1177,13 +1177,13 @@ int aicwf_plat_calib_load_8800dc(struct aic_sdio_dev *sdiodev)
     if (chip_sub_id == 1) {
         ret = rwnx_plat_bin_fw_upload_android(sdiodev, ROM_FMAC_CALIB_ADDR, RWNX_MAC_CALIB_NAME_8800DC_U02);
         if (ret) {
-            AICWFDBG(LOGINFO, "load calib bin fail: %d\n", ret);
+            AICWFDBG(LOGWARN, "load calib bin fail: %d\n", ret);
             return ret;
         }
     } else if (chip_sub_id == 2) {
         ret = rwnx_plat_bin_fw_upload_android(sdiodev, ROM_FMAC_CALIB_ADDR, RWNX_MAC_CALIB_NAME_8800DC_H_U02);
         if (ret) {
-            AICWFDBG(LOGINFO, "load calib bin fail: %d\n", ret);
+            AICWFDBG(LOGWARN, "load calib bin fail: %d\n", ret);
             return ret;
         }
     }
@@ -1201,7 +1201,7 @@ int is_file_exist(char* name)
 
     path = __getname();
     if (!path) {
-        AICWFDBG(LOGINFO, "%s getname fail\n", __func__);
+        AICWFDBG(LOGWARN, "%s getname fail\n", __func__);
         return -1;
     }
 
@@ -1247,13 +1247,13 @@ static int rwnx_plat_patch_load(struct aic_sdio_dev *sdiodev)
                 AICWFDBG(LOGINFO, "rwnx_plat_patch_loading\n");
                 ret = aicwf_plat_patch_load_8800dc(sdiodev);
                 if (ret) {
-                    AICWFDBG(LOGINFO, "load patch bin fail: %d\n", ret);
+                    AICWFDBG(LOGWARN, "load patch bin fail: %d\n", ret);
                     return ret;
                 }
             } else if (testmode == FW_RFTEST_MODE) {
                 ret = aicwf_plat_rftest_load_8800dc(sdiodev);
                 if (ret) {
-                    AICWFDBG(LOGINFO, "load rftest bin fail: %d\n", ret);
+                    AICWFDBG(LOGWARN, "load rftest bin fail: %d\n", ret);
                     return ret;
                 }
             }
@@ -1262,7 +1262,7 @@ static int rwnx_plat_patch_load(struct aic_sdio_dev *sdiodev)
                 AICWFDBG(LOGINFO, "rwnx_plat_patch_loading\n");
                 ret = aicwf_plat_patch_load_8800dc(sdiodev);
                 if (ret) {
-                    AICWFDBG(LOGINFO, "load patch bin fail: %d\n", ret);
+                    AICWFDBG(LOGWARN, "load patch bin fail: %d\n", ret);
                     return ret;
                 }
                 #ifdef CONFIG_DPD
@@ -1271,7 +1271,7 @@ static int rwnx_plat_patch_load(struct aic_sdio_dev *sdiodev)
                     AICWFDBG(LOGINFO, "dpd calib & write\n");
                     ret = aicwf_dpd_calib_8800dc(sdiodev, &dpd_res);
                     if (ret) {
-                        AICWFDBG(LOGINFO, "dpd calib fail: %d\n", ret);
+                        AICWFDBG(LOGWARN, "dpd calib fail: %d\n", ret);
                         return ret;
                     }
                 }
@@ -1280,12 +1280,12 @@ static int rwnx_plat_patch_load(struct aic_sdio_dev *sdiodev)
                     AICWFDBG(LOGINFO, "dpd bin load\n");
                     ret = aicwf_dpd_result_load_8800dc(sdiodev, &dpd_res);
                     if (ret) {
-                        AICWFDBG(LOGINFO, "load dpd bin fail: %d\n", ret);
+                        AICWFDBG(LOGWARN, "load dpd bin fail: %d\n", ret);
                         return ret;
                     }
 					ret = aicwf_dpd_result_apply_8800dc(sdiodev, &dpd_res);
 					if (ret) {
-						AICWFDBG(LOGINFO, "apply dpd bin fail: %d\n", ret);
+						AICWFDBG(LOGWARN, "apply dpd bin fail: %d\n", ret);
 						return ret;
 					}
                 }
@@ -1296,7 +1296,7 @@ static int rwnx_plat_patch_load(struct aic_sdio_dev *sdiodev)
                     AICWFDBG(LOGINFO, "loft calib\n");
                     ret = aicwf_loft_calib_8800dc(sdiodev, &loft_res_local);
                     if (ret) {
-                        AICWFDBG(LOGINFO, "loft calib fail: %d\n", ret);
+                        AICWFDBG(LOGWARN, "loft calib fail: %d\n", ret);
                         return ret;
                     }
                 } else
@@ -1304,7 +1304,7 @@ static int rwnx_plat_patch_load(struct aic_sdio_dev *sdiodev)
                 {
                     ret = aicwf_misc_ram_init_8800dc(sdiodev);
                     if (ret) {
-                        AICWFDBG(LOGINFO, "misc ram init fail: %d\n", ret);
+                        AICWFDBG(LOGWARN, "misc ram init fail: %d\n", ret);
                         return ret;
                     }
                 }
@@ -1315,13 +1315,13 @@ static int rwnx_plat_patch_load(struct aic_sdio_dev *sdiodev)
                     AICWFDBG(LOGINFO, "patch load\n");
                     ret = aicwf_plat_patch_load_8800dc(sdiodev);
                     if (ret) {
-                        AICWFDBG(LOGINFO, "load patch bin fail: %d\n", ret);
+                        AICWFDBG(LOGWARN, "load patch bin fail: %d\n", ret);
                         return ret;
                     }
                     AICWFDBG(LOGINFO, "dpd calib & write\n");
                     ret = aicwf_dpd_calib_8800dc(sdiodev, &dpd_res);
                     if (ret) {
-                        AICWFDBG(LOGINFO, "dpd calib fail: %d\n", ret);
+                        AICWFDBG(LOGWARN, "dpd calib fail: %d\n", ret);
                         return ret;
                     }
                 }
@@ -1331,20 +1331,20 @@ static int rwnx_plat_patch_load(struct aic_sdio_dev *sdiodev)
                     AICWFDBG(LOGINFO, "patch load\n");
                     ret = aicwf_plat_patch_load_8800dc(sdiodev);
                     if (ret) {
-                        AICWFDBG(LOGINFO, "load patch bin fail: %d\n", ret);
+                        AICWFDBG(LOGWARN, "load patch bin fail: %d\n", ret);
                         return ret;
                     }
                     AICWFDBG(LOGINFO, "loft calib\n");
                     ret = aicwf_loft_calib_8800dc(sdiodev, &loft_res_local);
                     if (ret) {
-                        AICWFDBG(LOGINFO, "loft calib fail: %d\n", ret);
+                        AICWFDBG(LOGWARN, "loft calib fail: %d\n", ret);
                         return ret;
                     }
                 }
                 #endif/*CONFIG_DPD*/
                 ret = aicwf_plat_rftest_load_8800dc(sdiodev);
                 if (ret) {
-                    AICWFDBG(LOGINFO, "load rftest bin fail: %d\n", ret);
+                    AICWFDBG(LOGWARN, "load rftest bin fail: %d\n", ret);
                     return ret;
                 }
             } else if (testmode == FW_DPDCALIB_MODE) {
@@ -1353,18 +1353,18 @@ static int rwnx_plat_patch_load(struct aic_sdio_dev *sdiodev)
                     AICWFDBG(LOGINFO, "patch load\n");
                     ret = aicwf_plat_patch_load_8800dc(sdiodev);
                     if (ret) {
-                        AICWFDBG(LOGINFO, "load patch bin fail: %d\n", ret);
+                        AICWFDBG(LOGWARN, "load patch bin fail: %d\n", ret);
                         return ret;
                     }
                     AICWFDBG(LOGINFO, "dpd calib & write\n");
                     ret = aicwf_dpd_calib_8800dc(sdiodev, &dpd_res);
                     if (ret) {
-                        AICWFDBG(LOGINFO, "dpd calib fail: %d\n", ret);
+                        AICWFDBG(LOGWARN, "dpd calib fail: %d\n", ret);
                         return ret;
                     }
                     ret = aicwf_dpd_result_write_8800dc((void *)&dpd_res, DPD_RESULT_SIZE_8800DC);
                     if (ret) {
-                        AICWFDBG(LOGINFO, "file write fail: %d\n", ret);
+                        AICWFDBG(LOGWARN, "file write fail: %d\n", ret);
                         return ret;
                     }
                 }

@@ -15,6 +15,7 @@
 #include <linux/completion.h>
 #include <linux/module.h>
 #include "aic_bsp_export.h"
+#include "../aicwf_log.h"
 
 #define RWNX_80211_CMD_TIMEOUT_MS    6000//500//300
 
@@ -33,37 +34,8 @@
 
 #define IPC_E2A_MSG_PARAM_SIZE 256
 
-#define RWNX_FN_ENTRY_STR ">>> %s()\n", __func__
-
-/* message levels */
-#define LOGERROR		0x0001
-#define LOGINFO			0x0002
-#define LOGTRACE		0x0004
-#define LOGDEBUG		0x0008
-#define LOGDATA			0x0010
-#define LOGIRQ			0x0020
-#define LOGSDPWRC		0x0040
-#define LOGWAKELOCK		0x0080
-#define LOGRXPOLL		0x0100
-
-
 extern int aicwf_dbg_level_bsp;
-
-#define AICWF_LOG		"AICWFDBG("
-
-#define AICWFDBG(level, args, arg...)	\
-do {	\
-	if (aicwf_dbg_level_bsp & level) {	\
-		printk(AICWF_LOG#level")\t" args, ##arg); \
-	}	\
-} while (0)
-
-#define RWNX_DBG(fmt, ...)	\
-do {	\
-	if (aicwf_dbg_level_bsp & LOGTRACE) {	\
-		printk(AICWF_LOG"LOGTRACE)\t"fmt , ##__VA_ARGS__); 	\
-	}	\
-} while (0)
+#define AICWF_LOG_MASK aicwf_dbg_level_bsp
 
 /// Message structure for MSGs from Emb to App
 struct ipc_e2a_msg {

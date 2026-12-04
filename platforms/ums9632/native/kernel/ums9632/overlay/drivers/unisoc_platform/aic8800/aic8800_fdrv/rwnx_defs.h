@@ -609,6 +609,9 @@ struct rwnx_hw {
 	struct aic_usb_dev *usbdev;
 #endif
 	struct wiphy *wiphy;
+#ifdef CONFIG_AIC_POWER_RESET
+	char reg_alpha2[3]; /* Last cfg80211 country, protected by RTNL. */
+#endif
 	struct list_head vifs;
 	struct rwnx_vif *vif_table[NX_VIRT_DEV_MAX + NX_REMOTE_STA_MAX]; /* indexed with fw id */
 	struct rwnx_sta sta_table[NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX];

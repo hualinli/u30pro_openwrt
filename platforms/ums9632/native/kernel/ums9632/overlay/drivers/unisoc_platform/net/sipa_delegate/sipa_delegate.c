@@ -23,86 +23,23 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
-#include <linux/regmap.h>
-#include <linux/io.h>
-#include <linux/cdev.h>
 #include <soc/unisoc/sipa.h>
 #include "sipa_delegate.h"
 #include "sipa_dele_priv.h"
 
 #define DRV_NAME "sipa_delegate"
 
-static struct sipa_delegate_plat_drv_cfg s_sipa_dele_cfg;
-
-static int sipa_dele_parse_dts_cfg(struct platform_device *pdev,
-				   struct sipa_delegate_plat_drv_cfg *cfg)
-{
-	int ret;
-	struct resource *resource;
-
-	/* get modem IPA global register base  address */
-	resource = platform_get_resource_byname(pdev,
-						IORESOURCE_MEM,
-						"mem-base");
-	if (!resource) {
-		dev_err(&pdev->dev, "get resource failed for remote-base!\n");
-		return -ENODEV;
-	}
-
-	cfg->mem_base = resource->start;
-	cfg->mem_end = resource->end;
-
-	/* get mapped modem IPA global register base  address */
-	resource = platform_get_resource_byname(pdev,
-						IORESOURCE_MEM,
-						"reg-base");
-	if (!resource) {
-		dev_err(&pdev->dev, "get resource failed for mapped-base!\n");
-		return -ENODEV;
-	}
-
-	cfg->reg_base = resource->start;
-	cfg->reg_end = resource->end;
-
-	/* get ul fifo depth */
-	ret = of_property_read_u32(pdev->dev.of_node,
-				   "sprd,ul-fifo-depth",
-				   &cfg->ul_fifo_depth);
-	if (ret) {
-		dev_err(&pdev->dev, "get resource failed for ul_fifo_depth\n");
-		return ret;
-	}
-
-	/* get dl fifo depth */
-	ret = of_property_read_u32(pdev->dev.of_node,
-				   "sprd,dl-fifo-depth",
-				   &cfg->dl_fifo_depth);
-	if (ret) {
-		dev_err(&pdev->dev, "get resource failed for dl_fifo_depth\n");
-		return ret;
-	}
-
-	return 0;
-}
-
 static int sipa_dele_plat_drv_probe(struct platform_device *pdev_p)
 {
 	int ret;
 	struct device *dev = &pdev_p->dev;
-	struct sipa_delegate_plat_drv_cfg *cfg = &s_sipa_dele_cfg;
 	struct sipa_delegator_create_params create_params;
 
 	if (!sipa_rm_is_initialized())
 		return -EPROBE_DEFER;
 
-	memset(cfg, 0, sizeof(*cfg));
-
-	ret = sipa_dele_parse_dts_cfg(pdev_p, cfg);
-	if (ret)
-		dev_err(dev, "dts parsing failed\n");
-
+	/* The CP delegator uses SIPC. The SIPA core owns the DMA FIFOs. */
 	create_params.pdev = dev;
-	create_params.cfg = cfg;
 	create_params.chan = SMSG_CH_COMM_SIPA;
 
 	create_params.prod_id = SIPA_RM_RES_PROD_CP;

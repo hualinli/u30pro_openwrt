@@ -1039,7 +1039,6 @@ static void aicwf_sdio_remove(struct sdio_func *func)
 		return;
 	}
 
-	sdiodev->bus_if->state = BUS_DOWN_ST;
 	aicwf_sdio_release(sdiodev);
 	aicwf_sdio_func_deinit(sdiodev);
 	rwnx_unregister_hostwake_irq(sdiodev->dev);
@@ -1427,7 +1426,18 @@ void aicwf_sdio_exit(void)
 }
 
 #if defined(CONFIG_SDIO_PWRCTRL)
-int aicwf_sdio_wakeup(struct aic_sdio_dev *sdiodev)
+/* The caller holds pwrctl_wakeup_sema, which also excludes bus quiesce. */
+static void aicwf_sdio_pwrctl_timer(struct aic_sdio_dev *sdiodev, uint duration)
+{
+	if (!duration) {
+		timer_delete_sync(&sdiodev->timer);
+	} else if (READ_ONCE(sdiodev->bus_if->state) == BUS_UP_ST) {
+		sdiodev->active_duration = duration;
+		mod_timer(&sdiodev->timer, jiffies + msecs_to_jiffies(duration));
+	}
+}
+
+static int aicwf_sdio_wakeup(struct aic_sdio_dev *sdiodev)
 {
 	int ret = 0;
 	int read_retry;
@@ -1479,7 +1489,7 @@ int aicwf_sdio_wakeup(struct aic_sdio_dev *sdiodev)
 	return ret;
 }
 
-int aicwf_sdio_sleep_allow(struct aic_sdio_dev *sdiodev)
+static int aicwf_sdio_sleep_allow(struct aic_sdio_dev *sdiodev)
 {
 	int ret = 0;
 	struct aicwf_bus *bus_if = sdiodev->bus_if;
@@ -1542,11 +1552,11 @@ int aicwf_sdio_pwr_stctl(struct aic_sdio_dev *sdiodev, uint target)
 {
 	int ret = 0;
 
-	if (sdiodev->bus_if->state != BUS_UP_ST) {
+	down(&sdiodev->pwrctl_wakeup_sema);
+	if (READ_ONCE(sdiodev->bus_if->state) != BUS_UP_ST) {
+		up(&sdiodev->pwrctl_wakeup_sema);
 		return -1;
 	}
-
-	down(&sdiodev->pwrctl_wakeup_sema);
 
 	if (sdiodev->state == target) {
 		if (target == SDIO_ACTIVE_ST) {
@@ -1567,6 +1577,30 @@ int aicwf_sdio_pwr_stctl(struct aic_sdio_dev *sdiodev, uint target)
 
 	up(&sdiodev->pwrctl_wakeup_sema);
 	return ret;
+}
+#endif
+
+static void aicwf_sdio_bus_quiesce(struct aic_sdio_dev *sdiodev,
+				  enum aicwf_bus_state state)
+{
+#ifdef CONFIG_SDIO_PWRCTRL
+	/* Drain the timer callback while the bus is still available. The
+	 * callback only signals the worker, so it does not take this semaphore.
+	 * Holding it until the state change prevents a new arm during shutdown.
+	 */
+	down(&sdiodev->pwrctl_wakeup_sema);
+	aicwf_sdio_pwrctl_timer(sdiodev, 0);
+#endif
+	WRITE_ONCE(sdiodev->bus_if->state, state);
+#ifdef CONFIG_SDIO_PWRCTRL
+	up(&sdiodev->pwrctl_wakeup_sema);
+#endif
+}
+
+#ifdef CONFIG_AIC_POWER_RESET
+void aicwf_sdio_bus_hold(struct aic_sdio_dev *sdiodev)
+{
+	aicwf_sdio_bus_quiesce(sdiodev, BUS_HOLD_ST);
 }
 #endif
 
@@ -1869,12 +1903,9 @@ static void aicwf_sdio_bus_stop(struct device *dev)
 	struct aic_sdio_dev *sdiodev = bus_if->bus_priv.sdio;
 	int ret = 0;
 
-    #if defined(CONFIG_SDIO_PWRCTRL)
-	aicwf_sdio_pwrctl_timer(sdiodev, 0);
-    #endif
 	AICWFDBG(LOGINFO, "%s Enter\n", __func__);
 
-	bus_if->state = BUS_DOWN_ST;
+	aicwf_sdio_bus_quiesce(sdiodev, BUS_DOWN_ST);
 	if (sdiodev->tx_priv)
 		aicwf_txpipe_cancel(sdiodev->tx_priv->tx_pipe);
 	if (sdiodev->tx_priv) {
@@ -1882,10 +1913,6 @@ static void aicwf_sdio_bus_stop(struct device *dev)
 		if (ret)
 			AICWFDBG(LOGERROR, "down txctl_sema fail\n");
 	}
-
-    #if defined(CONFIG_SDIO_PWRCTRL)
-	aicwf_sdio_pwr_stctl(sdiodev, SDIO_SLEEP_ST);
-    #endif
 
 	if (sdiodev->tx_priv) {
 		if (!ret)
@@ -2986,7 +3013,7 @@ static int aicwf_sdio_pwrctl_thread(void *data)
 		if (!wait_for_completion_interruptible(&sdiodev->pwrctrl_trgg)) {
 			//printk("%s working\r\n", __func__);
 
-			if (sdiodev->bus_if->state == BUS_DOWN_ST)
+			if (READ_ONCE(sdiodev->bus_if->state) != BUS_UP_ST)
 				continue;
 
             rwnx_wakeup_lock(sdiodev->rwnx_hw->ws_pwrctrl);
@@ -2996,8 +3023,11 @@ static int aicwf_sdio_pwrctl_thread(void *data)
 					!aicwf_txpipe_busy(sdiodev->tx_priv->tx_pipe) &&
 					!atomic_read(&sdiodev->tx_priv->aggr_count))
 				aicwf_sdio_pwr_stctl(sdiodev, SDIO_SLEEP_ST);
-			else
+			else {
+				down(&sdiodev->pwrctl_wakeup_sema);
 				aicwf_sdio_pwrctl_timer(sdiodev, sdiodev->active_duration);
+				up(&sdiodev->pwrctl_wakeup_sema);
+			}
 
             rwnx_wakeup_unlock(sdiodev->rwnx_hw->ws_pwrctrl);
 		}
@@ -3018,7 +3048,7 @@ static void aicwf_sdio_bus_pwrctl(struct timer_list *t)
 	struct aic_sdio_dev *sdiodev = from_timer(sdiodev, t, timer);
 #endif
 
-	if (sdiodev->bus_if->state != BUS_UP_ST) {
+	if (READ_ONCE(sdiodev->bus_if->state) != BUS_UP_ST) {
 		sdio_err("bus down\n");
 		return;
 	}
@@ -3196,28 +3226,6 @@ void aicwf_sdio_hal_irqhandler(struct sdio_func *func)
     rwnx_wakeup_unlock(sdiodev->rwnx_hw->ws_irqrx);
 }
 
-#if defined(CONFIG_SDIO_PWRCTRL)
-void aicwf_sdio_pwrctl_timer(struct aic_sdio_dev *sdiodev, uint duration)
-{
-	uint timeout;
-
-	//printk("%s duration:%d\r\n", __func__, duration);
-	if (sdiodev->bus_if->state != BUS_UP_ST && duration)
-		return;
-
-	spin_lock_bh(&sdiodev->pwrctl_lock);
-	if (!duration) {
-		if (timer_pending(&sdiodev->timer))
-			del_timer_sync(&sdiodev->timer);
-	} else {
-		sdiodev->active_duration = duration;
-		timeout = msecs_to_jiffies(sdiodev->active_duration);
-		mod_timer(&sdiodev->timer, jiffies + timeout);
-	}
-	spin_unlock_bh(&sdiodev->pwrctl_lock);
-}
-#endif
-
 static struct aicwf_bus_ops aicwf_sdio_bus_ops = {
 	.stop = aicwf_sdio_bus_stop,
 	.start = aicwf_sdio_bus_start,
@@ -3227,12 +3235,10 @@ static struct aicwf_bus_ops aicwf_sdio_bus_ops = {
 
 void aicwf_sdio_release(struct aic_sdio_dev *sdiodev)
 {
-	struct aicwf_bus *bus_if;
     	int ret = 0;
 	AICWFDBG(LOGINFO, "%s Enter\n", __func__);
 
-	bus_if = dev_get_drvdata(sdiodev->dev);
-	bus_if->state = BUS_DOWN_ST;
+	aicwf_sdio_bus_quiesce(sdiodev, BUS_DOWN_ST);
 	/* Cancel producer waits before any bus teardown can wait on TX.
 	 * Join the writer while its SDIO function and interrupt still exist.
 	 */
@@ -3240,7 +3246,6 @@ void aicwf_sdio_release(struct aic_sdio_dev *sdiodev)
 		aicwf_txpipe_join(sdiodev->tx_priv->tx_pipe);
 	#if defined(CONFIG_SDIO_PWRCTRL)
 	if (sdiodev->pwrctl_tsk) {
-		del_timer_sync(&sdiodev->timer);
 		complete_all(&sdiodev->pwrctrl_trgg);
 		kthread_stop(sdiodev->pwrctl_tsk);
 		sdiodev->pwrctl_tsk = NULL;
@@ -3579,8 +3584,15 @@ void *aicwf_sdio_bus_init(struct aic_sdio_dev *sdiodev)
 	struct aicwf_tx_priv *tx_priv;
 
     #if defined(CONFIG_SDIO_PWRCTRL)
-	spin_lock_init(&sdiodev->pwrctl_lock);
 	sema_init(&sdiodev->pwrctl_wakeup_sema, 1);
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0)
+	init_timer(&sdiodev->timer);
+	sdiodev->timer.data = (ulong) sdiodev;
+	sdiodev->timer.function = aicwf_sdio_bus_pwrctl;
+#else
+	timer_setup(&sdiodev->timer, aicwf_sdio_bus_pwrctl, 0);
+#endif
+	init_completion(&sdiodev->pwrctrl_trgg);
     #endif
 
 	bus_if = sdiodev->bus_if;
@@ -3615,14 +3627,6 @@ void *aicwf_sdio_bus_init(struct aic_sdio_dev *sdiodev)
 	atomic_set(&tx_priv->tx_pktcnt, 0);
 
 #if defined(CONFIG_SDIO_PWRCTRL)
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0)
-	init_timer(&sdiodev->timer);
-	sdiodev->timer.data = (ulong) sdiodev;
-	sdiodev->timer.function = aicwf_sdio_bus_pwrctl;
-#else
-	timer_setup(&sdiodev->timer, aicwf_sdio_bus_pwrctl, 0);
-#endif
-	init_completion(&sdiodev->pwrctrl_trgg);
 #ifdef AICWF_SDIO_SUPPORT
 	sdiodev->pwrctl_tsk = kthread_run(aicwf_sdio_pwrctl_thread, sdiodev, "aicwf_pwrctl");
 #endif

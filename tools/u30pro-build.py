@@ -23,6 +23,9 @@ FRAGMENTS = ('native-wifi', 'native-thermal', 'native-router',
              'native-idle', 'native-cpufreq', 'native-router2', 'native-kmods',
              'native-containers', 'native-bluetooth')
 REQUIRED = (
+    'CONFIG_CFG80211=y', '# CONFIG_CFG80211_REQUIRE_SIGNED_REGDB is not set',
+    'CONFIG_PM_WAKELOCKS=y', '# CONFIG_PM_AUTOSLEEP is not set',
+    'CONFIG_PSI=y', 'CONFIG_TASK_IO_ACCOUNTING=y',
     'CONFIG_UNISOC_AIC8800=m', 'CONFIG_U30PRO_SPRD_CPUFREQ_V2=m',
     'CONFIG_CPU_FREQ=y', 'CONFIG_U30PRO_SPRD_ASE=y',
     'CONFIG_U30PRO_SPRD_SCUFREQ=m', 'CONFIG_CPU_IDLE=y',
@@ -37,6 +40,7 @@ REQUIRED = (
     'CONFIG_F50PRO_LED_HANDOFF=m',
     '# CONFIG_F50PRO_NFC_GPIO is not set',
     'CONFIG_F50PRO_SHELL_THERMAL_DT=y',
+    'CONFIG_F50PRO_ASE_SKIP_GPU=y',
     'CONFIG_BT=y', 'CONFIG_BT_HCIUART_H4=y', 'CONFIG_U30PRO_AIC_BT=m',
     '# CONFIG_DRM is not set', '# CONFIG_FB is not set',
     '# CONFIG_BACKLIGHT_CLASS_DEVICE is not set',

@@ -12,10 +12,11 @@
 #define pr_fmt(fmt) "sprd-ase: " fmt
 #include <linux/cpu.h>
 #include <linux/cpumask.h>
+#include <linux/cpuidle.h>
 #include <linux/pm_wakeup.h>
-#include <linux/pm_qos.h>
 #include <linux/moduleparam.h>
 #include <linux/sort.h>
+#include <linux/spi/spi.h>
 #include <linux/sprd-ase.h>
 #include <linux/sched.h>
 #include <linux/suspend.h>
@@ -36,8 +37,13 @@ EXPORT_SYMBOL_GPL(u30pro_ase);
 static struct ase_sys_info *pinfos;
 static struct ase_device *parchdev;
 static DECLARE_WAIT_QUEUE_HEAD(ase_wq);
-static struct pm_qos_request ase_ctrl_pm_qos_latency;
 static enum cpuhp_state ase_hp_online;
+
+static bool sprd_ase_sys_enabled(const struct ase_sys_info *info)
+{
+	return !IS_ENABLED(CONFIG_F50PRO_ASE_SKIP_GPU) ||
+	       !of_node_name_eq(info->node, "ase-gpu");
+}
 
 inline void ase_reg_off(struct ase_reg_info *dst, const struct ase_reg_info *src, u32 off)
 {
@@ -405,18 +411,52 @@ static int sprd_ase_sys_trigger(u32 sys_id, u32 *volt_margin)
 	return ret;
 }
 
+static int sprd_ase_enable_pwm(struct ase_sys_info *info, bool *restore)
+{
+	u32 value;
+	int ret;
+
+	ret = regmap_read(info->pwm_map, info->pwm_reg, &value);
+	if (ret || (value & info->pwm_mask))
+		return ret;
+
+	if (info->pwm_unlock_reg) {
+		ret = regmap_write(info->pwm_map, info->pwm_unlock_reg,
+				   info->pwm_unlock_key);
+		if (ret)
+			return ret;
+	}
+
+	*restore = true;
+	ret = regmap_update_bits(info->pwm_map, info->pwm_reg,
+				 info->pwm_mask, info->pwm_mask);
+	if (!ret)
+		udelay(1);
+	return ret;
+}
+
+static int sprd_ase_restore_pwm(struct ase_sys_info *info)
+{
+	int ret, lock_ret = 0;
+
+	ret = regmap_update_bits(info->pwm_map, info->pwm_reg, info->pwm_mask, 0);
+	if (info->pwm_unlock_reg)
+		lock_ret = regmap_write(info->pwm_map, info->pwm_unlock_reg, 0);
+
+	return ret ?: lock_ret;
+}
+
 static int sprd_ase_test_flow(struct ase_sys_info *info)
 {
 	struct ase_ops *ops = info->sys_ops;
-	u32 volt;
-	int ret = 0, ret2 = 0;
+	bool restore_pwm = false;
+	u32 volt = ASE_MAX_VOLT;
+	int ret, test_ret = 0, restore_ret = 0;
 
 	if (!ops || !ops->sys_prepare || !ops->sys_update) {
 		pr_err("ase(%u) ops error\n", info->id);
 		return -EINVAL;
 	}
-
-	cpu_latency_qos_update_request(&ase_ctrl_pm_qos_latency, 0);
 
 	wait_event(ase_wq, cpumask_any_and(&info->cpus, cpu_online_mask) < nr_cpu_ids);
 
@@ -426,11 +466,12 @@ static int sprd_ase_test_flow(struct ase_sys_info *info)
 	if (cpumask_any_and(&info->cpus, cpu_online_mask) >= nr_cpu_ids) {
 		cpu_hotplug_enable();
 		__pm_relax(parchdev->wake_lock);
-		cpu_latency_qos_update_request(&ase_ctrl_pm_qos_latency, PM_QOS_DEFAULT_VALUE);
 		pr_err("ase(%u) is offline\n", info->id);
-		return -1;
+		return -ENODEV;
 	}
 
+	/* The hardware FSM samples the CPU power domain during measurement. */
+	cpuidle_pause_and_lock();
 	mutex_lock(&parchdev->ase_lock);
 
 	ret = ops->sys_prepare(info->id, info->test_volt);
@@ -439,10 +480,24 @@ static int sprd_ase_test_flow(struct ase_sys_info *info)
 		goto unlock_ret;
 	}
 
-	ret2 = sprd_ase_sys_trigger(info->id, &volt);
-	if (ret2) {
-		pr_err("ase(%u) normal work error(%d)\n", info->id, ret);
-		volt = info->aging_volt;
+	test_ret = sprd_ase_enable_pwm(info, &restore_pwm);
+	if (test_ret) {
+		pr_err("ase(%u) failed to enable PMIC PWM (%d)\n", info->id, test_ret);
+	} else {
+		/* The B28 driver allows the rail to settle before triggering ASE. */
+		udelay(20);
+		test_ret = sprd_ase_sys_trigger(info->id, &volt);
+		if (test_ret) {
+			pr_err("ase(%u) normal work error(%d)\n", info->id, test_ret);
+			volt = info->aging_volt;
+		}
+	}
+
+	if (restore_pwm) {
+		restore_ret = sprd_ase_restore_pwm(info);
+		if (restore_ret)
+			pr_err("ase(%u) failed to restore PMIC mode (%d)\n",
+			       info->id, restore_ret);
 	}
 
 	pr_info("ase(%u) update volt margin(%u)\n", info->id, volt);
@@ -453,12 +508,11 @@ static int sprd_ase_test_flow(struct ase_sys_info *info)
 
 unlock_ret:
 	mutex_unlock(&parchdev->ase_lock);
+	cpuidle_resume_and_unlock();
 	cpu_hotplug_enable();
 	__pm_relax(parchdev->wake_lock);
 
-	cpu_latency_qos_update_request(&ase_ctrl_pm_qos_latency, PM_QOS_DEFAULT_VALUE);
-
-	return (ret || ret2);
+	return ret ?: test_ret ?: restore_ret;
 }
 
 static void sprd_ase_work_callback(struct work_struct *work)
@@ -500,6 +554,9 @@ static enum alarmtimer_restart sprd_ase_alarm_callback(struct alarm *alarm, ktim
 			continue;
 		}
 
+		if (!sprd_ase_sys_enabled(info))
+			continue;
+
 		if (info->tested) {
 			info->tested = false;
 			continue;
@@ -521,6 +578,50 @@ static enum alarmtimer_restart sprd_ase_alarm_callback(struct alarm *alarm, ktim
 	alarm_forward(alarm, now, ms_to_ktime(parchdev->cycle_time_ms));
 
 	return ALARMTIMER_RESTART;
+}
+
+static int sprd_ase_pwm_init(struct ase_sys_info *info)
+{
+	struct device_node *pmic_np;
+	struct device *pmic;
+	u32 regs[4];
+	int count, ret;
+
+	count = of_property_count_u32_elems(info->node, "sprd,ase-pwm-reg");
+	if (count != 2 && count != 4)
+		return -EINVAL;
+
+	ret = of_property_read_u32_array(info->node, "sprd,ase-pwm-reg", regs, count);
+	if (ret)
+		return ret;
+	if (!regs[1])
+		return -EINVAL;
+
+	pmic_np = of_parse_phandle(info->node, "sprd,ase-pwm", 0);
+	if (!pmic_np)
+		return -EINVAL;
+	pmic = bus_find_device_by_of_node(&spi_bus_type, pmic_np);
+	of_node_put(pmic_np);
+	if (!pmic)
+		return -EPROBE_DEFER;
+
+	info->pwm_map = dev_get_regmap(pmic, NULL);
+	if (!info->pwm_map)
+		ret = -EPROBE_DEFER;
+	else if (!device_link_add(parchdev->dev, pmic, DL_FLAG_AUTOREMOVE_CONSUMER))
+		ret = -EINVAL;
+	put_device(pmic);
+	if (ret)
+		return ret;
+
+	info->pwm_reg = regs[0];
+	info->pwm_mask = regs[1];
+	if (count == 4) {
+		info->pwm_unlock_reg = regs[2];
+		info->pwm_unlock_key = regs[3];
+	}
+
+	return 0;
 }
 
 static int sprd_ase_sys_info_init(struct ase_sys_info *info)
@@ -565,6 +666,11 @@ static int sprd_ase_sys_info_init(struct ase_sys_info *info)
 		return ret;
 	}
 
+	ret = sprd_ase_pwm_init(info);
+	if (ret)
+		return dev_err_probe(parchdev->dev, ret,
+				     "failed to initialize ASE %u PMIC controls\n", info->id);
+
 	/* Init ase work */
 	INIT_WORK(&info->ase_work, sprd_ase_work_callback);
 
@@ -583,6 +689,11 @@ static int sprd_ase_sys_info_init(struct ase_sys_info *info)
 	ase_bit_off(&info->init_fail, regdata, 32 - parchdev->sys_num + info->chain);
 
 	return 0;
+}
+
+static void sprd_ase_put_node(void *node)
+{
+	of_node_put(node);
 }
 
 static int sprd_ase_info_init(struct ase_device *pdev)
@@ -604,12 +715,17 @@ static int sprd_ase_info_init(struct ase_device *pdev)
 			pr_err("failed to find ase sys(%d) data\n", i);
 			return -ENOENT;
 		}
+		ret = devm_add_action_or_reset(pdev->dev, sprd_ase_put_node, pinfo->node);
+		if (ret)
+			return ret;
+
+		/* Keep every DT index because the ASE register layout uses sys_num. */
+		if (!sprd_ase_sys_enabled(pinfo))
+			continue;
 
 		ret = sprd_ase_sys_info_init(pinfo);
-		if (ret) {
-			pr_err("init sys(%d) info error(%d)\n", i, ret);
+		if (ret)
 			return ret;
-		}
 
 		ret = sprd_ase_debug_sys_init(pinfo);
 		if (ret) {
@@ -727,6 +843,11 @@ static int sprd_ase_sys_ops_init(u32 sys_id, struct ase_ops *ops, bool is_test)
 		return -EINVAL;
 	}
 
+	if (!sprd_ase_sys_enabled(info)) {
+		pr_err("ase(%u) is disabled in this build\n", sys_id);
+		return -ENODEV;
+	}
+
 	info->sys_ops = ops;
 
 	if (is_test) {
@@ -763,15 +884,6 @@ static int sprd_ase_driver_probe(struct platform_device *pdev)
 	if (!parchdev)
 		return -ENOMEM;
 
-	ase_hp_online = cpuhp_setup_state_nocalls(CPUHP_AP_ONLINE_DYN, "ase:on_line",
-						  ase_start_cpu, NULL);
-	if (ase_hp_online < 0) {
-		pr_err("ase:on_line error\n");
-		return -EINVAL;
-	}
-
-	ase_driver_ops.ase_device = parchdev;
-
 	np = pdev->dev.of_node;
 	if (!np) {
 		pr_err("ase has not found device node\n");
@@ -804,38 +916,44 @@ static int sprd_ase_driver_probe(struct platform_device *pdev)
 	ret = sprd_ase_device_init(parchdev);
 	if (ret) {
 		pr_err("failed to initialize the ase device\n");
-		goto unmap_base;
+		goto destroy_workqueue;
 	}
 
 	ret = sprd_ase_info_init(parchdev);
-	if (ret) {
-		pr_err("failed to initialize the ase info\n");
-		goto unmap_base;
-	}
+	if (ret)
+		goto destroy_workqueue;
 
 	parchdev->wake_lock = wakeup_source_register(parchdev->dev, dev_name(&pdev->dev));
 	if (!parchdev->wake_lock) {
 		dev_err(&pdev->dev, "register wakeup lock fail\n");
-		goto unmap_base;
+		ret = -ENOMEM;
+		goto destroy_workqueue;
+	}
+
+	ase_hp_online = cpuhp_setup_state_nocalls(CPUHP_AP_ONLINE_DYN, "ase:on_line",
+						  ase_start_cpu, NULL);
+	if (ase_hp_online < 0) {
+		ret = ase_hp_online;
+		goto unregister_wakeup;
 	}
 
 	/* Save platform device private data */
+	ase_driver_ops.ase_device = parchdev;
 	platform_set_drvdata(pdev, &ase_driver_ops);
 
 	/* Alarm init & start */
 	alarm_init(&parchdev->ase_alarm, ALARM_BOOTTIME, sprd_ase_alarm_callback);
 	alarm_start_relative(&parchdev->ase_alarm, ms_to_ktime(120 * 1000));
 
-	cpu_latency_qos_add_request(&ase_ctrl_pm_qos_latency, PM_QOS_DEFAULT_VALUE);
 	pr_info("sprd ase is probed\n");
 
 	return 0;
 
-unmap_base:
+unregister_wakeup:
 	wakeup_source_unregister(parchdev->wake_lock);
+destroy_workqueue:
+	destroy_workqueue(parchdev->ase_wq_struct);
 	mutex_destroy(&parchdev->ase_lock);
-	devm_iounmap(&pdev->dev, parchdev->base);
-	parchdev->base = NULL;
 	return ret;
 }
 

@@ -609,58 +609,36 @@ free_shared:
 	return ret;
 }
 
-static int agdsp_pd_parse_syscon(struct device_node *node, struct agdsp_access *dsp_ac)
+static int agdsp_pd_parse_syscon(struct device *dev, struct agdsp_access *dsp_ac)
 {
-	struct regmap *agcp_ahb;
-	struct regmap *pmu_apb;
-	struct regmap *regmap;
+	const struct {
+		const char *property;
+		struct regmap **map;
+		bool required;
+	} syscons[] = {
+		{ "sprd,syscon-agcp-ahb", &dsp_ac->agcp_ahb, true },
+		{ "sprd,syscon-pmu-apb", &dsp_ac->pmu_apb, true },
+		{ "sprd,syscon-agcp-glb", &dsp_ac->audcp_glb, false },
+		{ "sprd,syscon-clk-rf", &dsp_ac->audcp_clk_rf, false },
+		{ "sprd,syscon-dvfs-apb", &dsp_ac->audcp_dvfs_apb_rf, false },
+		{ "sprd,syscon-agcp-apb", &dsp_ac->audcp_apb, false },
+	};
+	unsigned int i;
 
-	/* must provide agcp_ahb & pmu_apb */
-	agcp_ahb = syscon_regmap_lookup_by_phandle(node,
-		"sprd,syscon-agcp-ahb");
-	pmu_apb = syscon_regmap_lookup_by_phandle(node,
-		"sprd,syscon-pmu-apb");
-	if (IS_ERR(agcp_ahb) || IS_ERR(pmu_apb)) {
-		pr_err("%s, ERROR: agcp-ahb or pmu_apb not exist!\n", __func__);
-		return -EINVAL;
-	}
-	dsp_ac->agcp_ahb = agcp_ahb;
-	dsp_ac->pmu_apb = pmu_apb;
+	for (i = 0; i < ARRAY_SIZE(syscons); i++) {
+		const char *property = syscons[i].property;
+		struct regmap *regmap;
 
-	regmap = syscon_regmap_lookup_by_phandle(
-		node, "sprd,syscon-agcp-glb");
-	if (IS_ERR(regmap)) {
-		pr_err("%s: Get the audcp glb syscon failed!\n", __func__);
-		dsp_ac->audcp_glb = NULL;
-	} else {
-		dsp_ac->audcp_glb = regmap;
-	}
+		/* The AUDCP regcache maps depend on the board's bindings. */
+		if (!syscons[i].required &&
+		    !of_property_present(dev->of_node, property))
+			continue;
 
-	regmap = syscon_regmap_lookup_by_phandle(
-		node, "sprd,syscon-clk-rf");
-	if (IS_ERR(regmap)) {
-		pr_err("%s: Get the audcp clk rf syscon failed!\n", __func__);
-		dsp_ac->audcp_clk_rf = NULL;
-	} else {
-		dsp_ac->audcp_clk_rf = regmap;
-	}
-
-	regmap = syscon_regmap_lookup_by_phandle(
-		node, "sprd,syscon-dvfs-apb");
-	if (IS_ERR(regmap)) {
-		pr_err("%s: Get the audcp dvfs apb rf syscon failed!\n", __func__);
-		dsp_ac->audcp_dvfs_apb_rf = NULL;
-	} else {
-		dsp_ac->audcp_dvfs_apb_rf = regmap;
-	}
-
-	regmap = syscon_regmap_lookup_by_phandle(
-		node, "sprd,syscon-agcp-apb");
-	if (IS_ERR(regmap)) {
-		pr_info("%s: Get the audcp apb syscon failed!\n", __func__);
-		dsp_ac->audcp_apb = NULL;
-	} else {
-		dsp_ac->audcp_apb = regmap;
+		regmap = syscon_regmap_lookup_by_phandle(dev->of_node, property);
+		if (IS_ERR(regmap))
+			return dev_err_probe(dev, PTR_ERR(regmap),
+					     "failed to resolve %s\n", property);
+		*syscons[i].map = regmap;
 	}
 
 	return 0;
@@ -762,7 +740,7 @@ static int agdsp_pd_probe(struct platform_device *pdev)
 		return -EINVAL;
 	of_property_read_u32(node, "sprd,auto_agcp_access", &dsp_ac->auto_agcp_access);
 
-	ret = agdsp_pd_parse_syscon(node, dsp_ac);
+	ret = agdsp_pd_parse_syscon(&pdev->dev, dsp_ac);
 	if (ret)
 		return ret;
 

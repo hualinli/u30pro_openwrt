@@ -54,6 +54,7 @@ def main():
     release['trial']='RAM-only; NV writeback off; Android next boot; 600 second timeout'
     files={}
     def add(name,data,mode=0o644):files[name]=(data,stat.S_IFREG|mode)
+    add(package['REGDB'],package['regulatory_database']())
     for name,path in {
         'init':TOP/'devices/f50pro/ram-init',
         'bin/busybox':Path(package['LAYOUT']['busybox']),

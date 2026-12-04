@@ -143,7 +143,6 @@ struct aic_sdio_dev {
 	uint active_duration;
 	struct completion pwrctrl_trgg;
 	struct task_struct *pwrctl_tsk;
-	spinlock_t pwrctl_lock;
 	struct semaphore pwrctl_wakeup_sema;
     #endif
 	u16 chipid;
@@ -184,7 +183,6 @@ int aicwf_sdio_func2_writeb(struct aic_sdio_dev *sdiodev, uint regaddr, u8 val);
 void aicwf_sdio_hal_irqhandler(struct sdio_func *func);
 
 #if defined(CONFIG_SDIO_PWRCTRL)
-void aicwf_sdio_pwrctl_timer(struct aic_sdio_dev *sdiodev, uint duration);
 int aicwf_sdio_pwr_stctl(struct  aic_sdio_dev *sdiodev, uint target);
 #endif
 void aicwf_sdio_reg_init(struct aic_sdio_dev *sdiodev);
@@ -225,6 +223,7 @@ extern void sdio_reinit(void);
 #endif /*CONFIG_PLATFORM_AMLOGIC*/
 uint8_t crc8_ponl_107(uint8_t *p_buffer, uint16_t cal_size);
 #ifdef CONFIG_AIC_POWER_RESET
+void aicwf_sdio_bus_hold(struct aic_sdio_dev *sdiodev);
 void do_fdrv_sdio_recovery(void);
 #endif
 int rwnx_register_hostwake_irq(struct device *dev);

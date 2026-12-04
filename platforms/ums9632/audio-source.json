@@ -57,9 +57,9 @@
     },
     "drivers/unisoc_platform/nest/audio/sprd/codec/sprd/ump9650/sprd-codec.c": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd/codec/sprd/ump9650/sprd-codec.c",
-      "sha256": "94cf0f6d7e57c86852722d20284700cd9a90555b9201fd028538d7f87299db8c",
+      "sha256": "3e229b0ecaf4a50e7d2648159d05b87ee1a188c80cdd2ee9bc5214a4d4a4ebe4",
       "source_sha256": "163df38b5c414da899ee610e188d35aa3b3a4ae527d17f42733294dc1f3a722a",
-      "adaptation": "Use the original MU3356 B28 audio-codec.ko device-tree contract: the codec uses PMIC regmap, PMU syscon and aud-aon-regs, without the MU5358 clock and unused syscon bindings. Validate the AON reference and retain balanced OF/device references."
+      "adaptation": "Use the original MU3356 B28 audio-codec.ko device-tree contract: the codec uses PMIC regmap, PMU syscon and aud-aon-regs, without the MU5358 clock and unused syscon bindings. Validate the AON reference and retain balanced OF/device references. Trace the codec register offset at debug level after validating the PMIC regmap and register property."
     },
     "drivers/unisoc_platform/nest/audio/sprd/codec/sprd/ump9650/sprd-codec.h": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd/codec/sprd/ump9650/sprd-codec.h",
@@ -89,8 +89,9 @@
     },
     "drivers/unisoc_platform/nest/audio/sprd/dai/lark/sprd-be-dai-lark.c": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd/dai/lark/sprd-be-dai-lark.c",
-      "sha256": "526fdc516b32ece92e2d7e48b150d2f90ff3dc83cbf2fec0111c4122b28768f1",
-      "source_sha256": "41fcb30b8ea24a059bcb7266edbacfc7c772e32f0dc8181653c5c31ad3d4e5c1"
+      "sha256": "ac26c70ba4096b6ea80599af6fe8f70d5f955f53f061050ff4cb638e7c77be67",
+      "source_sha256": "41fcb30b8ea24a059bcb7266edbacfc7c772e32f0dc8181653c5c31ad3d4e5c1",
+      "adaptation": "Register USB audio offload callbacks only when the offload implementation is enabled."
     },
     "drivers/unisoc_platform/nest/audio/sprd/dai/lark/sprd-be-dai-lark.h": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd/dai/lark/sprd-be-dai-lark.h",
@@ -169,8 +170,9 @@
     },
     "drivers/unisoc_platform/nest/audio/sprd/machine/common/sprd-asoc-card-utils.c": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd/machine/common/sprd-asoc-card-utils.c",
-      "sha256": "e70458bce82329a54cadecf39a6c95c9e123fb7762cb33ae9fda166cbe75c84d",
-      "source_sha256": "2179ddf61a194c916b94d5904d923da29bbde14c0029a56c733a575e3e3b0b5b"
+      "sha256": "bb9ddbcd148cd464d1ed3f2deafda977e5569f3ab2985bde1ba4e03228e80bd0",
+      "source_sha256": "2179ddf61a194c916b94d5904d923da29bbde14c0029a56c733a575e3e3b0b5b",
+      "adaptation": "Preserve the ASoC provider probe errno and report deferred DAI links through dev_err_probe. Keep the explicit dummy codec binding and reject malformed DAI links."
     },
     "drivers/unisoc_platform/nest/audio/sprd/machine/common/sprd-asoc-common.c": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd/machine/common/sprd-asoc-common.c",
@@ -178,8 +180,9 @@
     },
     "drivers/unisoc_platform/nest/audio/sprd/machine/sprd_card/sprd_card.c": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd/machine/sprd_card/sprd_card.c",
-      "sha256": "4f18a71e98d0010bb5ffbeec2cf67e91df290211e69ec50314f635e902b89b39",
-      "source_sha256": "249eceba87b8b72de3f73e37c0fbd5ecd2a984a8f3e923668012d9830fda8a7d"
+      "sha256": "8816bd2561fa62d682ded829e9821ab9808ce72e65d2c4cbf05277b6efa2e10c",
+      "source_sha256": "249eceba87b8b72de3f73e37c0fbd5ecd2a984a8f3e923668012d9830fda8a7d",
+      "adaptation": "Set the driver field for sprdphone-sc2730 to the same 15-byte value ALSA already exposes after truncation. Apply legacy internal PA suspend exceptions only to matching widgets in the card DAPM context."
     },
     "drivers/unisoc_platform/nest/audio/sprd/machine/sprd_card/sprd_card.h": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd/machine/sprd_card/sprd_card.h",
@@ -271,8 +274,9 @@
     },
     "drivers/unisoc_platform/nest/audio/sprd_audio/agdsp_pd/agdsp_pd.c": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd_audio/agdsp_pd/agdsp_pd.c",
-      "sha256": "69c9846d3e2c0c1812f64bae03f4d212786e94db3df55e93af39b976dac59d7c",
-      "source_sha256": "f5b6b7d6ea12d453acd2397f244112c345f5de0dc19911db4c2d41dae4c1eabe"
+      "sha256": "79e376c47b1ee51c122a1595a09bfcfd793631173a22eebc102563dfa8b6a048",
+      "source_sha256": "f5b6b7d6ea12d453acd2397f244112c345f5de0dc19911db4c2d41dae4c1eabe",
+      "adaptation": "Treat undeclared AUDCP regcache syscons as optional, as in the MU3356 B28 tree. Preserve probe errors for mandatory and declared syscons."
     },
     "drivers/unisoc_platform/nest/audio/sprd_audio/agdsp_pd/agdsp_pd.h": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd_audio/agdsp_pd/agdsp_pd.h",
@@ -317,8 +321,9 @@
     },
     "drivers/unisoc_platform/nest/audio/sprd_audio/audiodspdump/audio_sblock.c": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd_audio/audiodspdump/audio_sblock.c",
-      "sha256": "74f93a99268e2cad21ea61442af9b9df1e7baab69c64927e8743baf89a4ef652",
-      "source_sha256": "c014df5c8f7da28f42a024b255d35658587c9e2207c5a0ede7ad6518d9cc8cdc"
+      "sha256": "f81912e0ba2dcd9c98a39daab12a59a7cece01d609c7f4a9874abebb27857dc2",
+      "source_sha256": "c014df5c8f7da28f42a024b255d35658587c9e2207c5a0ede7ad6518d9cc8cdc",
+      "adaptation": "Trace initialized TX and RX descriptors at debug level and omit the raw kernel virtual address. Preserve allocation, mapping and thread creation errors."
     },
     "drivers/unisoc_platform/nest/audio/sprd_audio/audiodspdump/audio_sblock.h": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd_audio/audiodspdump/audio_sblock.h",
@@ -326,8 +331,9 @@
     },
     "drivers/unisoc_platform/nest/audio/sprd_audio/audiomem/audio_mem.c": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd_audio/audiomem/audio_mem.c",
-      "sha256": "76c4db83fbe6f249931d3db4475daa837bbc1e7ed87218f670766a4dfb94cd71",
-      "source_sha256": "4d6b09251d57fcb2b1c5a9acd985c5d06a2376bfdcf151cf2d21c69414f69366"
+      "sha256": "ccb0409e22317768ddb336e7ce85be5aa6fbe6b3ac28346c545154bdbbbfce9a",
+      "source_sha256": "4d6b09251d57fcb2b1c5a9acd985c5d06a2376bfdcf151cf2d21c69414f69366",
+      "adaptation": "Allow undeclared SharkL5 normal-capture IRAM regions, as on MU3356 B28 with N5 DDR-based normal capture. Preserve errors for unreadable declared regions."
     },
     "drivers/unisoc_platform/nest/audio/sprd_audio/audiomem/audio_mem.h": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd_audio/audiomem/audio_mem.h",
@@ -340,8 +346,9 @@
     },
     "drivers/unisoc_platform/nest/audio/sprd_audio/audiosipc/audio-sipc.c": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd_audio/audiosipc/audio-sipc.c",
-      "sha256": "61181ca48be347a1a8e569857f6dc979953da71ab0d24f368a380be2e6baaae9",
-      "source_sha256": "aefa493b373244ac4d6eb76c8a62e76c223b9a7c43a32c73a4cc3744633bd226"
+      "sha256": "b14260de5590c8dfce6a3fe46ec5ef703e9a5c68b7f08727c1ff1cdb61a9af2c",
+      "source_sha256": "aefa493b373244ac4d6eb76c8a62e76c223b9a7c43a32c73a4cc3744633bd226",
+      "adaptation": "Report successful IPC setup at info level. Treat empty nonblocking polls and per-attempt traces as debug while keeping receive errors and exhausted retries at error level."
     },
     "drivers/unisoc_platform/nest/audio/sprd_audio/audiosipc/audio-sipc.h": {
       "archive_path": "bsp_kernel/kernel6.6/unisoc-modules/audio/sprd_audio/audiosipc/audio-sipc.h",

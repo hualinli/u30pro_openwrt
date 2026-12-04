@@ -195,7 +195,12 @@ static int sprd_ipc_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	struct device_node *np = pdev->dev.of_node;
 	struct smsg_ipc *ipc;
-	int ret;
+	int mbox_count, ret;
+
+	mbox_count = of_count_phandle_with_args(np, "mboxes", "#mbox-cells");
+	if (mbox_count < 1)
+		return dev_err_probe(dev, mbox_count ?: -EINVAL,
+				     "invalid SIPC mailboxes\n");
 
 	ipc = devm_kzalloc(&pdev->dev,
 			   sizeof(struct smsg_ipc), GFP_KERNEL);
@@ -231,14 +236,15 @@ static int sprd_ipc_probe(struct platform_device *pdev)
 		goto out;
 	}
 
-	/* request sensor mailbox channel */
-	if ((ipc->dst == SIPC_ID_PM_SYS) || (ipc->dst == SIPC_ID_CH)) {
-		/* mailbox request */
+	/* PM_SYS and CH can route sensor messages through a second mailbox. */
+	if (mbox_count > 1 &&
+	    (ipc->dst == SIPC_ID_PM_SYS || ipc->dst == SIPC_ID_CH)) {
 		ipc->sensor_cl = ipc->cl;
 		ipc->sensor_cl.rx_callback = sprd_sensor_rx_callback;
 		ipc->sensor_chan = mbox_request_channel(&ipc->sensor_cl, 1);
 		if (IS_ERR(ipc->sensor_chan))
-			dev_err(dev, "failed to sipc sensor mailbox\n");
+			dev_err(dev, "failed to request SIPC sensor mailbox: %pe\n",
+				ipc->sensor_chan);
 		else
 			ipc->sensor_core = (uintptr_t)ipc->sensor_chan->con_priv;
 	}

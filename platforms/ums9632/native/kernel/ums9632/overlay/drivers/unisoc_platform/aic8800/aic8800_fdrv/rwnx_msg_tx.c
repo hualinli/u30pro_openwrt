@@ -328,8 +328,11 @@ static void rwnx_msg_free(struct rwnx_hw *rwnx_hw, const void *msg_params)
 static int rwnx_send_msg_bounded(struct rwnx_hw *rwnx_hw, const void *msg_params,
 		int reqcfm, lmac_msg_id_t reqid, void *cfm, struct rwnx_cfm_bounds *bounds)
 {
-	struct lmac_msg *msg;
+	struct lmac_msg *msg = container_of((void *)msg_params, struct lmac_msg, param);
 	struct rwnx_cmd *cmd;
+#ifdef AICWF_SDIO_SUPPORT
+	enum aicwf_bus_state state;
+#endif
 	bool nonblock;
 	int ret = 0;
 
@@ -347,15 +350,15 @@ static int rwnx_send_msg_bounded(struct rwnx_hw *rwnx_hw, const void *msg_params
 #endif
 #ifdef AICWF_SDIO_SUPPORT
 	rwnx_wakeup_lock(rwnx_hw->ws_tx);
-	if (rwnx_hw->sdiodev->bus_if->state != BUS_UP_ST) {
+	state = READ_ONCE(rwnx_hw->sdiodev->bus_if->state);
+	if (state != BUS_UP_ST) {
+		sdio_err("bus is down (state %d), skipped %s (id %#x)\n",
+			 state, RWNX_ID2STR(msg->id), msg->id);
 		rwnx_msg_free(rwnx_hw, msg_params);
-		sdio_err("bus is down\n");
 		rwnx_wakeup_unlock(rwnx_hw->ws_tx);
 		return bounds ? -ENETDOWN : 0;
 	}
 #endif
-
-	msg = container_of((void *)msg_params, struct lmac_msg, param);
 
 	#if 0
 	if (!test_bit(RWNX_DEV_STARTED, &rwnx_hw->drv_flags) &&
@@ -1089,7 +1092,7 @@ int rwnx_rf_write_file(void *buf, int buf_len)
 	AICWFDBG(LOGINFO, "%s\n", __func__);
     path = __getname();
     if (!path) {
-        AICWFDBG(LOGINFO, "get path fail\n");
+        AICWFDBG(LOGWARN, "get path fail\n");
         return -1;
     }
 
@@ -1098,7 +1101,7 @@ int rwnx_rf_write_file(void *buf, int buf_len)
 	
 	fp = filp_open(path, O_RDWR | O_CREAT, 0644);
 	if (IS_ERR(fp)) {
-	  AICWFDBG(LOGINFO, "fp open fial\n");
+	  AICWFDBG(LOGWARN, "fp open fial\n");
 	  __putname(path);
 	  fp = NULL;
 	  return -2;
@@ -1135,7 +1138,7 @@ int is_file_exist_rf(char* name)
 
     path = __getname();
     if (!path) {
-        AICWFDBG(LOGINFO, "%s getname fail\n", __func__);
+        AICWFDBG(LOGWARN, "%s getname fail\n", __func__);
         return -1;
     }
 
@@ -1531,7 +1534,7 @@ int rwnx_send_get_temp_req(struct rwnx_hw *rwnx_hw, struct mm_set_vendor_swconfi
 	/* Build the TEMP_COMP_GET_REQ message */
 	req = rwnx_msg_zalloc(MM_SET_VENDOR_SWCONFIG_REQ, TASK_MM, DRV_TASK_ID, sizeof(struct mm_set_vendor_swconfig_req));
 	if (!req) {
-		AICWFDBG(LOGINFO, "%s msg_alloc fail\n", __func__);
+		AICWFDBG(LOGWARN, "%s msg_alloc fail\n", __func__);
 		return -ENOMEM;
 	}
 	req->swconfig_id = TEMP_COMP_GET_REQ;
@@ -1540,7 +1543,7 @@ int rwnx_send_get_temp_req(struct rwnx_hw *rwnx_hw, struct mm_set_vendor_swconfi
 	if (!ret)
 		AICWFDBG(LOGINFO, "status=%d, temp=%d\n", cfm->temp_comp_get_cfm.status, cfm->temp_comp_get_cfm.degree);
 	else {
-		AICWFDBG(LOGINFO, "%s msg_fail\n", __func__);
+		AICWFDBG(LOGWARN, "%s msg_fail\n", __func__);
 		return ret;
 	}
 	//rwnx_hw->started_jiffies = jiffies;

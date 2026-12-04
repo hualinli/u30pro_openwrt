@@ -4,6 +4,55 @@
 `f50pro-6.12`。原始 MU300 和 U30 Pro 仓库只是审查来源；不建立另一套
 生产根、不引入相邻仓库依赖，也不把上游多产品分支整树覆盖进来。
 
+## 2026-12-04 内核能力复核
+
+对照 F50 Pro 上一轮实际发布的 Linux 6.12.94 配置、同机原厂 B28 的
+内嵌配置及公开 MU300 改动。WireGuard、CAKE、nftables、容器命名空间和
+基础 BPF JIT 原已启用。上游 Pro 的 `3cecd8cb` 补的是 APK 能力记录，
+不能凭包名判断本分支缺哪个内核选项。
+[MU300 BTF、追踪和容器网络](https://github.com/kanoqwq/mu300-linux/commit/5c8c2f9582beb83301c09d8cb87a60bf26d397de) ·
+[Pro APK 能力记录](https://github.com/kanoqwq/u30pro_openwrt/commit/3cecd8cbfad1d8fb902e5ada3237d77fb2825058)
+
+日用配置以蜂窝、热点和中继、VPN、USB 网络管理、只读存储和蜂窝通话为准。
+Tailscale 的内核配套检查要求 TUN，现有 TTL 功能使用 nftables netdev
+egress。Linux 6.12 的 counter 和 objref 已链接到 nf_tables。现有双栈防火墙、
+流控、多路 VPN 和通话驱动均已具备配套内核能力。
+
+扩展试验包 `r20261203.194357` 曾纳入 BTF、ftrace、MPTCP、组播路由、SRv6/MPLS、
+额外文件系统能力和 USB 外设，未刷入设备。其中 BTF 和动态追踪也没有现有服务消费者。
+精简后的日用配置去掉这批扩展，摄像头、外接 USB 声卡和 ALSA 虚拟回环均移出候选。
+USB 网络管理沿用现有 MUSB，蜂窝通话沿用 MU3356 专用 PCM/DSP。
+
+[产品配置](../platforms/ums9632/port.config) 只增加 PSI 和逐进程存储 I/O
+统计所需的四个选项。系统可用 `/proc/pressure/` 查看 CPU、内存和 I/O
+争用，并用 `/proc/<pid>/io` 定位频繁读写的进程。这些指标可直接用于诊断
+zram 和只读底包上的可写数据层。构建入口检查最终配置，组包校验产品配置
+摘要以及同一内核的 Image 和模块。
+
+精简后的最终 Kconfig 与原实机版 `r20261203.191032` 相比只新增这四项。
+Image 为 17,958,920 字节，比原实机版增加 2 KiB；扩展试验包的 Image 为
+31,952,904 字节。精简版的 Image、配套模块和完整安装包单独离线核验。
+
+## 2026-12-04 日用固件裁减
+
+- 根据本机用途裁掉 USB 存储、SCSI 磁盘和 RAID、NBD、外接盘文件系统、
+  CIFS、NFS 和内核 SMB 服务。在产品配置覆盖上游通用内核片段。
+  启动使用 ext4／SquashFS／OverlayFS。共享桌面恢复路径会读取 Android
+  userdata，因此继续编译 F2FS。USB 和 F2FS 均选择 NLS，保留 UTF-8 和默认
+  ISO-8859-1 编码。USB 设备端管理和以太网类驱动保留。
+- 不打包 Open vSwitch、BATMAN、Geneve、MACsec、内核 SCTP、Team 和 IPVS。
+  已有蜂窝、热点中继、双栈防火墙、流控和 VPN 的内核配套保持在日用构建。
+  网页电话使用 Pion 的用户态 SCTP。
+- 移除 EasyTier 独立网页服务器及其启动项、控制入口和配置。
+  LuCI 继续提供节点设置、状态和日志，组网核心仍支持连接外部配置服务器。
+- 设备运行所需的 Python 标准库改为按 APK 子包选择。蓝牙、RA 续租、
+  系统与工厂重置、短信／来电、eSIM 和音频是现有消费者。
+  unittest 由目标根的离线回归在临时目录提供，从未装入日用根。
+
+内核模块由 261 个减至 168 个。正式准备根、14 项启动适配、两槽位的原厂模板
+与 47 项签名文件摘要均通过核对。ZIP 内的 ARM64 Python 在隔离环境成功加载
+Android 安装器并输出帮助。最终完整 ZIP 为 74.12 MiB，待实机验收。
+
 ## 2026-12-03 合并音频试验
 
 合并本地 `f50pro-voice` 的 `e8335510`，保留 MU3356 蜂窝 PCM 诊断、音频驱动及
@@ -29,6 +78,26 @@
   上游验证基于合成 NV，下一次启动就会改变未配置设备的写回行为。本分支
   保留现有默认 `off` 及显式 `on`、`dry`、`off` 选项。
   [Pro 提交](https://github.com/kanoqwq/u30pro_openwrt/commit/32a943ab8a714c02d48b05a4804983dd0deae041)
+- Pro `d35114fa` 的 ASE 驱动与本分支原版逐字节相同。F50 Pro 根据同机原厂
+  B28 和实机设备树跳过没有对应 GPU 驱动的检测链，保留 CPU 和 PMIC 老化补偿。
+  新内核已编译，定向模拟回归通过。[硬件依据与验证](F50PRO-PORTING.zh-CN.md#gpu-老化补偿)
+- 从 `df3b44fce648105aa785204571f8ad6317a95959` 导入的 SIPA 基带资源代理移除未被消费的
+  MMIO/FIFO 配置解析。本机 B28 与 OpenWrt 声明相同的 SIPA 节点，编译和 40 项离线回归通过。
+  [硬件依据与验证](F50PRO-PORTING.zh-CN.md#sipa-基带资源代理)
+- 同一来源的 SIPC 驱动按设备树声明请求传感器邮箱。本机 B28 为 CH 声明第二个 mailbox，
+  PM_SYS 只声明主 mailbox。内置驱动、配套模块和九个探测分支已完成离线校验。
+  [原厂模块与设备树核对](F50PRO-PORTING.zh-CN.md#sipc-传感器邮箱)
+- 同一来源的 AIC8800 BSP/FDRV 使用无级别的 `printk`。在 Pro `d35114fa` 中仍可复现同样的
+  日志宏；本地 MU300 维护线 `494958b5` 与原始线 `833616a6` 未收录这组驱动源码。
+  本分支根据 `r20261203.140056` 的实机证据修正驱动日志级别，重编并核对两个模块，
+  33 项定向离线回归通过。[实机日志与验证](F50PRO-PORTING.zh-CN.md#aic8800-启动日志)
+- 第二轮实机启动确认 FDRV 先将总线置 HOLD 并下电，空闲定时器随后仍触发。
+  本分支在正常下电及卸载前同步撤销该定时器；与总线故障有关的诊断仍保留。
+  [FDRV 关停时序和回归](F50PRO-PORTING.zh-CN.md#fdrv-关停时同步撤销电源定时器)
+- 在同一 AIC8800 来源上继续做本地适配。第三轮实机日志确认监管域更新在 Wi-Fi 下电时
+  尝试发送 `ME_CHAN_CONFIG_REQ`。后续适配在正常下电时保留最新监管域，重新上电后应用，
+  并移除 initramfs 已提供数据库后不再需要的开机重载。原始和当前源码摘要已登记。
+  [实机证据与实现](F50PRO-PORTING.zh-CN.md#fdrv-重新上电时应用最新监管域)
 
 ## 2026-12-01 上游复核
 

@@ -36,6 +36,7 @@ BOARD = Path(LAYOUT['board_bundle'])
 RUNTIME = WORK / 'artifacts/u30pro-runtime'
 KERNEL = Path(LAYOUT['kernel_objects'])
 ROOT_IMAGE = LAYOUT['rootfs_image']
+REGDB = 'lib/firmware/regulatory.db'
 AUDIO_RUNTIME = Path('usr/libexec/f50pro-audio')
 AUDIO_MODULES = {
     'sprd-dma.ko', 'virt-dma.ko', 'snd.ko', 'snd-timer.ko', 'snd-pcm.ko',
@@ -44,11 +45,14 @@ AUDIO_MODULES = {
 }
 F50PRO_VIF_PATCH = 'wifi-scripts-f50pro-vif.patch'
 EASYTIER_DEPS = ('luci-compat', 'luci-lua-runtime') if MODEL['id'] == 'f50pro' else ()
+PYTHON_RUNTIME = ('python3-light', 'python3-asyncio', 'python3-codecs', 'python3-ctypes',
+                  'python3-logging', 'python3-openssl', 'python3-urllib', 'python3-uuid', 'python3-xml')
+RETIRED_APKS = ('python3', 'kmod-fs-vfat')
 PACKAGES = ('dnsmasq-full', 'bluez-daemon', 'luci', 'luci-i18n-base-zh-cn', 'luci-i18n-firewall-zh-cn',
             'luci-i18n-package-manager-zh-cn', 'bash', 'ip-full', 'iw-full',
             'iwinfo', 'wireless-regdb', 'wifi-scripts', 'wpad-basic-mbedtls', 'openssl-util',
             'curl', 'ca-bundle', 'msmtp', 'flock', 'ttyd', 'luci-app-ttyd',
-            'luci-i18n-ttyd-zh-cn', 'python3', 'python3-ctypes', 'python3-openssl',
+            'luci-i18n-ttyd-zh-cn', *PYTHON_RUNTIME,
             'rpcd-mod-ucode', 'ucode-mod-fs', 'ucode-mod-uci', 'ucode-mod-ubus',
             'ucode-mod-uloop', 'ucode-mod-socket', 'ucode-mod-rtnl',
             'ucode-mod-nl80211', 'e2fsprogs', 'resize2fs', 'f2fs-tools',
@@ -90,12 +94,19 @@ def verified_kernel():
             current != report.get('source_overlay')):
         raise ValueError('Kernel/Image/config/source receipt mismatch; rebuild current native drivers')
     config = (KERNEL/'.config').read_text().splitlines()
+    port_config = NATIVE.parent/'port.config'
+    if report.get('config_fragments', {}).get(port_config.name) != digest(port_config):
+        raise ValueError('F50 Pro kernel configuration changed; rebuild the kernel')
+    if 'CONFIG_PM_WAKELOCKS=y' not in config or '# CONFIG_PM_AUTOSLEEP is not set' not in config:
+        raise ValueError('F50 Pro requires userspace wake locks with autosleep disabled; rebuild the kernel')
     if 'CONFIG_ZRAM_DEF_COMP="zstd"' not in config:
         raise ValueError('F50 Pro requires Zstd as the native zram default; rebuild the kernel')
     if '# CONFIG_F50PRO_NFC_GPIO is not set' not in config:
         raise ValueError('F50 Pro requires the NFC GPIO driver disabled; rebuild the kernel')
     if '# CONFIG_CHARGER_U30PRO_SGM41513 is not set' not in config:
         raise ValueError('F50 Pro requires the SGM41513 charger driver disabled; rebuild the kernel')
+    if 'CONFIG_F50PRO_ASE_SKIP_GPU=y' not in config:
+        raise ValueError('F50 Pro requires the unused GPU aging sensor disabled; rebuild the kernel')
     if not {
         'CONFIG_UNISOC_AUDIO=m', 'CONFIG_SND_SOC=m', 'CONFIG_PM_GENERIC_DOMAINS_OF=y',
         'CONFIG_SPRD_DMA=m',
@@ -107,6 +118,12 @@ def verified_kernel():
     }
     if report.get('audio_dma') != dma:
         raise ValueError('F50 Pro audio DMA receipt mismatch; rebuild the kernel')
+    cfg80211 = report.get('cfg80211_initramfs', {})
+    wireless_core = Path(LAYOUT['kernel_source'])/'net/wireless/core.c'
+    if (cfg80211.get('prepare_sha256') != digest(overlay.parent/'apply_overlay.py') or
+            cfg80211.get('source_sha256') != digest(wireless_core) or
+            cfg80211.get('system_map_sha256') != digest(KERNEL/'System.map')):
+        raise ValueError('Missing or stale cfg80211 initramfs ordering receipt; rebuild the kernel')
     return report
 
 
@@ -293,7 +310,7 @@ def sources(refresh=False):
         if (ROOT/'etc/mu300/platform').read_text().strip()!='u30pro':
             raise ValueError('Retained root is not the registered U30 Pro profile')
     installed = installed_packages()
-    missing = [name for name in EASYTIER_DEPS if name not in installed]
+    missing = [name for name in (*EASYTIER_DEPS, *PYTHON_RUNTIME) if name not in installed]
     if not dnsmasq_full_installed():
         missing.append('dnsmasq-full')
     if 'bluez-daemon' not in installed:
@@ -308,6 +325,17 @@ def sources(refresh=False):
         require_dnsmasq_full()
         if 'bluez-daemon' in missing:
             materialize_package_users()
+    retired = [name for name in RETIRED_APKS if name in installed]
+    if retired:
+        command = apk_command()
+        offline = ['--no-network', '--scripts=no', '--commit-hooks=no']
+        if 'python3' in retired:
+            # Make runtime subpackages explicit before removing their old metapackage.
+            subprocess.run(command + ['add', *offline, *PYTHON_RUNTIME], check=True)
+        subprocess.run(command + ['del', *offline, *retired], check=True)
+    installed = installed_packages()
+    if set(retired) & installed:
+        raise ValueError('Retired F50 Pro APKs remain in the prepared root')
     install_lpac()
     # The prepared root belongs to this workspace, not to the previous ZIP's
     # checkout location. Archives may be moved/deleted after publication.
@@ -488,10 +516,30 @@ def refresh_sources():
     sources(refresh=True)
 
 
-def target(command):
+def target(command, *, readonly=False):
+    mount = str(ROOT) + (':/target:ro' if readonly else ':/target')
     return subprocess.check_output(['docker', 'run', '--rm', '--platform', 'linux/arm64',
-        '-v', str(ROOT) + ':/target', '--entrypoint', '/bin/sh',
+        '-v', mount, '--entrypoint', '/bin/sh',
         ROOT_IMAGE, '-ec', command], text=True)
+
+
+def regulatory_database():
+    path = ROOT/REGDB
+    if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(ROOT.resolve()):
+        raise ValueError('Missing or invalid prepared root file: '+REGDB)
+    # APK verifies the distribution package at install time. Check that the
+    # installed database still owns this exact file and its content matches.
+    result = target(f'apk --root /target --no-network info --who-owns /{REGDB}\n'
+                    'apk --root /target --no-network audit --system /lib/firmware', readonly=True)
+    lines = result.splitlines()
+    owner = re.fullmatch(rf'/{re.escape(REGDB)} is owned by (wireless-regdb-\S+)', lines[0]) if lines else None
+    if not owner or any(line.endswith(' '+REGDB) for line in lines[1:]):
+        raise ValueError('Prepared root regulatory.db differs from the wireless-regdb APK')
+    data = path.read_bytes()
+    if len(data) < 12 or data[:8] != b'RGDB\x00\x00\x00\x14':
+        raise ValueError('Prepared root regulatory.db is incompatible with cfg80211')
+    print(f'Early regulatory database: {owner[1]} sha256={hashlib.sha256(data).hexdigest()}')
+    return data
 
 
 def apply_alternatives(root):
@@ -692,6 +740,7 @@ def canonical_boot():
     if MODEL['id']=='f50pro':
         files['etc/f50pro-root.sh'] = ((TOP/'devices/f50pro/system/root.sh').read_bytes(),stat.S_IFREG|0o644)
         files['etc/f50pro-kernel-sha256'] = ((digest(wrapped)+'\n').encode(),stat.S_IFREG|0o644)
+        files[REGDB] = (regulatory_database(), stat.S_IFREG|0o644)
     ram = builder['lz4_legacy'](builder['cpio_archive']({'dev','proc','sys','run','tmp','disk','newroot'},files))
     stock = (paths['boot_templates']/'boot.img').read_bytes()
     header = bytearray(stock[:4096]); kernel = wrapped.read_bytes()
@@ -715,6 +764,10 @@ def boot_smoke(package_root):
     parser=load('native_package_metadata',TOP/'installer/runtime/luci-app-unisoc-ota/root/usr/lib/unisoc-ota/boot.py')
     base=(package_root/'payload/boot-linux.img').read_bytes()
     assert base[44:55]==b'loglevel=5\0'
+    if MODEL['id']=='f50pro':
+        expected_regdb = {REGDB: ((ROOT/REGDB).read_bytes(), stat.S_IFREG|0o644)}
+        assert parser.metadata(base,'mu300',lambda n:n==REGDB) == expected_regdb
+        android_compress = runpy.run_path(str(TOP/'android/f50pro-reinstall/install.py'))['lz4_literals']
     # Maintenance starts from the canonical payload, not the installation-bound
     # boot. Prove its early init dependencies are present before releasing it.
     from backend.uninstall_boot import build as uninstall_boot
@@ -736,9 +789,11 @@ def boot_smoke(package_root):
         live[12]=0x8f;live[14]=0x8e
         if slot=='b':live[12],live[14]=live[14],live[12]
         struct.pack_into('<I',live,28,zlib.crc32(live[:28]))
+        compress = android_compress if MODEL['id']=='f50pro' and (slot,mode)==('b','part') else None
         image=builder.build(base,package_root/'desktop/files/boot',mode,bytes(live),slot,
             prepare='CID:mmcblk0p99:1:2:3' if mode=='prepare' else None,
-            identity='CID:mmcblk0p99:1:2:3' if mode=='install-part' else None)
+            identity='CID:mmcblk0p99:1:2:3' if mode=='install-part' else None,
+            compress=compress)
         metadata=parser.metadata(image,'mu300',lambda n:n in ('init','etc/mu300-android-slot','etc/mu300-desktop-root-mode','etc/u30pro-boot-wait.sh'))
         assert metadata['etc/mu300-android-slot'][0]==(slot+'\n').encode()
         assert metadata['etc/mu300-desktop-root-mode'][0]==(mode+'\n').encode()
@@ -751,6 +806,9 @@ def boot_smoke(package_root):
             assert early['etc/f50pro-kernel-sha256'][0].strip()==digest(STAGE/'Image.wrapped').encode()
         outputs=native.images(package_root,image,templates)
         assert outputs['boot'][44:1580]==base[44:1580], 'Native binding lost product kernel parameters'
+        if MODEL['id']=='f50pro':
+            assert parser.metadata(outputs['boot'],'mu300',lambda n:n==REGDB) == expected_regdb
+            assert parser.native_boot_parts(outputs['boot'])[1] == parser.native_vendor_parts(outputs['vendor_boot'])[0]
         if mode == 'part':
             # Test the actual release -> installed -> OTA path, not only the
             # fresh installer. A consistent three-image set can still fail
@@ -842,6 +900,9 @@ def package():
     require_dnsmasq_full()
     require_wifi()
     if MODEL['id']=='f50pro':
+        installed = installed_packages()
+        if not set(PYTHON_RUNTIME) <= installed or set(RETIRED_APKS) & installed:
+            raise ValueError('Unexpected F50 Pro Python or storage packages; run sources')
         runpy.run_path(str(TOP/'tools/f50pro-web-phone.py'))['audit'](ROOT, WORK)
         runpy.run_path(str(TOP/'tools/f50pro-tailscale.py'))['audit'](ROOT)
         runpy.run_path(str(TOP/'tools/f50pro-easytier.py'))['audit'](ROOT)

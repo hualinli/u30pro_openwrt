@@ -589,7 +589,7 @@ int aicwf_set_rf_config_8800dc(struct rwnx_hw *rwnx_hw, struct mm_set_rf_calib_c
                 AICWFDBG(LOGINFO, "%s load dpd bin\n", __func__);
                 ret = aicwf_fdrv_dpd_result_load_8800dc(rwnx_hw, &dpd_res);
                 if (ret) {
-                    AICWFDBG(LOGINFO, "load dpd bin fail: %d\n", ret);
+                    AICWFDBG(LOGWARN, "load dpd bin fail: %d\n", ret);
                     return ret;
                 }
             }
@@ -597,7 +597,7 @@ int aicwf_set_rf_config_8800dc(struct rwnx_hw *rwnx_hw, struct mm_set_rf_calib_c
             if (dpd_res.bit_mask[1]) {
                 ret = aicwf_fdrv_dpd_result_apply_8800dc(rwnx_hw, &dpd_res);
                 if (ret) {
-                    AICWFDBG(LOGINFO, "apply dpd bin fail: %d\n", ret);
+                    AICWFDBG(LOGWARN, "apply dpd bin fail: %d\n", ret);
                     return ret;
                 }
             }
@@ -605,7 +605,7 @@ int aicwf_set_rf_config_8800dc(struct rwnx_hw *rwnx_hw, struct mm_set_rf_calib_c
             if (loft_res_local.bit_mask[1]) {
                 ret = aicwf_fdrv_loft_result_apply_8800dc(rwnx_hw, &loft_res_local);
                 if (ret) {
-                    AICWFDBG(LOGINFO, "apply loft res fail: %d\n", ret);
+                    AICWFDBG(LOGWARN, "apply loft res fail: %d\n", ret);
                     return ret;
                 }
             }
@@ -613,14 +613,14 @@ int aicwf_set_rf_config_8800dc(struct rwnx_hw *rwnx_hw, struct mm_set_rf_calib_c
             {
                 ret = aicwf_fdrv_misc_ram_init_8800dc(rwnx_hw);
                 if (ret) {
-                    AICWFDBG(LOGINFO, "misc ram init fail: %d\n", ret);
+                    AICWFDBG(LOGWARN, "misc ram init fail: %d\n", ret);
                     return ret;
                 }
             }
             #endif
             ret = rwnx_send_rf_calib_req(rwnx_hw, cfm);
             if (ret) {
-                AICWFDBG(LOGINFO, "rf calib req fail: %d\n", ret);
+                AICWFDBG(LOGWARN, "rf calib req fail: %d\n", ret);
                 return ret;
             }
         }

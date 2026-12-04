@@ -59,7 +59,7 @@ def build(transaction, output, package=None):
         raise ValueError('Installed boot/vendor ramdisks disagree')
     entries = {}
     for archive in ota.archives(ram):
-        entries.update(fw.cpio_read(archive))
+        entries.update((name, (mode, data)) for name, data, mode in ota.entries(archive))
     if entries.get('etc/mu300-android-slot', (0, b''))[1] != (slot+'\n').encode():
         raise ValueError('Installed initramfs belongs to another Android slot')
     sources = {

@@ -39,6 +39,26 @@ def run(command, platform_fixture=None):
         if created_zero:zero.unlink(missing_ok=True)
 
 
+def stage_unittest(fixture):
+    """Make unittest available to a test fixture without installing an APK in the image."""
+    library = fixture/'test-python'
+    library.mkdir()
+    directory = '/target/' + library.relative_to(ROOT).as_posix()
+    run(f'cd {shlex.quote(directory)}; '
+        'mkdir -p etc/apk; cp -R /etc/apk/keys /etc/apk/arch etc/apk/; '
+        'cp /etc/apk/repositories.d/distfeeds.list etc/apk/repositories; '
+        'apk --root "$PWD" --arch "$(cat etc/apk/arch)" --initdb --no-cache add '
+        '--scripts=no --commit-hooks=no python3-unittest')
+    module, = (library/'usr/lib').glob('python3.*/unittest')
+    if not (ROOT/'usr/bin'/module.parent.name).is_file():
+        raise ValueError('Test-only unittest does not match the target Python minor version')
+    imports = fixture/'python-modules'
+    imports.mkdir()
+    module.rename(imports/'unittest')
+    shutil.rmtree(library)
+    return '/' + imports.relative_to(ROOT).as_posix()
+
+
 def kernel_checks():
     """A refreshed root must contain the exact reviewed kernel's modules."""
     runpy.run_path(str(TOP/'openwrt/stage-lpac.py'))['audit'](ROOT)
@@ -57,7 +77,7 @@ def kernel_checks():
     objects=Path(LAYOUT['kernel_objects'])
     module_root=ROOT/'lib/modules'/report['version']
     assert set(module_root.parent.iterdir()) == {module_root}, 'Unexpected distribution module directory'
-    count=0
+    expected=set()
     for name in (objects/'modules.order').read_text().splitlines():
         if name.endswith('.o'):name=name[:-2]+'.ko'
         if '..' in Path(name).parts or Path(name).is_absolute():
@@ -65,8 +85,10 @@ def kernel_checks():
         installed=module_root/Path(name).name
         assert installed.is_file() and package['digest'](installed)==package['digest'](objects/name), \
             'Prepared kernel module differs from the current build: '+name
-        count+=1
-    print(f'Matched Image/config/source receipt and {count} installed modules')
+        expected.add(installed.name)
+    actual={path.name for path in module_root.glob('*.ko')}
+    assert actual==expected, f'Unexpected prepared kernel modules: {sorted(actual-expected)}'
+    print(f'Matched Image/config/source receipt and {len(expected)} installed modules')
 
 
 def dnsmasq_checks():
@@ -275,20 +297,23 @@ echo 'PASS native IPv6 UCI defaults, idempotence and NAT66 zone'
             dest=snapshot/name;dest.parent.mkdir(parents=True,exist_ok=True)
             dest.write_bytes((TOP/name).read_bytes())
             if name.startswith('rootfs/overlay/opt/mu300/bin/'):dest.chmod(0o755)
+        test_python = 'PYTHONPATH=' + stage_unittest(snapshot) + ' PYTHONDONTWRITEBYTECODE=1 '
         if include_dashboard:
             print(run('chroot /target /bin/sh -ec "cd /tmp/u30pro-snapshot-test/tests; '
-                      'python3 -m unittest test_native_dashboard.NativeSnapshot"'),end='')
+                      + test_python + 'python3 -m unittest test_native_dashboard.NativeSnapshot"'),end='')
         platform_fixture=snapshot/'platform.fixture'
         platform_fixture.write_text('mu300\n')
         print(run('chroot /target /bin/sh -ec "mkdir -p /var/run/ubus; cd /tmp/u30pro-snapshot-test/tests; '
-                  'MU300_TEST_SHELLS=sh MU300_TEST_UBUSD=/sbin/ubusd MU300_TEST_UBUS=/bin/ubus python3 -m unittest -v '
+                  'MU300_TEST_SHELLS=sh MU300_TEST_UBUSD=/sbin/ubusd MU300_TEST_UBUS=/bin/ubus '
+                  + test_python + 'python3 -m unittest -v '
                   'test_modemd.ModemdUbus.test_scoped_collect_writes_only_the_requested_sim_cache_and_channel '
                   'test_modemd.ModemdUbus.test_full_round_publishes_serving_and_neighbors_while_identity_is_pending '
                   'test_modemd.ModemdUbus.test_unanswered_core_publishes_error_without_identity_or_number_reads '
                   'test_modemd.ModemdUbus.test_at_status_and_events '
                   'test_cellular_mobility test_data_events test_sms_events test_sms_slot_receive test_sms_receive_store test_registration_scope test_ndp_service_mode"',platform_fixture),end='')
         print(run('chroot /target /bin/sh -ec "mkdir -p /var/run/ubus; cd /tmp/u30pro-snapshot-test/tests; '
-                  'MU300_TEST_SHELLS=sh MU300_TEST_UBUSD=/sbin/ubusd MU300_TEST_UBUS=/bin/ubus python3 -m unittest -v '
+                  'MU300_TEST_SHELLS=sh MU300_TEST_UBUSD=/sbin/ubusd MU300_TEST_UBUS=/bin/ubus '
+                  + test_python + 'python3 -m unittest -v '
                   'test_modemd.ModemdUbus.test_pro_shared_pool_publishes_the_requested_card '
                   'test_modemd.ModemdUbus.test_pro_bearer_events_during_commands_and_idle '
                   'test_modemd.ModemdUbus.test_pro_nr0_voice_reaches_forwarding_and_screen_through_owner"'),end='')
@@ -311,7 +336,8 @@ def euicc_checks():
             dest=fixture/name;dest.parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(TOP/name,dest)
         print(run('chroot /target /bin/sh -ec '+shlex.quote(
-            'UNISOC_LPAC_REFERENCE=/usr/lib/lpac PYTHONDONTWRITEBYTECODE=1 python3 /tmp/f50pro-euicc-test/openwrt/tests/euicc.py')),end='')
+            'UNISOC_LPAC_REFERENCE=/usr/lib/lpac PYTHONDONTWRITEBYTECODE=1 PYTHONPATH='
+            + stage_unittest(fixture) + ' python3 /tmp/f50pro-euicc-test/openwrt/tests/euicc.py')),end='')
     finally:shutil.rmtree(fixture)
     print('PASS installed ARM64 lpac, mock eUICC read/write and routing locks; no card access')
 

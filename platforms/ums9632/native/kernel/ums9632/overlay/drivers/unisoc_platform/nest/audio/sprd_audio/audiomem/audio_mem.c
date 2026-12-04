@@ -782,6 +782,26 @@ static int audio_mem_sharkl2_parse_dt(struct device_node *np)
 	return 0;
 }
 
+static void audio_mem_parse_optional_iram(struct device_node *np,
+					  const char *property,
+					  enum AUDIO_MEM_TYPE_E type)
+{
+	u32 region[2];
+	int ret;
+
+	if (!of_property_present(np, property))
+		return;
+
+	ret = of_property_read_u32_array(np, property, region, ARRAY_SIZE(region));
+	if (ret) {
+		pr_err("%pOF: invalid %s: %d\n", np, property, ret);
+		return;
+	}
+
+	audio_mem[type].addr = region[0];
+	audio_mem[type].size = region[1];
+}
+
 static int audio_mem_sharkl5_parse_dt(struct device_node *np)
 {
 	u32 val_arr[2] = { 0 };
@@ -967,31 +987,13 @@ static int audio_mem_sharkl5_parse_dt(struct device_node *np)
 		pr_err("%s, ERR:Must give me the offload addr!\n", __func__);
 	}
 
-	/* IRAM NORMAL CAPTURE */
-	if (!of_property_read_u32_array(np,
-					"sprd,normal-captue-linklilst-node1",
-					&val_arr[0], 2)) {
-		audio_mem[IRAM_NORMAL_C_LINKLIST_NODE1].addr = val_arr[0];
-		audio_mem[IRAM_NORMAL_C_LINKLIST_NODE1].size = val_arr[1];
-	} else {
-		pr_err("%s, iram sprd,normal-captue-linklilst-node1 addr not set\n",  __func__);
-	}
-
-	if (!of_property_read_u32_array(np,
-					"sprd,normal-captue-linklilst-node2",
-					&val_arr[0], 2)) {
-		audio_mem[IRAM_NORMAL_C_LINKLIST_NODE2].addr = val_arr[0];
-		audio_mem[IRAM_NORMAL_C_LINKLIST_NODE2].size = val_arr[1];
-	} else {
-		pr_err("%s, iram sprd,normal-captue-linklilst-node2 addr not set!\n", __func__);
-	}
-
-	if (!of_property_read_u32_array(np, "sprd,normal-captue-data", &val_arr[0], 2)) {
-		audio_mem[IRAM_NORMAL_C_DATA].addr = val_arr[0];
-		audio_mem[IRAM_NORMAL_C_DATA].size = val_arr[1];
-	} else {
-		pr_err("%s, iram normal capture data addr not set!\n", __func__);
-	}
+	/* Normal capture platforms using DDR omit these IRAM regions. */
+	audio_mem_parse_optional_iram(np, "sprd,normal-captue-linklilst-node1",
+				      IRAM_NORMAL_C_LINKLIST_NODE1);
+	audio_mem_parse_optional_iram(np, "sprd,normal-captue-linklilst-node2",
+				      IRAM_NORMAL_C_LINKLIST_NODE2);
+	audio_mem_parse_optional_iram(np, "sprd,normal-captue-data",
+				      IRAM_NORMAL_C_DATA);
 
 	/* offload play info */
 	if (!of_property_read_u32_array(np, "sprd,shmaddr-offload-playinfo", &val_arr[0], 2)) {

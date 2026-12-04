@@ -1270,7 +1270,7 @@ static int aic_priv_cmd_set_txpwr_loss(struct rwnx_hw *rwnx_hw, int argc, char *
 			set_txpwr_loss_ofst(func);
 			rwnx_send_txpwr_lvl_req(g_rwnx_plat->sdiodev->rwnx_hw);
 		}else{
-			AICWFDBG(LOGINFO,"error:don't support 8800D");
+			AICWFDBG(LOGWARN,"error:don't support 8800D");
 		}
 	} else {
 		printk("wrong args\n");
