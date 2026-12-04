@@ -20,6 +20,9 @@
 .mud-sms .mud-conv{padding:12px;margin-bottom:4px}
 .mud-sms .mud-conv .n{font-size:.9rem}
 .mud-sms .mud-conv .p{margin-top:5px;line-height:1.5}
+.mud-sms .mud-sms-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px}
+.mud-sms .mud-sms-sim{display:inline-block;border-radius:4px;padding:1px 5px;font-size:.72rem;line-height:1.4;background:rgba(127,127,127,.14);color:inherit;white-space:nowrap}
+.mud-sms .mud-sms-sim[data-slot="1"]{background:color-mix(in srgb,var(--brand,var(--primary,#2f7bf6)) 18%,transparent)}
 .mud-sms .mud-thread{min-height:0;padding:0;border-top:0;border-left:1px solid var(--hairline,var(--border,#ddd))}
 .mud-sms .mud-msgs{min-height:120px;max-height:none;padding:18px;gap:12px;overscroll-behavior:contain}
 .mud-sms .mud-bub{max-width:88%;padding:10px 32px 10px 13px;line-height:1.55}
@@ -32,6 +35,8 @@
 .mud-sms-compose{flex:0 0 auto;padding:16px 18px;border-top:1px solid var(--hairline,var(--border,#ddd))}
 .mud-sms-address{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .mud-sms .mud-sms-address label{display:flex;flex-direction:column;gap:7px;margin:0;min-width:0;font-size:.8rem;color:var(--text-muted,var(--text-light,#787d85))}
+.mud-sms .mud-sms-address label[hidden]{display:none}
+.mud-sms .mud-sms-address:has(#mud-sms-send-card:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(150px,36%)}
 .mud-sms-address input,.mud-sms-address select{width:100%}
 .mud-sms .mud-comp{gap:10px;align-items:flex-end;margin-top:12px}
 .mud-sms .mud-comp textarea{display:block;min-height:82px;max-height:120px;padding:10px 12px;line-height:1.5;font-size:.85rem}
@@ -50,7 +55,7 @@
   .mud-sms .mud-btn{padding:9px 10px;font-size:.78rem}
   .mud-sms .mud-sms-pane-title{padding:12px 14px;min-height:44px}
   .mud-sms-compose{padding:14px}
-  .mud-sms-address{grid-template-columns:minmax(0,1fr)}
+  .mud-sms .mud-sms-address:has(#mud-sms-send-card:not([hidden])){grid-template-columns:minmax(0,1fr)}
   .mud-sms .mud-thread{min-height:470px}
   .mud-sms #mud-sms-send{min-width:60px}
 }

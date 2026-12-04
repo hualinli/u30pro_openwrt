@@ -217,6 +217,17 @@ m_sms_list() {
             }
             return out "\""
         }
+        function received(id, file, line, value) {
+            file = ENVIRON["MU300_SMS_POOL"] "/msg/" id
+            while ((getline line < file) > 0 && line != "") {
+                if (line ~ /^received: [0-9]+$/) {
+                    value = substr(line, 11) + 0
+                    break
+                }
+            }
+            close(file)
+            return value + 0
+        }
         NR == 1 {
             total = $0; sub(/^pool: /, "", total); sub(/ message.*/, "", total)
             unread = $0; sub(/^pool: [0-9]+ message\(s\), /, "", unread); sub(/ unread.*/, "", unread)
@@ -243,8 +254,8 @@ m_sms_list() {
             gsub(/^[ \t]+|[ \t]+$/, "", dir); gsub(/^[ \t]+|[ \t]+$/, "", peer)
             gsub(/^[ \t]+|[ \t]+$/, "", tm); gsub(/^[ \t]+|[ \t]+$/, "", prev)
             if (id ~ /^[0-9]+$/)
-                printf "%s{\"id\":%s,\"status\":%s,\"dir\":%s,\"peer\":%s,\"time\":%s,\"preview\":%s}",
-                    (n++ ? "," : ""), q(id), q(st), q(dir), q(peer), q(tm), q(prev)
+                printf "%s{\"id\":%s,\"status\":%s,\"dir\":%s,\"peer\":%s,\"time\":%s,\"preview\":%s,\"received\":%.0f}",
+                    (n++ ? "," : ""), q(id), q(st), q(dir), q(peer), q(tm), q(prev), received(id)
         }
         END { print "]}" }'
 }

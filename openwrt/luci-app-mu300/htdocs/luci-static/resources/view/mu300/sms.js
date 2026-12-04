@@ -10,12 +10,25 @@
  * 打开会话时逐条取全文（sms_show 顺带把未读标记已读）。列表/取文都是纯文件读，
  * 发送与 SIM 同步走 AT（后者后台执行）。删除单条：气泡上右键或长按。 */
 
-var MAX_PAGES = 5;   /* 一次聚合的池子页数（每页 10 条），纯文件读，很便宜 */
+var MAX_PAGES = 5;   /* 每张卡保留既有的 5 页显示窗口 */
+
+function messageKey(message) { return message.slot + ':' + message.id; }
+
+function newerFirst(a, b) {
+	return (Number(b.received) || 0) - (Number(a.received) || 0) ||
+		String(b.time || '').localeCompare(String(a.time || '')) ||
+		Number(b.id) - Number(a.id) || a.slot.localeCompare(b.slot);
+}
+
+function dataSlot(info) {
+	var actual = String(info.actual_sim);
+	return actual === '0' || actual === '1' ? actual : String(Number(info.saved_sim) === 1 ? 1 : 0);
+}
 
 return view.extend({
-	load: function() { return Promise.resolve(); },
+	load: function() { return M.callSimGet(); },
 
-	render: function() {
+	render: function(info) {
 		M.injectCss();
 		M.watchSms();
 		var root = document.createElement('div');
@@ -39,6 +52,8 @@ return view.extend({
       <div class="mud-sms-compose">
         <div class="mud-sms-address"><label><span>收件人</span>
           <input id="mud-sms-num" placeholder="收件人：号码，如 10086 或 +86..." spellcheck="false" inputmode="tel"/>
+        </label><label id="mud-sms-send-card" hidden><span>发送卡</span>
+          <select id="mud-sms-send-slot"></select>
         </label></div>
       <div class="mud-comp">
         <textarea id="mud-sms-text" placeholder="短信内容（Enter 发送，Shift+Enter 换行）" rows="1"></textarea>
@@ -53,12 +68,32 @@ return view.extend({
 		M.localize(root);
 		this.Q = function(id) { return root.querySelector('#mud-' + id); };
 		this.sel = null;          /* 当前会话的 peer */
-		this.convs = {};          /* peer -> {msgs:[], unread:n} */
+		this.convs = Object.create(null);
+		this.cache = Object.create(null);
+		this._simKey = this._sig = null;
+		this.updateSIMs(info || {});
 		this.wire(root);
 		this.reload();
-		M.simSelector(root);
-		this.watchJob(true);
+		this.resumeJob();
 		return root;
+	},
+
+	updateSIMs: function(info) {
+		this.info = info;
+		this.slots = info.slots === 2 ? ['0', '1'] : ['0'];
+		var labels = this.slots.map(function(slot) { return M.slotName(slot, info); });
+		var defaultSlot = this.slots.length === 1 ? '0' : dataSlot(info);
+		var key = JSON.stringify([defaultSlot, labels]);
+		if (key === this._simKey) return;
+		this._simKey = key;
+		var select = this.Q('sms-send-slot'), previous = select.value;
+		this.Q('sms-send-card').hidden = this.slots.length === 1;
+		select.replaceChildren(E('option', { value: 'auto' },
+			M.translate('默认发送卡') + ' · ' + labels[Number(defaultSlot)]));
+		this.slots.forEach(function(slot) {
+			select.appendChild(E('option', { value: slot }, labels[Number(slot)]));
+		});
+		select.value = this.slots.includes(previous) ? previous : 'auto';
 	},
 
 	wire: function(root) {
@@ -66,22 +101,35 @@ return view.extend({
 
 		this.Q('sms-refresh').onclick = function() { self.reload(); };
 		/* 每 5 s 自动刷新（纯本地池读）；打开中的会话随 build() 重渲染，滚动位置保持 */
-		poll.add(function() { return self.reload(); }, 5);
+		function update() {
+			if (!root.isConnected) { poll.remove(update); return; }
+			return self.reload();
+		}
+		poll.add(update, 5);
 		this.Q('sms-sync').onclick = function() {
 			var btn = this;
 			M.busy(btn, true);
 			M.toast('正在后台从 SIM 同步（AT+CMGL）…', { type: 'busy' });
-			L.resolveDefault(M.callSmsSync()).then(function() {
+			Promise.all(self.slots.map(function(slot) { return L.resolveDefault(M.callSmsSync(slot), {}); })).then(function(results) {
 				M.busy(btn, false);
-				M.toast('SIM 同步已开始，几秒后自动刷新。', { type: 'success' });
+				if (results.every(function(r) { return r && r.started; }))
+					M.toast('SIM 同步已开始，几秒后自动刷新。', { type: 'success' });
+				else self.note('部分卡槽未能启动同步。', 'error');
 				setTimeout(function() { self.reload(); }, 8000);
 			});
 		};
 		this.Q('sms-clear').onclick = function() {
-			M.confirmBox('清空本地短信池', '只删本地文件，SIM 上的不动。', { danger: true, okText: '清空' })
+			M.confirmBox('清空本地短信池', self.slots.length === 2 ? '清空两张卡的本地短信，SIM 卡上的短信会保留。' :
+				'只删本地文件，SIM 上的不动。', { danger: true, okText: '清空' })
 				.then(function(go) {
 					if (!go) return;
-					L.resolveDefault(M.callSmsDel('all')).then(function() { self.sel = null; self.reload(); });
+					Promise.all(self.slots.map(function(slot) { return L.resolveDefault(M.callSmsDel('all', '0', slot), {}); })).then(function(results) {
+						if (results.some(function(r) { return !r || !r.ok; })) self.note('删除失败', 'error');
+						self.cache = Object.create(null);
+						self.sel = null;
+						self.Q('sms-msgs').replaceChildren();
+						self.reload();
+					});
 				});
 		};
 		this.Q('sms-send').onclick = function() { self.send(); };
@@ -96,7 +144,7 @@ return view.extend({
 	},
 
 	/* 删除走气泡右上角的垃圾桶图标，多选对话框区分「仅本地 / 本地+SIM」 */
-	delMsg: function(id) {
+	delMsg: function(message) {
 			var self = this;
 			M.choiceBox('删除这条短信', '删除后不可恢复。',
 				[ { label: '取消', value: null },
@@ -104,10 +152,10 @@ return view.extend({
 				  { label: '本地 + SIM', value: 'sim', danger: true } ])
 				.then(function(choice) {
 					if (!choice) return;
-					L.resolveDefault(M.callSmsDel(id, choice === 'sim')).then(function(r) {
+					L.resolveDefault(M.callSmsDel(message.id, choice === 'sim' ? '1' : '0', message.slot)).then(function(r) {
 						r = r || {};
-						if (r.ok === false) { self.note(M.translate('删除失败') + (r.error ? ': ' + r.error : ''), 'error'); return; }
-						delete self.cache[id];
+						if (!r.ok) { self.note(M.translate('删除失败') + (r.error ? ': ' + r.error : ''), 'error'); return; }
+						delete self.cache[messageKey(message)];
 						self.note(choice === 'sim' ? '已删除（本地 + SIM）' : '已删除（仅本地）', 'success');
 						self.reload();
 					});
@@ -117,24 +165,40 @@ return view.extend({
 	/* 动态提示统一走顶部 toast；页面底部那行只保留静态帮助文案 */
 	note: function(t, type) { M.toast(t, { type: type || 'info' }); },
 
-	watchJob: function(quiet) {
+	resumeJob: function() {
+		var self = this;
+		this._resuming = true;
+		Promise.all(this.slots.map(function(slot) {
+			return L.resolveDefault(M.callSmsJob(slot), {}).then(function(status) {
+				return status && status.running ? slot : null;
+			});
+		})).then(function(slots) {
+			var running = slots.find(function(slot) { return slot !== null; });
+			if (running != null) {
+				self.note('发送中…', 'busy');
+				self.watchJob(running);
+			}
+		}).finally(function() { self._resuming = false; });
+	},
+
+	watchJob: function(slot) {
 		if (this._jobWatch) return;
 		this._jobWatch = true;
-		var self = this, btn = this.Q('sms-send'), announced = !quiet;
-		var slot = M.selectedSlot(), started = Date.now();
+		var self = this, btn = this.Q('sms-send');
+		var started = Date.now();
 		var stop = function() { self._jobWatch = false; M.busy(btn, false); };
+		M.busy(btn, true);
 		var tick = function() {
 			if (!btn.isConnected) { stop(); return; }
 			M.callSmsJob(slot).then(function(j) {
 				if (!btn.isConnected) { stop(); return; }
 				if (j && j.running && Date.now() - started < 120000) {
-					if (!announced) { M.busy(btn, true); self.note('发送中…', 'busy'); announced = true; }
 					setTimeout(tick, 1000); return;
 				}
 				stop();
-				if (j && j.done && announced) self.sent(j);
-				else if (announced) self.note('调用失败', 'error');
-			}, function() { stop(); if (announced) self.note('调用失败', 'error'); });
+				if (j && j.done) self.sent(j);
+				else self.note('调用失败', 'error');
+			}, function() { stop(); self.note('调用失败', 'error'); });
 		};
 		tick();
 	},
@@ -151,7 +215,7 @@ return view.extend({
 	},
 
 	send: function() {
-		if (this._sending || this._jobWatch) return;
+		if (this._sending || this._jobWatch || this._resuming) return;
 		var self = this;
 		var num = (this.Q('sms-num').value || '').trim();
 		var text = (this.Q('sms-text').value || '').replace(/\s+$/, '');
@@ -160,47 +224,80 @@ return view.extend({
 		this._sending = true;
 		M.busy(btn, true);
 		this.note('发送中…', 'busy');
-		L.resolveDefault(M.callSmsSend(num, text)).then(function(r) {
+		var selection = this.Q('sms-send-slot').value;
+		var slot;
+		M.callSimGet().then(function(info) {
+			if (!info || (info.slots !== 1 && info.slots !== 2)) throw new Error('SIM status unavailable');
+			var allowed = info.slots === 2 ? ['0', '1'] : ['0'];
+			slot = selection === 'auto' ? dataSlot(info) : selection;
+			if (allowed.length === 1) slot = '0';
+			if (!allowed.includes(slot)) throw new Error('Invalid send slot');
+			return M.callSmsSend(num, text, slot);
+		}).then(function(r) {
 			self._sending = false;
 			r = r || {};
-			if (r.ok && r.job) { self.watchJob(false); return; }
+			if (r.ok && r.job) { self.watchJob(slot); return; }
 			M.busy(btn, false);
 			self.sent(r);
 		}, function() { self._sending = false; M.busy(btn, false); self.note('调用失败', 'error'); });
 	},
 
-	/* 聚合池子里的几页，按联系人分组 */
+	/* 两个本地池的记录分别分页。短信 ID 只在其所属池内唯一。 */
 	reload: function() {
+		if (this._loading) return this._loading;
 		var self = this;
-		var all = [], page = 1;
-		var step = function() {
-			return L.resolveDefault(M.callSmsList(page)).then(function(r) {
-				r = r || {};
-				if (r.error) {
-					self.Q('sms-convs').innerHTML = '<div class="mud-note">' + M.esc(r.error) + '</div>';
-					return;
-				}
-				all = all.concat(r.msgs || []);
-				var pages = r.pages || 1;
-				if (page < pages && page < MAX_PAGES) { page++; return step(); }
-				self.stat = r;
-					self.build(all);
+		function readSlot(slot) {
+			var messages = [], first;
+			function readPage(page) {
+				return M.callSmsList(String(page), slot).then(function(r) {
+					if (!r || r.error || !Array.isArray(r.msgs)) throw new Error('Unable to read SMS');
+					if (page === 1) first = r;
+					r.msgs.forEach(function(m) { messages.push(Object.assign({}, m, { slot: slot })); });
+					if (page < r.pages && page < MAX_PAGES) return readPage(page + 1);
+					return { slot: slot, stat: first, messages: messages };
+				});
+			}
+			return readPage(1).catch(function() {
+				return { slot: slot, stat: first, messages: messages, error: true };
 			});
-		};
-		return step();
+		}
+		this._loading = L.resolveDefault(M.callSimGet(), this.info).then(function(info) {
+			self.updateSIMs(info);
+			return Promise.all(self.slots.map(readSlot));
+		}).then(function(results) {
+			self.stats = results;
+			self.build(results.reduce(function(messages, result) {
+				return messages.concat(result.messages);
+			}, []).sort(newerFirst));
+		}).finally(function() { self._loading = null; });
+		return this._loading;
 	},
 
 	build: function(all) {
 		var self = this;
 		/* 5 秒轮询的防闪烁：数据签名没变（无新消息、无未读状态翻转）就完全
 		 * 不重绘——整块 innerHTML 重建 + 全文异步回填会产生肉眼可见的闪烁 */
-		var sig = (this.stat && this.stat.total) + '|' +
-			(this.stat && this.stat.sim_used) + '/' + (this.stat && this.stat.sim_total) + '|' + all.map(function(m) {
-			return m.id + ':' + m.status;
-		}).join(',');
+		var capacity = [], full = false;
+		var total = 0, unread = 0;
+		this.stats.forEach(function(result) {
+			var name = M.slotName(result.slot, self.info);
+			var st = result.stat;
+			if (result.error) capacity.push(name + ' · ' + M.translate('短信服务暂不可用'));
+			if (!st) return;
+			total += st.total || 0;
+			unread += st.unread || 0;
+			if (st.sim_total > 0 && st.sim_seen && Date.now() / 1000 - st.sim_seen < 120) {
+				full = full || st.sim_used >= st.sim_total;
+				capacity.push(name + ' · ' + M.translate('SIM 存储') + ' ' + st.sim_used + '/' + st.sim_total);
+			}
+		});
+		if (full) capacity.push(M.translate('SIM 存储已满；自动归档尚未释放空间，请检查短信服务。'));
+		var sig = [this._simKey, total, unread, capacity.join('|'), all.map(function(m) {
+			return messageKey(m) + ':' + m.status;
+		}).join(',')].join('|');
 		if (sig === this._sig) return;
 		this._sig = sig;
-		this.convs = {};
+		this.convs = Object.create(null);
 		all.forEach(function(m) {
 			var peer = m.peer || '?';
 			if (!self.convs[peer]) self.convs[peer] = { msgs: [], unread: 0 };
@@ -208,21 +305,19 @@ return view.extend({
 			if (m.status === 'unread') self.convs[peer].unread++;
 		});
 		var peers = Object.keys(this.convs).sort(function(a, b) {
-			var ma = self.convs[a].msgs[0], mb = self.convs[b].msgs[0];
-			return (mb && mb.time || '').localeCompare(ma && ma.time || '');
+			return newerFirst(self.convs[a].msgs[0], self.convs[b].msgs[0]);
 		});
-		var st = this.stat || {};
-		this.Q('sms-stat').textContent = M.translate('· ' + (st.total || all.length) + ' 条' +
-			(st.unread ? '，' + st.unread + ' 条未读' : '') + ' · ' + peers.length + ' 个会话');
+		this.Q('sms-stat').textContent = M.translate('· ' + total + ' 条' +
+			(unread ? '，' + unread + ' 条未读' : '') + ' · ' + peers.length + ' 个会话');
 		var cap = this.Q('sms-capacity');
-		var fresh = st.sim_seen && (Date.now() / 1000 - st.sim_seen < 120);
-		cap.style.display = fresh && st.sim_total > 0 ? '' : 'none';
-		if (fresh && st.sim_total > 0) {
-			cap.textContent = M.translate('SIM 存储') + ': ' + st.sim_used + '/' + st.sim_total +
-				(st.sim_used >= st.sim_total ? ' · ' + M.translate('SIM 存储已满；自动归档尚未释放空间，请检查短信服务。') : '');
-			cap.style.color = st.sim_used >= st.sim_total ? 'var(--error,#c93636)' : '';
-		}
+		cap.style.display = capacity.length ? '' : 'none';
+		cap.textContent = capacity.join(' · ');
+		cap.style.color = full ? 'var(--error,#c93636)' : '';
 		var box = this.Q('sms-convs');
+		if (this.sel && !this.convs[this.sel]) {
+			this.sel = null;
+			this.Q('sms-msgs').replaceChildren();
+		}
 		if (!peers.length) {
 			box.innerHTML = '<div class="mud-note" style="margin:6px">' + M.esc(M.translate('池子是空的：收到/发出的短信会出现在这里，或点「从 SIM 同步」。')) + '</div>';
 			return;
@@ -234,21 +329,25 @@ return view.extend({
 				'<div class="n"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + M.esc(p) + '</span>' +
 				(cv.unread ? '<span class="mud-badge">' + cv.unread + '</span>' : '') + '</div>' +
 				'<div class="p">' + M.esc((last.dir === 'mo' ? M.translate('我: ') : '') + (last.preview || '')) + '</div>' +
-				'<div class="p" style="opacity:.7">' + M.esc(last.time || '') + '</div></div>';
+				'<div class="p mud-sms-meta">' + self.simTag(last.slot) + M.esc(last.time || '') + '</div></div>';
 		}).join('');
 		box.querySelectorAll('.mud-conv').forEach(function(el) {
 			el.onclick = function() { self.open(el.getAttribute('data-peer')); };
 		});
-		if (this.sel && this.convs[this.sel]) this.open(this.sel);
+		if (this.sel) this.open(this.sel, true);
 	},
 
-	/* 打开会话：渲染气泡，全文按 id 缓存（首取后不再重拉，重绘不再闪预览） */
-	open: function(peer) {
+	simTag: function(slot) {
+		return '<span class="mud-sms-sim" data-slot="' + slot + '">' + M.esc(M.slotName(slot, this.info)) + '</span>';
+	},
+
+	/* 全文缓存以卡槽与 ID 联合定位。 */
+	open: function(peer, refresh) {
 		var self = this;
 		var keepScroll = this.Q('sms-msgs') ? this.Q('sms-msgs').scrollTop : 0;
 		this.sel = peer;
 		this.cache = this.cache || {};
-		this.Q('sms-num').value = peer.replace(/[^+0-9]/g, '');
+		if (!refresh) this.Q('sms-num').value = peer.replace(/[^+0-9]/g, '');
 		this.Q('sms-convs').querySelectorAll('.mud-conv').forEach(function(el) {
 			el.className = (el.getAttribute('data-peer') === peer ? 'mud-conv sel' : 'mud-conv');
 		});
@@ -258,24 +357,25 @@ return view.extend({
 		cv.msgs.slice().reverse().forEach(function(m) {   /* 旧 -> 新 */
 			var div = document.createElement('div');
 			div.className = 'mud-bub' + (m.dir === 'mo' ? ' out' : '');
-			div.setAttribute('data-id', m.id);
-			var full = self.cache[m.id];
+			var key = messageKey(m);
+			div.setAttribute('data-id', key);
+			var full = self.cache[key];
 			div.innerHTML = '<span class="bd">' + M.esc(full || m.preview || '') +
 				(!full && m.preview && m.preview.length >= 44 ? '…' : '') + '</span>' +
-				'<span class="tm">' + M.esc((m.time || '').split(' ').pop() || '') + '</span>';
+				'<span class="tm mud-sms-meta">' + self.simTag(m.slot) + M.esc((m.time || '').split(' ').pop() || '') + '</span>';
 			msgsEl.appendChild(div);
 			if (!full && m.status === 'unread') div.querySelector('.bd').style.fontWeight = '600';
 			msgsEl.scrollTop = keepScroll;
 			/* 没缓存的才拉全文（本地池读）：拉到后缓存，重绘直接用 */
 			if (!full) {
-				L.resolveDefault(M.callSmsShow(m.id)).then(function(r) {
+				L.resolveDefault(M.callSmsShow(m.id, m.slot)).then(function(r) {
 					r = r || {};
 					if (!r.ok) return;
 					/* show 的输出是头部 + "---" + 正文（单换行，无空行）：
 					 * 按 \n\n 切分会取到空串——气泡被清空的根源 */
 					var body = (r.text || '').split('\n---\n').slice(1).join('\n---\n').trim();
 					if (!body) return;
-					self.cache[m.id] = body;
+					self.cache[key] = body;
 					var bd = div.querySelector('.bd');
 					if (bd && document.contains(div)) {
 						bd.textContent = body;
@@ -291,7 +391,7 @@ return view.extend({
 			del.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
 				'<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/>' +
 				'<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
-			del.onclick = function(ev) { ev.stopPropagation(); self.delMsg(m.id); };
+			del.onclick = function(ev) { ev.stopPropagation(); self.delMsg(m); };
 			div.appendChild(del);
 		});
 		msgsEl.scrollTop = msgsEl.scrollHeight;

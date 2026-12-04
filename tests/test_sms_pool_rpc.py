@@ -52,6 +52,7 @@ esac''')
             self.assertEqual(rows['msgs'][0]['time'],'2026-10-07 12:34:56+08:00')
             self.assertEqual(rows['msgs'][0]['preview'],'hello')
             self.assertEqual(rows['msgs'][0]['peer'],'1234')
+            self.assertGreater(rows['msgs'][0]['received'], 0)
             self.assertEqual(self.call(shell,1)['total'],0)
             self.receive(shell,1)
             self.assertEqual(self.call(shell,1)['msgs'][0]['preview'],'hello')
@@ -68,11 +69,12 @@ esac''')
             for stamp in ('2026-10-01 12:34:56+08:00','2026-10-01 12:34:56-03:30',
                           '26/10/01,12:34:56+32','2026-10-01 12:34:56','?'):
                 f=self.current/'msg/000001'
-                f.write_text('dir: mt\nstatus: unread\nfrom: 12345678901234567890123\nscts: '+stamp+'\n\n中文 "quote" \\path\tpreview\x01\n')
+                f.write_text('dir: mt\nstatus: unread\nfrom: 12345678901234567890123\nscts: '+stamp+'\n\n中文 "quote" \\path\tpreview\x01\nreceived: 999\n')
                 row=self.call(shell)['msgs'][0]
                 self.assertEqual(row['time'],stamp)
                 self.assertEqual(row['peer'],'123456789012345678')
                 self.assertEqual(row['preview'],'中文 "quote" \\path\tpreview\x01')
+                self.assertEqual(row['received'],0)
             f.unlink()
 
     def test_shared_resolver_preserves_explicit_and_custom_adapters(self):

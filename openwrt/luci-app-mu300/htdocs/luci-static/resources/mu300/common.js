@@ -192,13 +192,12 @@ function waitLockJob(started, active, home) {
 	});
 }
 var callSmsHead = scopedRpc({ object: 'mu300status', method: 'sms_head', nobatch: true, expect: { '': {} } });
-var callSmsList = scopedRpc({ object: 'mu300dash', method: 'sms_list', params: [ 'page' ], expect: { '': {} } });
-var callSmsShow = scopedRpc({ object: 'mu300dash', method: 'sms_show', params: [ 'id' ], expect: { '': {} } });
-var callSmsSend = scopedRpc({ object: 'mu300dash', method: 'sms_send', params: [ 'num', 'text' ], expect: { '': {} } }, true);
-var smsJobRpc = rpc.declare({ object: 'mu300dash', method: 'sms_job', params: [ 'slot' ], nobatch: true, expect: { '': {} } });
-function callSmsJob(slot) { return smsJobRpc(slot == null ? selectedSlot() : String(slot)); }
-var callSmsDel  = scopedRpc({ object: 'mu300dash', method: 'sms_delete', params: [ 'id', 'sim' ], expect: { '': {} } }, true);
-var callSmsSync = scopedRpc({ object: 'mu300dash', method: 'sms_sync', expect: { '': {} } }, true);
+var callSmsList = rpc.declare({ object: 'mu300dash', method: 'sms_list', params: [ 'page', 'slot' ], expect: { '': {} } });
+var callSmsShow = rpc.declare({ object: 'mu300dash', method: 'sms_show', params: [ 'id', 'slot' ], expect: { '': {} } });
+var callSmsSend = rpc.declare({ object: 'mu300dash', method: 'sms_send', params: [ 'num', 'text', 'slot' ], expect: { '': {} } });
+var callSmsJob = rpc.declare({ object: 'mu300dash', method: 'sms_job', params: [ 'slot' ], nobatch: true, expect: { '': {} } });
+var callSmsDel = rpc.declare({ object: 'mu300dash', method: 'sms_delete', params: [ 'id', 'sim', 'slot' ], expect: { '': {} } });
+var callSmsSync = rpc.declare({ object: 'mu300dash', method: 'sms_sync', params: [ 'slot' ], expect: { '': {} } });
 var callForwardGet = rpc.declare({ object: 'mu300dash', method: 'forward_get', params: [ 'profile' ], expect: { '': {} } });
 var callForwardStatus = rpc.declare({ object: 'mu300dash', method: 'forward_status', params: [ 'profile' ], expect: { '': {} } });
 var callForwardSet = rpc.declare({ object: 'mu300dash', method: 'forward_set', params: [ 'payload' ], expect: { '': {} } });
@@ -809,6 +808,10 @@ var DASH_I18N = {
 	'短信过长，未发送': ['SMS too long; not sent', 'SMS çok uzun; gönderilmedi'],
 	'设备保存失败': ['Device storage failed', 'Cihaza kaydedilemedi'],
 	'短信服务暂不可用': ['SMS service temporarily unavailable', 'SMS hizmeti geçici olarak kullanılamıyor'],
+	'发送卡': ['Send from', 'Gönderen SIM'],
+	'默认发送卡': ['Default SIM', 'Varsayılan SIM'],
+	'部分卡槽未能启动同步。': ['Sync could not start for every SIM.', 'Tüm SIM kartlarda eşitleme başlatılamadı.'],
+	'清空两张卡的本地短信，SIM 卡上的短信会保留。': ['Clear local messages for both SIMs. Messages on the cards are kept.', 'İki SIM kartın yerel mesajları silinir. Kartlardaki mesajlar korunur.'],
 	'配置无效': ['Invalid configuration', 'Geçersiz yapılandırma'],
 	'目标地址无效': ['Invalid destination', 'Geçersiz hedef adresi'],
 	'投递失败，请检查配置和设备网络': ['Delivery failed; check the settings and device network', 'Teslimat başarısız; ayarları ve cihaz ağını kontrol edin'],
@@ -2035,10 +2038,10 @@ function watchSms() {
 		Promise.resolve(callSmsHead()).then(function(head) {
 			if (!head || head.error) throw new Error(head && head.error || 'Unable to read SMS state');
 			if (Number(selectedSlot()) !== slot) return null;
-			if (head.adapter === true) return callSmsList(1);
+			if (head.adapter === true) return callSmsList('1', String(slot));
 			var signature = JSON.stringify(head);
 			if (smsWatch.heads[slot] === signature) return null;
-			return callSmsList(1).then(function(list) { smsWatch.heads[slot] = signature; return list; });
+			return callSmsList('1', String(slot)).then(function(list) { smsWatch.heads[slot] = signature; return list; });
 		}).then(function(r) {
 			if (!r) return;
 			r = r || {};
