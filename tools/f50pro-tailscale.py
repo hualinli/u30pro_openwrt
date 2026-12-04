@@ -8,6 +8,7 @@ import tempfile
 
 TOP = Path(__file__).resolve().parents[1]
 PACKAGES = ('tailscale', 'luci-app-tailscale-community', 'luci-i18n-tailscale-community-zh-cn')
+HOSTNAME = 'f50pro-openwrt'
 MENU = 'usr/share/luci/menu.d/luci-app-tailscale-community.json'
 FILES = (
     'usr/sbin/tailscaled', 'etc/init.d/tailscale', 'etc/config/tailscale',
@@ -32,7 +33,7 @@ def root_files(root):
 
 def audit(root):
     recorded = json.loads((root/RECEIPT).read_text())
-    if recorded != {'apks': inputs(), 'files': root_files(root)}:
+    if recorded != {'apks': inputs(), 'hostname': HOSTNAME, 'files': root_files(root)}:
         raise ValueError('Prepared Tailscale payload differs from its receipt; run finish')
     package_db = (root/'lib/apk/db/installed').read_text().splitlines()
     if not {'P:'+name for name in (*PACKAGES, 'f50pro-kernel-tun')}.issubset(package_db) or 'P:kmod-tun' in package_db:
@@ -65,7 +66,9 @@ def install(root, work, kernel, image, target):
                         *('/downloads/'+path.name for path in apks)], check=True)
     target('uci -c /target/etc/config set tailscale.settings.service_enabled=0; '
            'uci -c /target/etc/config set tailscale.settings.dns_mode=disabled; '
-           'uci -c /target/etc/config commit tailscale')
+           f'uci -c /target/etc/config set tailscale.settings.hostname={HOSTNAME}; '
+           'uci -c /target/etc/config commit tailscale; '
+           f'test "$(uci -c /target/etc/config get tailscale.settings.hostname)" = {HOSTNAME}')
     state = root/'etc/tailscale'
     state.mkdir(mode=0o700, exist_ok=True)
     state.chmod(0o700)
@@ -73,4 +76,4 @@ def install(root, work, kernel, image, target):
         raise ValueError('Tailscale runtime state cannot be packaged')
     receipt = root/RECEIPT
     receipt.parent.mkdir(parents=True, exist_ok=True)
-    receipt.write_text(json.dumps({'apks': assets, 'files': root_files(root)}, indent=2)+'\n')
+    receipt.write_text(json.dumps({'apks': assets, 'hostname': HOSTNAME, 'files': root_files(root)}, indent=2)+'\n')

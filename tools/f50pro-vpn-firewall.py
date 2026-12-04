@@ -1,6 +1,18 @@
-"""Configure one-way IPv4 forwarding from the F50 Pro LAN to its VPNs."""
+"""Configure LAN-to-VPN forwarding and VPN access to F50 Pro management."""
 
 DEVICES = {'tailscale': 'tailscale0', 'easytier': 'tun0'}
+
+
+def management_defaults(name):
+    rule = f'firewall.f50pro_{name}_management'
+    return (
+        f'{rule}=rule',
+        f"{rule}.name='Allow-{name}-management'",
+        f"{rule}.src='{name}'",
+        f"{rule}.proto='tcp'",
+        f"{rule}.dest_port='22 80 443'",
+        f"{rule}.target='ACCEPT'",
+    )
 
 
 def defaults(name, device):
@@ -19,6 +31,7 @@ def defaults(name, device):
         f"{forward}.family='ipv4'",
         f"{forward}.src='lan'",
         f"{forward}.dest='{name}'",
+        *management_defaults(name),
     )
 
 
@@ -27,7 +40,9 @@ def audit(target):
     for name, device in DEVICES.items():
         zone = f'firewall.f50pro_{name}'
         forward = f'firewall.f50pro_lan_{name}'
-        prefixes = (zone + '=', zone + '.', forward + '=', forward + '.')
+        management = f'firewall.f50pro_{name}_management'
+        prefixes = tuple(section + separator for section in (zone, forward, management)
+                         for separator in ('=', '.'))
         actual = set()
         for line in config:
             key, _, value = line.partition('=')
@@ -35,7 +50,7 @@ def audit(target):
                     or (key.endswith('.device') and f"'{device}'" in value.split())):
                 actual.add(line)
         if actual != set(defaults(name, device)):
-            raise ValueError(f'Prepared {name} firewall differs from the one-way LAN IPv4 defaults; run finish')
+            raise ValueError(f'Prepared {name} firewall differs from the VPN defaults; run finish')
 
 
 def install(target):
