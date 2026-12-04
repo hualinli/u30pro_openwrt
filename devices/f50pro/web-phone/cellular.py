@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Gate web-phone operations through the installed NR0 subscriber and AT owner."""
+"""Validate web phone actions through the existing AT owner."""
 import argparse
 import csv
 import json
@@ -9,7 +9,6 @@ import runpy
 import signal
 import subprocess
 import sys
-import threading
 import time
 
 MODEM = '/usr/libexec/unisoc-modem'
@@ -34,69 +33,9 @@ def poll(owner, slot, match, *, attempts=12):
     raise RuntimeError('The modem did not confirm the call')
 
 
-def card_sources():
-    switching = Path('/run/mu300/sim-sequence')
-    if switching.exists():
-        return [None, None]
-    try:
-        data = json.loads(subprocess.check_output(
-            ['/opt/mu300/bin/mu300-physical-sim', 'status'], timeout=3))
-    except ERRORS:
-        return [None, None]
-    sources = data.get('logical_cards')
-    if (data.get('model') != 'f50pro' or not data.get('supported') or
-            not isinstance(sources, list) or len(sources) != 2 or switching.exists()):
-        return [None, None]
-    return [card if type(card) is int and card in range(5) else None for card in sources]
-
-
 def require_card(slot, source):
-    if source is None or card_sources()[slot] != source:
+    if source is None or OWNER['card_sources']()[slot] != source:
         raise RuntimeError('Physical SIM changed or is unavailable')
-
-
-def watch(owner):
-    changed = threading.Event()
-    stopped = threading.Event()
-    with subprocess.Popen(['ucode', f'{MODEM}/call-notify-events.uc'], stdout=subprocess.PIPE,
-                          text=True) as listener:
-        def read():
-            try:
-                for obj in OWNER['event_objects'](listener.stdout):
-                    if obj.get('ready') is True or OWNER['voice_hint'](obj):
-                        changed.set()
-            finally:
-                stopped.set()
-                changed.set()
-
-        threading.Thread(target=read, daemon=True).start()
-        previous_sources = [None, None]
-        try:
-            while True:
-                event = changed.wait(4)
-                if stopped.is_set():
-                    raise RuntimeError('Modem event listener terminated')
-                if event:
-                    changed.clear()
-                sources = card_sources()
-                if not event and sources == previous_sources:
-                    continue
-                slots = [None, None]
-                for slot, source in enumerate(sources):
-                    if source is None:
-                        continue
-                    try:
-                        slots[slot] = snapshot(owner, slot)
-                    except ERRORS:
-                        pass
-                confirmed = card_sources()
-                for slot, source in enumerate(sources):
-                    if confirmed[slot] != source:
-                        slots[slot] = None
-                print(json.dumps({'sims': slots, 'sources': confirmed}), flush=True)
-                previous_sources = sources
-        finally:
-            listener.terminate()
 
 
 def command(owner, action, slot, source, target, number, direction):
@@ -128,9 +67,9 @@ def command(owner, action, slot, source, target, number, direction):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('watch', 'dial', 'answer', 'hangup'))
-    parser.add_argument('--slot', type=int, choices=(0, 1))
-    parser.add_argument('--source', type=int, choices=range(5))
+    parser.add_argument('action', choices=('dial', 'answer', 'hangup'))
+    parser.add_argument('--slot', type=int, choices=(0, 1), required=True)
+    parser.add_argument('--source', type=int, choices=range(5), required=True)
     parser.add_argument('--target', default='')
     parser.add_argument('--number', default='')
     parser.add_argument('--direction', default='', choices=('', 'incoming', 'outgoing'))
@@ -138,15 +77,10 @@ def main():
     if Path('/etc/mu300/model').read_text().strip() != 'f50pro':
         raise RuntimeError('F50 Pro required')
     owner = OWNER['ModemOwner'](True)
-    if args.action == 'watch':
-        watch(owner)
-    else:
-        if args.slot is None or args.source is None:
-            parser.error('--slot and --source required')
-        row = command(owner, args.action, args.slot, args.source, args.target, args.number, args.direction)
-        require_card(args.slot, args.source)
-        row['source'] = args.source
-        print(json.dumps(row))
+    row = command(owner, args.action, args.slot, args.source, args.target, args.number, args.direction)
+    require_card(args.slot, args.source)
+    row['source'] = args.source
+    print(json.dumps(row))
 
 
 if __name__ == '__main__':

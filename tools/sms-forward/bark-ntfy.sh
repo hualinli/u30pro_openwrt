@@ -36,15 +36,15 @@ def load_targets(path):
     return targets
 
 
-def publish(target, sender, body):
+def publish(target, bark_title, ntfy_title, body):
     name, url, token = target
     if name == "bark":
-        payload = json.dumps({"title": "F50 Pro 短信 · " + sender, "body": body,
+        payload = json.dumps({"title": bark_title, "body": body,
                               "group": "F50Pro"}, ensure_ascii=False)
         headers = {"Content-Type": "application/json; charset=utf-8"}
     else:
         payload = body
-        headers = {"Content-Type": "text/plain; charset=utf-8", "Title": "F50 Pro SMS"}
+        headers = {"Content-Type": "text/plain; charset=utf-8", "Title": ntfy_title}
         if token:
             headers["Authorization"] = "Bearer " + token
     try:
@@ -72,18 +72,27 @@ def main():
         if args.check:
             return 0
         event = json.load(sys.stdin)
-        if event.get("kind") not in ("sms", "test"):
+        kind = event.get("kind")
+        if kind not in ("sms", "test", "call"):
             return 0
         sender = str(event.get("from") or "未知")
         date = str(event.get("time") or "未知")
-        sim = event.get("sim")
-        slot = f"\n卡槽：SIM {sim}" if sim in (1, 2) else ""
-        body = f"发件人：{sender}\n时间：{date}{slot}\n\n" + str(event.get("text", ""))
+        if kind == "call":
+            bark_title = "F50 Pro 来电 · " + sender
+            ntfy_title = "F50 Pro Incoming Call"
+            # The forwarding service already renders the physical SIM label.
+            body = str(event.get("text") or f"{sender} 来电了") + f"\n时间：{date}"
+        else:
+            bark_title = "F50 Pro 短信 · " + sender
+            ntfy_title = "F50 Pro SMS"
+            sim = event.get("sim")
+            slot = f"\n卡槽：SIM {sim}" if sim in (1, 2) else ""
+            body = f"发件人：{sender}\n时间：{date}{slot}\n\n" + str(event.get("text", ""))
     except (OSError, ValueError, AttributeError, KeyError, TypeError):
         print("Invalid SMS forwarding configuration or input", file=sys.stderr)
         return 2
     with ThreadPoolExecutor(max_workers=len(targets)) as pool:
-        jobs = [pool.submit(publish, target, sender, body) for target in targets]
+        jobs = [pool.submit(publish, target, bark_title, ntfy_title, body) for target in targets]
         results = [job.result() for job in jobs]
     return 0 if all(results) else 1
 

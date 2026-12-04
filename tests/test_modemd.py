@@ -797,10 +797,18 @@ class ModemdUbus(Base):
                                     stdout=subprocess.PIPE, text=True, bufsize=1)
         self.procs.append(listener)
         time.sleep(.3)
-        alerts, views = [], []
+        alerts, views, snapshots = [], [], []
         calls = notify.Calls(lambda item: alerts.append(dict(item)) or True,
                              lambda rows: views.append(rows), lambda: {})
         owner = notify.ModemOwner(True)
+
+        def consume(frame):
+            snapshots.append(frame)
+            for slot, rows in enumerate(frame['sims']):
+                if rows is not None:
+                    calls.update(rows, (slot,))
+
+        monitor = notify.CallMonitor(owner, consume, lambda: [4, 3])
 
         def rpc(obj, method, data=None):
             return self.ubus('call', obj, method, json.dumps(data or {}))
@@ -811,8 +819,7 @@ class ModemdUbus(Base):
             event = json.loads(listener.stdout.readline())
             self.assertEqual(event['mu300.modem.urc'], {'channel':'stty_nr0','line':expected})
             self.assertTrue(notify.voice_hint(event))
-            for slot in (0, 1):
-                calls.update(owner.snapshot(slot), (slot,))
+            monitor.refresh(force=True)
 
         def snapshot(target):
             for slot in (0, 1):
@@ -835,10 +842,15 @@ class ModemdUbus(Base):
             release.join()
             for slot, hint in ((0, '+CRING: VOICE'), (1, 'RING')):
                 snapshot(slot)
+                before = len(self.bridge.tx)
                 self.bridge.rx('stty_nr0', hint)
                 observe(hint)
                 self.assertEqual(alerts[-1]['card'], slot)
                 self.assertEqual(views[-1][0]['number'], f'+1234{slot}')
+                self.assertEqual(snapshots[-1]['sims'][slot][0]['number'], f'+1234{slot}')
+                self.assertEqual([cmd.strip() for _, cmd in self.bridge.tx[before:]
+                                  if cmd.endswith(';+CLCC\r')],
+                                 ['AT+SPACTCARD=0;+CLCC', 'AT+SPACTCARD=1;+CLCC'])
                 count = len(alerts)
                 self.bridge.rx('stty_nr0', hint); observe(hint)
                 self.assertEqual(len(alerts), count, 'repeated ring sent a duplicate alert')

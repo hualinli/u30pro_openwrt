@@ -72,6 +72,23 @@ actual=$(ucode -e "import { readfile } from 'fs'; print(json(readfile(ARGV[0])).
 [ "$(status_only shared | jsonfilter -e '@.status.history[0].result')" = sent ]
 ! grep -Eq '123456|10010|notify.sh' "$HISTORY"
 
+rm "$base/capture/bark" "$base/capture/ntfy"
+export MU300_CALL_RUNTIME=$base/calls
+event='{"id":"0123456789abcdef0123456789abcdef","card":1,"number":"+12345","labels":{"zh":"外置卡1","en":"External SIM 1","tr":"Harici SIM 1"}}'
+printf '%s\n' "$event" | process_call_event
+[ ! -e "$base/capture/bark" ]
+reply=$(printf '%s' '{"enabled":1,"method":"script","script_name":"notify.sh","call_forward_enabled":1}' | set_config)
+[ "$(printf '%s' "$reply" | jsonfilter -e '@.ok')" = 1 ]
+printf '%s\n' "$event" | process_call_event
+printf '%s\n' "$event" | process_call_event
+cmp "$base/capture/bark" "$base/capture/ntfy"
+[ "$(wc -l < "$base/capture/bark")" = 1 ]
+[ "$(jsonfilter -i "$base/capture/bark" -e '@.kind')" = call ]
+[ "$(jsonfilter -i "$base/capture/bark" -e '@.from')" = +12345 ]
+[ "$(jsonfilter -i "$base/capture/bark" -e '@.text')" = '外置卡1：+12345 来电了' ]
+[ "$(status_only shared | jsonfilter -e '@.status.history[0].kind')" = call ]
+! grep -Eq '12345|外置卡' "$HISTORY"
+
 printf '%s\n' 'exit 23' > /etc/sms-forward.d/fail.sh
 chmod 644 /etc/sms-forward.d/fail.sh
 script_name=fail.sh
@@ -87,4 +104,4 @@ if deliver test NMS ''; then exit 1; fi
 [ "$DELIVER_RESULT" = script_timeout ]
 sleep 3
 [ ! -e "$base/capture/escaped" ]
-echo 'PASS custom script config, input JSON, source SIM, permissions, deduplication, failure and timeout'
+echo 'PASS custom script config, SMS and call JSON, source SIM, permissions, deduplication, failure and timeout'

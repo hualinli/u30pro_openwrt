@@ -114,9 +114,16 @@ def audit(root, work):
         if (path.is_symlink() or not path.is_file() or path.read_bytes() != source.read_bytes() or
                 path.stat().st_mode & 0o777 != mode):
             raise ValueError('Prepared web phone payload differs from the build: '+str(name))
-    link = root/'etc/rc.d/S97f50pro-web-phone'
-    if not link.is_symlink() or os.readlink(link) != '../init.d/f50pro-web-phone':
-        raise ValueError('Prepared web phone service is not enabled')
+    for order, name in (('96', 'unisoc-sms-forward'), ('97', 'f50pro-web-phone')):
+        link = root/'etc/rc.d'/('S'+order+name)
+        if not link.is_symlink() or os.readlink(link) != '../init.d/'+name:
+            raise ValueError('Prepared phone service is not enabled: '+name)
+    overlay = TOP/'openwrt/luci-app-mu300/root'
+    for name in ('usr/libexec/unisoc-modem/call-notify', 'usr/libexec/unisoc-modem/call-notify-events.uc',
+                 'etc/init.d/unisoc-sms-forward'):
+        path = root/name
+        if path.is_symlink() or not path.is_file() or path.read_bytes() != (overlay/name).read_bytes():
+            raise ValueError('Prepared call observer differs from source: '+name)
 
 
 if __name__ == '__main__':

@@ -1,11 +1,77 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestSharedSnapshotsRecordMissedCall(t *testing.T) {
+	// Keep the path short enough for a Unix socket on macOS as well as Linux.
+	dir, err := os.MkdirTemp("/tmp", "phone-watch-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "snapshots.sock")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	_ = listener.SetDeadline(time.Now().Add(3 * time.Second))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	p := &phone{ctx: ctx, history: loadJournal(filepath.Join(dir, "history.json"))}
+	go func() {
+		defer close(done)
+		p.watchModem(path)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	conn, err := listener.AcceptUnix()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
+	source := 3
+	encoder := json.NewEncoder(conn)
+	ring := modemState{
+		Sources: [2]*int{nil, &source},
+		Sims: [2][]call{nil, {{Key: "1:1", Slot: 1, Direction: "incoming",
+			State: "ringing-in", Number: "+12345"}}},
+	}
+	if err := encoder.Encode(ring); err != nil {
+		t.Fatal(err)
+	}
+	ring.Sims[1] = []call{}
+	if err := encoder.Encode(ring); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		p.mu.Lock()
+		entries := append([]historyEntry(nil), p.history.entries...)
+		p.mu.Unlock()
+		if len(entries) == 1 {
+			entry := entries[0]
+			if entry.Kind != "missed" || entry.Number != "+12345" ||
+				entry.Source == nil || *entry.Source != 3 {
+				t.Fatalf("incorrect missed call: %+v", entry)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the shared stream did not produce a missed-call record")
+}
 
 func TestDialFormatsAndPhysicalCard(t *testing.T) {
 	for _, input := range []string{"13800138000", "138 0013 8000", "+8613800138000", "8613800138000", "008613800138000"} {

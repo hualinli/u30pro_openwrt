@@ -491,22 +491,22 @@ func (p *phone) observe(state modemState) {
 	p.updateMedia(s)
 }
 
-func (p *phone) watchModem() {
+func (p *phone) watchModem(path string) {
+	dialer := net.Dialer{Timeout: 2 * time.Second}
 	for p.ctx.Err() == nil {
-		cmd := exec.Command("python3", filepath.Join(p.helpers, "cellular.py"), "watch")
-		cmd.Stderr = os.Stderr
-		out, err := cmd.StdoutPipe()
-		if err == nil && cmd.Start() == nil {
-			stop := context.AfterFunc(p.ctx, func() { _ = cmd.Process.Signal(syscall.SIGTERM) })
-			scanner := bufio.NewScanner(out)
+		conn, err := dialer.DialContext(p.ctx, "unix", path)
+		if err == nil {
+			stop := context.AfterFunc(p.ctx, func() { _ = conn.Close() })
+			scanner := bufio.NewScanner(conn)
+			scanner.Buffer(make([]byte, 4096), 128<<10)
 			for scanner.Scan() {
 				var state modemState
 				if json.Unmarshal(scanner.Bytes(), &state) == nil {
 					p.observe(state)
 				}
 			}
-			_ = cmd.Wait()
 			stop()
+			_ = conn.Close()
 		}
 		p.observe(modemState{})
 		select {
@@ -636,7 +636,7 @@ func run() error {
 	defer owner.Close()
 	defer listener.Close()
 	p := &phone{ctx: ctx, api: api, helpers: *helpers, history: loadJournal(*history)}
-	go p.watchModem()
+	go p.watchModem("/run/unisoc-call-notify/snapshots.sock")
 	server := &http.Server{Handler: http.HandlerFunc(p.handle),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 75 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}

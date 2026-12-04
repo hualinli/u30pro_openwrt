@@ -1,9 +1,8 @@
 #!/usr/bin/python3
-"""Incoming-call presentation, driven by the existing modem owners only.
+"""Shared F50 Pro call observation through the existing modem owners.
 
-E5 consumes the native ModemManager observer's local SSE stream. MU300/Pro
-subscribe to published NR0 hints, then query each explicitly selected SIM on
-the existing command queues. Never open a tty or infer a SIM from NR0.
+Subscribe to published NR0 hints and query each explicitly selected SIM on
+its existing command queue. Share the results with web phone and forwarding.
 """
 import atexit
 import csv
@@ -14,6 +13,7 @@ from pathlib import Path
 import queue
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -27,6 +27,7 @@ RINGING = {'ringing-in', 'waiting'}
 AT_TIMEOUT = 8
 AT_CLIENT = '/opt/mu300/bin/mu300-at'
 HINT = re.compile(r'^(?:RING$|NO CARRIER$|BUSY$|NO ANSWER$|\+CRING:|\+CLIP:|\+CCWA:|\+CLCCS:|\^ORIG:|\^CONF:|\^CONN:|\^CEND:|\^DSCI:)')
+QUERY_ERRORS = (OSError, ValueError, csv.Error, RuntimeError, subprocess.SubprocessError)
 
 
 def voice_hint(message):
@@ -143,11 +144,11 @@ class ModemOwner:
     def snapshot(self, slot):
         return parse_clcc(self.command(slot, '+CLCC'), slot)
 
-    def confirmed_snapshot(self, slot, existing):
+    def confirmed_snapshot(self, slot, had_calls):
         rows = self.snapshot(slot)
         # Vendor CLCC occasionally returns a transient empty success. One
         # bounded confirmation on the SAME event, never a timer or radio reset.
-        if not rows and any(v['card'] == slot for v in existing.values()):
+        if not rows and had_calls:
             rows = self.snapshot(slot)
         return rows
 
@@ -172,6 +173,8 @@ class Calls:
             incoming['number'] = caller_number(incoming.get('number'))
             previous = old.get(key)
             if previous and (previous.get('direction') != incoming['direction'] or
+                (previous.get('source') is not None and incoming.get('source') is not None and
+                 previous['source'] != incoming['source']) or
                 (previous.get('state') not in RINGING and incoming['state'] in RINGING) or
                 (previous.get('number') and incoming['number'] and number_key(previous['number']) != number_key(incoming['number']))):
                 previous = None
@@ -197,11 +200,89 @@ class Calls:
             self.last = presentation
 
 
-def physical():
+def card_sources():
+    switching = Path('/run/mu300/sim-sequence')
+    if switching.exists():
+        return [None, None]
     try:
-        return call('mu300dash', 'sim_get').get('physical') or {}
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return {}
+        data = json.loads(subprocess.check_output(
+            ['/opt/mu300/bin/mu300-physical-sim', 'status'], timeout=3))
+    except QUERY_ERRORS:
+        return [None, None]
+    if not isinstance(data, dict):
+        return [None, None]
+    sources = data.get('logical_cards')
+    if (data.get('model') != 'f50pro' or not data.get('supported') or
+            not isinstance(sources, list) or len(sources) != 2 or switching.exists()):
+        return [None, None]
+    return [card if type(card) is int and card in range(5) else None for card in sources]
+
+
+class CallMonitor:
+    def __init__(self, owner, publish, read_sources=card_sources):
+        self.owner, self.publish, self.read_sources = owner, publish, read_sources
+        self.sources = [None, None]
+        self.last_calls = {}
+
+    def refresh(self, *, force):
+        sources = self.read_sources()
+        if not force and sources == self.sources:
+            return
+        sims = [None, None]
+        for slot, source in enumerate(sources):
+            if source is None:
+                continue
+            previous_source, previous_rows = self.last_calls.get(slot, (None, []))
+            try:
+                sims[slot] = self.owner.confirmed_snapshot(
+                    slot, source == previous_source and bool(previous_rows))
+            except QUERY_ERRORS:
+                # Unavailable is distinct from a verified empty slot.
+                pass
+        confirmed = self.read_sources()
+        for slot, rows in enumerate(sims):
+            if sources[slot] != confirmed[slot]:
+                sims[slot] = None
+            elif rows is not None:
+                self.last_calls[slot] = (sources[slot], rows)
+        # A switch may return to the same mapping before the next check.
+        self.sources = sources if sources == confirmed else None
+        self.publish({'sims': sims, 'sources': confirmed})
+
+
+class SnapshotStream:
+    """One local web-phone subscriber, with the latest snapshot on reconnect."""
+    def __init__(self, listener):
+        self.listener = listener
+        self.lock = threading.Lock()
+        self.client = None
+        self.latest = b''
+
+    def send_latest(self):
+        if self.client is not None and self.latest:
+            try:
+                self.client.sendall(self.latest)
+            except OSError:
+                self.client.close()
+                self.client = None
+
+    def serve(self):
+        while True:
+            try:
+                client, _ = self.listener.accept()
+            except OSError:
+                return
+            client.settimeout(0.25)
+            with self.lock:
+                if self.client is not None:
+                    self.client.close()
+                self.client = client
+                self.send_latest()
+
+    def publish(self, snapshot):
+        with self.lock:
+            self.latest = (json.dumps(snapshot, separators=(',', ':')) + '\n').encode()
+            self.send_latest()
 
 
 def observe_needed():
@@ -249,6 +330,14 @@ def main():
     if Path('/etc/mu300/model').read_text().strip() != 'f50pro':
         raise RuntimeError('F50 Pro runtime required')
     owner = ModemOwner(True)
+    path = RUN / 'snapshots.sock'
+    path.unlink(missing_ok=True)
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(str(path))
+    path.chmod(0o600)
+    listener.listen(1)
+    stream = SnapshotStream(listener)
+    threading.Thread(target=stream.serve, daemon=True).start()
 
     def send(item):
         if not notification_enabled(item['card']):
@@ -289,7 +378,24 @@ def main():
         temporary = RUN / 'state.new'
         temporary.write_text(json.dumps(items))
         temporary.replace(RUN / 'state.json')
-    state = Calls(send, publish, physical, saved, persist)
+    physical = {'model': 'f50pro', 'supported': True, 'logical_cards': [None, None]}
+    state = Calls(send, publish, lambda: physical, saved, persist)
+
+    def consume(snapshot):
+        stream.publish(snapshot)
+        if not observe_needed():
+            return
+        sources = snapshot['sources']
+        physical['logical_cards'] = sources
+        for slot, rows in enumerate(snapshot['sims']):
+            if rows is None:
+                continue
+            try:
+                state.update([dict(row, source=sources[slot]) for row in rows], (slot,))
+            except QUERY_ERRORS:
+                print('call-notify: call observation failed', file=sys.stderr)
+
+    monitor = CallMonitor(owner, consume)
     threading.Thread(target=deliver, daemon=True).start()
 
     def observe():
@@ -311,23 +417,25 @@ def main():
                         # while a previous owner transaction is in progress.
                         if not refresh_pending.is_set():
                             refresh_pending.set()
-                            events.put(('refresh', None))
+                            events.put('refresh')
         finally:
-            events.put(('closed', None))
+            events.put('closed')
 
     threading.Thread(target=observe, daemon=True).start()
+    ready = False
     while True:
-        kind, message = events.get()  # No idle timer or AT polling.
+        try:
+            kind = events.get(timeout=4 if ready else None)
+        except queue.Empty:
+            # Reading the local card mapping can prompt a refresh when it
+            # changes. Stable mappings do not trigger idle AT polling.
+            monitor.refresh(force=False)
+            continue
         if kind == 'closed':
             raise RuntimeError('call event stream closed')
+        ready = True
         refresh_pending.clear()
-        if not observe_needed(): continue
-        for slot in (0, 1):
-            try:
-                rows = owner.confirmed_snapshot(slot, state.items)
-                state.update(rows, (slot,))
-            except (OSError, ValueError, csv.Error, RuntimeError, subprocess.SubprocessError):
-                print('call-notify: call observation failed', file=sys.stderr)
+        monitor.refresh(force=True)
 
 
 if __name__ == '__main__':

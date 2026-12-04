@@ -3,7 +3,9 @@ import importlib.machinery
 import importlib.util
 import io
 import json
+import socket
 import tempfile
+import threading
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -173,11 +175,79 @@ class CallNotifications(unittest.TestCase):
         owner = module.ModemOwner(True)
         rows = [self.row()]
         with patch.object(owner, 'snapshot', side_effect=[[], rows]) as query:
-            self.assertEqual(owner.confirmed_snapshot(0, {'0:1': self.row()}), rows)
+            self.assertEqual(owner.confirmed_snapshot(0, True), rows)
             self.assertEqual(query.call_count, 2)
         with patch.object(owner, 'snapshot', side_effect=[[], RuntimeError('busy')]):
             with self.assertRaises(RuntimeError):
-                owner.confirmed_snapshot(0, {'0:1': self.row()})
+                owner.confirmed_snapshot(0, True)
+
+    def test_one_shared_observation_per_event_and_no_idle_at_polling(self):
+        snapshots = []
+        owner = module.ModemOwner(True)
+        calls = [self.row(slot=1)]
+        with patch.object(owner, 'snapshot', side_effect=[[], calls, [], [], []]) as query:
+            monitor = module.CallMonitor(owner, snapshots.append, lambda: [4, 3])
+            monitor.refresh(force=True)
+            self.assertEqual(snapshots, [{'sims': [[], calls], 'sources': [4, 3]}])
+            self.assertEqual(query.call_count, 2)
+            self.state.update(snapshots[-1]['sims'][1], (1,))
+            self.assertEqual(len(self.alerts), 1)
+            monitor.refresh(force=False)
+            self.assertEqual(query.call_count, 2)
+            # Only the previously active slot needs confirmation on hangup.
+            monitor.refresh(force=True)
+            self.assertEqual([args[0][0] for args in query.call_args_list], [0, 1, 0, 1, 1])
+            self.assertEqual(snapshots[-1]['sims'], [[], []])
+
+    def test_card_switch_and_query_failure_do_not_publish_false_empty(self):
+        owner = Mock()
+        owner.confirmed_snapshot.side_effect = [[self.row()], RuntimeError('busy'), [], []]
+        observed = []
+        read_sources = Mock(side_effect=[[4, 3], [1, 3], [1, 3], [1, 3]])
+        monitor = module.CallMonitor(owner, observed.append, read_sources)
+        monitor.refresh(force=True)
+        self.assertEqual(observed[-1], {'sims': [None, None], 'sources': [1, 3]})
+        monitor.refresh(force=False)
+        self.assertEqual(observed[-1], {'sims': [[], []], 'sources': [1, 3]})
+
+    def test_interrupted_query_refreshes_when_the_same_card_returns(self):
+        owner = Mock()
+        owner.confirmed_snapshot.side_effect = [[self.row()], []]
+        observed = []
+        read_sources = Mock(side_effect=[[4, None], [None, None], [4, None], [4, None], [4, None]])
+        monitor = module.CallMonitor(owner, observed.append, read_sources)
+        monitor.refresh(force=True)
+        self.assertEqual(observed[-1], {'sims': [None, None], 'sources': [None, None]})
+        monitor.refresh(force=False)
+        self.assertEqual(observed[-1], {'sims': [[], None], 'sources': [4, None]})
+        monitor.refresh(force=False)
+        self.assertEqual(owner.confirmed_snapshot.call_count, 2)
+
+    def test_connected_and_reconnecting_web_clients_receive_shared_snapshots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / 'snapshots.sock')
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                server.bind(path)
+                server.listen(1)
+                stream = module.SnapshotStream(server)
+                worker = threading.Thread(target=stream.serve, daemon=True)
+                worker.start()
+                before = {'sims': [[], [self.row(slot=1)]], 'sources': [4, 3]}
+                after = dict(before, sims=[[], []])
+                stream.publish(before)
+                for first, last in ((before, after), (after, before)):
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                        client.settimeout(2)
+                        client.connect(path)
+                        with client.makefile() as frames:
+                            self.assertEqual(json.loads(frames.readline()), first)
+                            stream.publish(last)
+                            self.assertEqual(json.loads(frames.readline()), last)
+                # Unblock the accept thread and close the stream's owned peer.
+                server.shutdown(socket.SHUT_RDWR)
+                worker.join(timeout=2)
+                self.assertFalse(worker.is_alive())
+                stream.client.close()
 
     def test_lifetime_is_persisted_before_delivery_worker_can_run(self):
         saved = []
