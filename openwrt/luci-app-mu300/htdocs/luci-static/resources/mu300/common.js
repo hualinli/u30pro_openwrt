@@ -5,9 +5,8 @@
  * 页面通过 'require mu300.common' 引用（LuCI 的 dotted require 映射到
  * /luci-static/resources/mu300/common.js）。
  *
- * 样式只引用主题令牌：本机装的是 luci-theme-aurora（--surface/--hairline/
- * --brand/--text-muted/--success 等，html[data-darkmode] 一键翻转深浅色），
- * 其它主题时逐级回退到 LuCI 标准变量（--background-alt/--border/--primary...）。
+ * 样式引用 --surface/--hairline/--brand/--text-muted/--success 等主题变量，
+ * F50 Pro 的 MaoFan 主题随 html[data-darkmode] 切换颜色，独立插件也支持 LuCI 标准变量。
  * 质量色不用写死的色值，走 --success/--warning/--danger 与 color-mix，
  * 深浅两套模式都跟随主题。 */
 
@@ -157,6 +156,9 @@ function callHomeStatus() { return homeStatusRpc('1',true); }
 var callSignal = scopedRpc({ object: 'mu300.modem', method: 'signal', nobatch: true, expect: { '': {} } });
 var callSysinfo = rpc.declare({ object: 'mu300status', method: 'sysinfo', nobatch: true, expect: { '': {} } });
 var callSimAct = scopedRpc({ object: 'mu300dash', method: 'act', params: [ 'op', 'arg' ], expect: { '': {} } }, true);
+// The combined dashboard confirms an explicit data slot; the native page
+// continues to bind its actions to the currently viewed slot.
+var callDataAct = rpc.declare({ object: 'mu300dash', method: 'act', params: [ 'op', 'arg', 'slot' ], expect: { '': {} } });
 var callBootAct = rpc.declare({ object: 'mu300dash', method: 'act', params: [ 'op', 'arg' ], expect: { '': {} } });
 function callAct(op, arg, home, slot) {
     return (op === 'os' || op === 'reboot' || op === 'poweroff') ? callBootAct(op, arg) : callSimAct(op, arg, home, slot);
@@ -2120,7 +2122,7 @@ function choiceBox(title, message, choices, opts) {
 
 /* LuCI 的 require 把模块当类工厂：必须返回 baseclass 派生的类，加载后拿到的是它的实例 */
 return baseclass.extend({
-	callRates: callRates, callCells: callCells, mergeCell: mergeCell, callStatus: callStatus, callHomeStatus: callHomeStatus, callSignal: callSignal, callSysinfo: callSysinfo, callAct: callAct, callAt: callAt, callAtHist: callAtHist,
+	callRates: callRates, callCells: callCells, mergeCell: mergeCell, callStatus: callStatus, callHomeStatus: callHomeStatus, callSignal: callSignal, callSysinfo: callSysinfo, callAct: callAct, callDataAct: callDataAct, callAt: callAt, callAtHist: callAtHist,
 	callLockGet: callLockGet, callLockFresh: callLockFresh, callLockSet: callLockSet,
 	callLockStatus: callLockStatus, waitLockJob: waitLockJob,
 	callSmsList: callSmsList, callSmsShow: callSmsShow, callSmsSend: callSmsSend, callSmsJob: callSmsJob,

@@ -411,6 +411,8 @@ def main():
         'www/luci-static/resources/mu300/common.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/common.js',
         'www/luci-static/resources/mu300/sim-radio.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/sim-radio.js',
         'www/luci-static/resources/view/mu300/home.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/home.js',
+        'www/luci-static/resources/mu300/home-panel.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/home-panel.js',
+        'www/luci-static/resources/mu300/refresh.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/refresh.js',
         'www/luci-static/resources/view/mu300/device.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/device.js',
         'www/luci-static/resources/mu300/roaming.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/roaming.js',
         'www/luci-static/resources/view/mu300/locks.js':'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/locks.js',
@@ -453,6 +455,12 @@ def main():
     if MODEL['id']=='f50pro':
         runtime=runpy.run_path(str(TOP/'tools/f50pro-system-image.py'))
         runtime['verify_clean_root'](ROOT)
+        runpy.run_path(str(TOP/'tools/f50pro-luci-theme.py'))['audit'](ROOT, run)
+        run('for file in /target/usr/share/ucode/luci/template/themes/maofan/*.ut; do '
+            'chroot /target /usr/bin/ucode -T -c -o /dev/null "${file#/target}" || exit; done')
+        run('for file in /target/usr/share/maofan/*.uc; do '
+            'case "${file##*/}" in conntrack-accounting.uc|wan.uc) continue;; esac; '
+            'chroot /target /usr/bin/ucode -c -o /dev/null "${file#/target}" || exit; done')
         defaults = (ROOT/'etc/uci-defaults/99-u30pro').read_text()
         assert "uci set 'system.@system[0].zram_comp_algo=zstd'\nuci commit system\n" in defaults
         runpy.run_path(str(TOP/'tools/f50pro-tailscale.py'))['audit'](ROOT)

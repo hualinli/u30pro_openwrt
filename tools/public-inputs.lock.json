@@ -79,10 +79,6 @@
     "easytier": {
       "url": "https://github.com/EasyTier/luci-app-easytier/releases/download/v2.6.4/EasyTier-v2.6.4-aarch64_generic-SNAPSHOT.zip",
       "sha256": "8d9c037a515946f03e50a4ab8649613285f413200c15820fe00907aeaf882152"
-    },
-    "theme": {
-      "url": "https://github.com/eamonxg/luci-theme-aurora/releases/download/v1.4.0/luci-theme-aurora-1.4.0-r20260920.apk",
-      "sha256": "05f9015e0a4e2859f6a153f69e472f2984481490d4ce6db19b8a41bba7264f1e"
     }
   }
 }

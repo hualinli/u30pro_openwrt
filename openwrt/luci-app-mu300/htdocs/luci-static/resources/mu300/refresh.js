@@ -4,7 +4,7 @@
 /* Independent, start-to-start polling lanes. Hidden pages do no background
  * work; an in-flight request finishes before its lane can start another. */
 function poll(request, accept, interval, failed, reset, active) {
-	var stopped = false, running = false, timer, epoch = 0;
+	var stopped = false, running = false, refreshQueued = false, timer, epoch = 0;
 	function stop() {
 		stopped = true;
 		epoch++;
@@ -30,7 +30,8 @@ function poll(request, accept, interval, failed, reset, active) {
 		}).finally(function() {
 			running = false;
 			if (!stopped && !document.hidden)
-				timer = setTimeout(tick, Math.max(50, interval() - (performance.now() - started)));
+				timer = setTimeout(tick, refreshQueued ? 0 : Math.max(50, interval() - (performance.now() - started)));
+			refreshQueued = false;
 		});
 	}
 	function visibility() {
@@ -42,6 +43,12 @@ function poll(request, accept, interval, failed, reset, active) {
 	document.addEventListener('visibilitychange', visibility);
 	// Allow LuCI to attach the returned view before the initial response arrives.
 	timer = setTimeout(tick, 0);
+	stop.refresh = function() {
+		if (running)
+			refreshQueued = true;
+		else
+			tick();
+	};
 	return stop;
 }
 

@@ -7,7 +7,7 @@ TOP=Path(__file__).resolve().parents[1]
 RES=TOP/'openwrt/luci-app-mu300/htdocs/luci-static/resources'
 
 if __name__=='__main__':
-    sources=[(RES/p).read_text(encoding='utf-8') for p in ['mu300/common.js','view/mu300/home.js']]
+    sources=[(RES/p).read_text(encoding='utf-8') for p in ['mu300/common.js','mu300/home-panel.js']]
     with sync_playwright() as p:
         browser=p.chromium.launch()
         for width in [360,1280]:
@@ -17,7 +17,7 @@ if __name__=='__main__':
                 page.evaluate('''([sources,lang])=>{
                     const base={extend:x=>x},L={env:{lang},url:(...x)=>'/'+x.join('/')};
                     const M=new Function('rpc','baseclass','L',sources[0])({declare:()=>()=>Promise.resolve({})},base,L);
-                    window.home=new Function('view','uci','R','M','SimRadio','L',sources[1])(base,{}, {},M,{},L);
+                    window.home=new Function('baseclass','uci','R','M','SimRadio','L',sources[1])(base,{}, {},M,{},L);
                     document.querySelector('#app').innerHTML=home.html();
                     M.injectCss();M.localize(document.querySelector('#app'));
                 }''',[sources,lang])

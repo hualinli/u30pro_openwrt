@@ -71,7 +71,7 @@ python3 tools/build-release.py status
 | BusyBox | busybox.net 官方源码，本仓库编译为静态 ARM64 程序 |
 | AT 传输和硬件服务 | 本仓库和已固定的原生源码，现场编译 |
 | 启动模板、AIC 固件和基带 XML | 本仓库 `platforms/ums9632/build-inputs/`，13 个必要文件的精简归档，按成员摘要提取 |
-| Aurora 主题 | 作者公开的固定版本 APK |
+| MaoFan 主题及首页 | 本仓库 `openwrt/luci-theme-maofan/` 和 `openwrt/luci-app-maofan/` 内的固定源码，许可与署名随主题一起打入 |
 | Windows / Apple Silicon 控制台安装运行时 | `kanoqwq/openwrt-tools` 的 `build-tools-57e159c` 公开 Release，与安装器子模块提交及构建指纹绑定 |
 
 构建会校验下载文件及提取成员，复核安装器文件和源码指纹。失败即报告具体输入，

@@ -24,12 +24,12 @@ def main():
                     return Promise.resolve({});
                 }};
                 window.M=new Function('rpc','baseclass','L',common)(rpc,base,L);M.injectCss();
-                window.v=new Function('view','M','L','R',home)(base,M,L,{});
+                window.v=new Function('baseclass','M','L','R',home)(base,M,L,{});
                 const root=v._root=document.querySelector('main');root.className='mud';root.innerHTML=v.html();v.wire(root);
                 window.show=(wifi)=>v.update({info:{wifi},cell:null});
                 show({available:1,up:0,pending:0});
             }''',[(RES/'mu300/common.js').read_text(encoding='utf-8'),
-                  (RES/'view/mu300/home.js').read_text(encoding='utf-8'),lang])
+                  (RES/'mu300/home-panel.js').read_text(encoding='utf-8'),lang])
             button=page.locator('#mud-btn-wifi')
             button.click()
             page.wait_for_function('!!window.finish')

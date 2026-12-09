@@ -1,0 +1,15 @@
+#!/bin/sh
+case "$1" in
+ list) echo '{"snapshot":{"history":true},"connections":{"ip":"","proto":"","state":"","q":"","limit":200},"device_save":{"mac":"","name":"","icon":""},"static_ip_get":{"mac":""},"static_ip_save":{"mac":"","action":"","ip":"","name":"","gateway_mode":"","dns_mode":"","dns":""},"settings_save":{"wan":"","nav_layout":"","temp_layout":"","brand_title":"","wallpaper_mode":""},"uplink_set":{"wan":""},"public_ipv4":{}}' ;;
+ call)
+  case "$2" in
+   snapshot) exec ucode /usr/share/maofan/snapshot.uc ;;
+   connections) exec ucode /usr/share/maofan/connections.uc ;;
+   device_save) exec ucode /usr/share/maofan/device_save.uc ;;
+   static_ip_get) exec ucode /usr/share/maofan/static_ip.uc get ;;
+   static_ip_save) exec ucode /usr/share/maofan/static_ip.uc save ;;
+   public_ipv4) exec ucode /usr/share/maofan/public_ipv4.uc ;;
+   uplink_set) exec ucode /usr/share/maofan/settings_save.uc uplink ;;
+   settings_save) exec ucode /usr/share/maofan/settings_save.uc ;;
+  esac ;;
+esac

@@ -8,7 +8,7 @@ from html.parser import HTMLParser
 from helpers import TOP
 
 
-HOME = TOP / 'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/home.js'
+HOME = TOP / 'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/home-panel.js'
 COMMON = TOP / 'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/common.js'
 
 
@@ -34,17 +34,31 @@ class Layout(HTMLParser):
 
 @unittest.skipUnless(shutil.which('node'), 'Node.js required')
 class DashboardLayout(unittest.TestCase):
-    def test_lists_are_sibling_columns_below_device_details(self):
+    def render_layout(self, embedded=False):
         js = """
 const fs = require('fs');
-const home = new Function('view', 'uci', 'M', fs.readFileSync(process.argv[2], 'utf8'))(
+const home = new Function('baseclass', 'uci', 'M', fs.readFileSync(process.argv[2], 'utf8'))(
   { extend: obj => obj }, {}, {});
-process.stdout.write(JSON.stringify(home.html()));
+const panel = home.create({ embedded: process.argv[3] === 'true' });
+process.stdout.write(JSON.stringify(panel.html()));
 """
-        result = subprocess.run(['node', '-', str(HOME)], input=js, capture_output=True,
-                                text=True, encoding='utf-8', check=True)
+        result = subprocess.run(['node', '-', str(HOME), str(embedded).lower()], input=js,
+                                capture_output=True, text=True, encoding='utf-8', check=True)
         layout = Layout()
         layout.feed(json.loads(result.stdout))
+        self.assertEqual(layout.stack, [])
+        return layout
+
+    def test_embedded_layout_removes_only_duplicate_sections(self):
+        standalone = self.render_layout()
+        embedded = self.render_layout(embedded=True)
+        excluded = {'mud-wcl', 'mud-clist', 'mud-wleases', 'mud-leases',
+                    'mud-btn-data', 'mud-btn-radio', 'mud-btn-wifi', 'mud-btn-modem',
+                    'mud-btn-reboot', 'mud-btn-android', 'mud-slow-progress', 'mud-neigh'}
+        self.assertEqual(set(embedded.ids), set(standalone.ids) - excluded)
+
+    def test_lists_are_sibling_columns_below_device_details(self):
+        layout = self.render_layout()
         clients = layout.ids['mud-clist']['parent']
         leases = layout.ids['mud-leases']['parent']
         self.assertIsNot(clients, leases)

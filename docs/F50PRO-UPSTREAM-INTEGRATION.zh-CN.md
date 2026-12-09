@@ -4,6 +4,23 @@
 `f50pro-6.12`。原始 MU300 和 U30 Pro 仓库只是审查来源；不建立另一套
 生产根、不引入相邻仓库依赖，也不把上游多产品分支整树覆盖进来。
 
+## 2026-12-05 MaoFan 主题
+
+导入 Apache-2.0 的 [MaoFan 源码提交 `fdb4a231`](https://github.com/huladabang/luci-theme-maofan/commit/fdb4a231da7fc8f1bf989ec2ff5b2da5ed925ec1) 中的主题模板、菜单和样式，保留 LICENSE、NOTICE 及已有署名。
+首页链接接到 F50 Pro 状态看板，登录页使用本地壁纸和内置渐变，深浅色变量覆盖看板、短信和电话页面。
+构建显式安装 LuCI 的功能组件，移除旧 Aurora 和独立 Bootstrap 包，并将 MaoFan 设置为唯一主题。
+首轮移植覆盖主题模板、菜单与样式。
+在 OpenWrt 25.12.5 隔离根中核对了 Bootstrap 集合包卸载、HTTPS 组件保留、三个模板编译，
+以及 LuCI 登录、状态看板、短信和电话页面的响应。Chromium 用独立夹具验证深浅色切换、
+视图颜色映射和侧栏折叠。Aurora APK 下载超时，旧包卸载顺序由打包回归覆盖。
+
+后续将实机预览的猫饭首页与采集器纳入 `openwrt/luci-app-maofan/`。首页默认显示
+F50Pro，保留蜂窝与 Wi-Fi 中继、公网 IPv4、高铁模式提示和蜂窝详情；
+二级菜单沿用 LuCI 原有页面。移除物理端口、NAT 探测、网关延迟和主题更新入口。
+采集器开机启动，默认使用内核 conntrack，约每 12 秒计算逐设备网速，
+近 7 天流量保存到可写层 `/etc/maofan/daily-stats.json`。
+实机热更新已验证 USB 转发归属、桌面及移动端网速和流量，以及采集器重启后历史保留。
+
 ## 2026-12-04 内核能力复核
 
 对照 F50 Pro 上一轮实际发布的 Linux 6.12.94 配置、同机原厂 B28 的

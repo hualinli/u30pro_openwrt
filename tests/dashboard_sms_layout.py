@@ -101,10 +101,10 @@ def main():
             const base={extend:x=>x};
             const M=new Function('rpc','baseclass','L',common)(rpc,base,L); M.watchSms=()=>{};
             const R=new Function('baseclass',refresh)(base);
-            const view=new Function('view','uci','R','M','L',home)(base,{load:()=>Promise.resolve(),get:()=>2},R,M,L);
+            const view=new Function('baseclass','uci','R','M','L',home)(base,{load:()=>Promise.resolve(),get:()=>2},R,M,L);
             document.querySelector('#app').appendChild(view.render());
         }''', [common, (RES / 'mu300/refresh.js').read_text(encoding='utf-8'),
-               (RES / 'view/mu300/home.js').read_text(encoding='utf-8')])
+               (RES / 'mu300/home-panel.js').read_text(encoding='utf-8')])
         page.wait_for_function("calls.status >= 2 && calls.rates >= 3 && document.querySelector('#mud-dl').textContent.includes('/s')")
         assert page.inner_text('#mud-host') == 'test'
         calls = page.evaluate('() => {document.querySelector(".mud").remove(); return {...calls};}')

@@ -11,7 +11,7 @@ from helpers import TOP
 
 
 COMMON = TOP / 'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/common.js'
-HOME = TOP / 'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/home.js'
+HOME = TOP / 'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/home-panel.js'
 FORWARD = TOP / 'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/forward.js'
 PACKAGE = TOP / 'openwrt/luci-app-mu300'
 
@@ -144,7 +144,7 @@ if (selected !== false) throw Error('Aurora must retain its own variables');
     def test_dashboard_static_labels_have_english_and_turkish(self):
         self.run_js("""
 const homeSrc = fs.readFileSync(process.argv[2], 'utf8');
-const home = new Function('view', 'poll', 'uci', 'M', homeSrc)(
+const home = new Function('baseclass', 'poll', 'uci', 'M', homeSrc)(
     { extend: (obj) => obj }, {}, {}, M);
 for (const locale of ['en', 'tr']) {
     lang = locale;

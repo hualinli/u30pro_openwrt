@@ -116,7 +116,7 @@ def load_layout(config, workspace=None):
     paths = {}
     for key in ('kernel_source', 'kernel_objects', 'input_archive', 'input_manifest',
                 'boot_templates', 'busybox', 'at_transport',
-                'maintenance', 'theme', 'installer_artifacts', 'lpac_apks'):
+                'maintenance', 'installer_artifacts', 'lpac_apks'):
         path = Path(data[key]).expanduser()
         if not path.is_absolute():
             raise ValueError('Registered path must be absolute: ' + key)

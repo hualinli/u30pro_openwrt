@@ -1,0 +1,15 @@
+{
+	"luci-app-maofan": {
+		"description": "Read Maofan dashboard and connection telemetry",
+		"read": {
+			"ubus": {
+				"maofan": [ "snapshot", "connections", "static_ip_get", "public_ipv4" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"maofan": [ "device_save", "static_ip_save", "settings_save", "uplink_set" ]
+			}
+		}
+	}
+}

@@ -26,6 +26,7 @@ TOP = Path(__file__).resolve().parents[1]
 NATIVE = TOP / 'platforms/ums9632/native'
 MODEL = runpy.run_path(str(TOP/'tools/ums9632-profile.py'))['selected']()
 PAYLOAD = runpy.run_path(str(TOP/'tools/product-payload.py'))
+THEME = runpy.run_path(str(TOP/'tools/f50pro-luci-theme.py'))
 _, WORK, LAYOUT = runpy.run_path(str(TOP/'tools/build-settings.py'))['settings']()
 STAGE = WORK / 'package-work/u30pro-release'
 ROOT = STAGE / 'root'
@@ -48,7 +49,11 @@ EASYTIER_DEPS = ('luci-compat', 'luci-lua-runtime') if MODEL['id'] == 'f50pro' e
 PYTHON_RUNTIME = ('python3-light', 'python3-asyncio', 'python3-codecs', 'python3-ctypes',
                   'python3-logging', 'python3-openssl', 'python3-urllib', 'python3-uuid', 'python3-xml')
 RETIRED_APKS = ('python3', 'kmod-fs-vfat')
-PACKAGES = ('dnsmasq-full', 'bluez-daemon', 'luci', 'luci-i18n-base-zh-cn', 'luci-i18n-firewall-zh-cn',
+# Expand the default LuCI collections and retain uHTTPd's TLS implementation.
+LUCI_PACKAGES = ('luci-mod-admin-full', 'luci-app-firewall', 'luci-app-package-manager',
+                 'luci-proto-ipv6', 'luci-proto-ppp', 'rpcd-mod-rrdns', 'uhttpd', 'uhttpd-mod-ubus',
+                 'libustream-mbedtls20201210', 'px5g-mbedtls')
+PACKAGES = ('dnsmasq-full', 'bluez-daemon', *LUCI_PACKAGES, 'luci-i18n-base-zh-cn', 'luci-i18n-firewall-zh-cn',
             'luci-i18n-package-manager-zh-cn', 'bash', 'ip-full', 'iw-full',
             'iwinfo', 'wireless-regdb', 'wifi-scripts', 'wpad-basic-mbedtls', 'openssl-util',
             'curl', 'ca-bundle', 'msmtp', 'flock', 'ttyd', 'luci-app-ttyd',
@@ -310,7 +315,7 @@ def sources(refresh=False):
         if (ROOT/'etc/mu300/platform').read_text().strip()!='u30pro':
             raise ValueError('Retained root is not the registered U30 Pro profile')
     installed = installed_packages()
-    missing = [name for name in (*EASYTIER_DEPS, *PYTHON_RUNTIME) if name not in installed]
+    missing = [name for name in (*EASYTIER_DEPS, *PYTHON_RUNTIME, *LUCI_PACKAGES) if name not in installed]
     if not dnsmasq_full_installed():
         missing.append('dnsmasq-full')
     if 'bluez-daemon' not in installed:
@@ -325,13 +330,17 @@ def sources(refresh=False):
         require_dnsmasq_full()
         if 'bluez-daemon' in missing:
             materialize_package_users()
-    retired = [name for name in RETIRED_APKS if name in installed]
+    retired_themes = THEME['retired_packages'](installed)
+    retired = [name for name in RETIRED_APKS if name in installed] + retired_themes
     if retired:
         command = apk_command()
         offline = ['--no-network', '--scripts=no', '--commit-hooks=no']
-        if 'python3' in retired:
-            # Make runtime subpackages explicit before removing their old metapackage.
-            subprocess.run(command + ['add', *offline, *PYTHON_RUNTIME], check=True)
+        keep = PYTHON_RUNTIME if 'python3' in retired else ()
+        if retired_themes:
+            keep += LUCI_PACKAGES
+        if keep:
+            # Keep the individual components installed when dropping their old collections.
+            subprocess.run(command + ['add', *offline, *keep], check=True)
         subprocess.run(command + ['del', *offline, *retired], check=True)
     installed = installed_packages()
     if set(retired) & installed:
@@ -644,6 +653,7 @@ def finish():
     target("zone=$(uci -c /target/etc/config show firewall | sed -n \"s/^firewall\\.\\([^.=]*\\)\\.name='wan'$/\\1/p\"); "
            "[ -n \"$zone\" ]; uci -c /target/etc/config -q del_list firewall.$zone.network=wwan || true; "
            "uci -c /target/etc/config add_list firewall.$zone.network=wwan; uci -c /target/etc/config commit firewall")
+    THEME['install'](ROOT, target, copy_tree)
     # Explicit service ownership. Never enable old MU300 Android chroots,
     # SC2355 LED/key/audio/DWC3 handlers, nor the reference celld/atd.
     selected = ('boot','sysfixtime','system','sysctl','log','urandom_seed','urngd',
@@ -658,7 +668,7 @@ def finish():
     selected+=('f50pro-leds','f50pro-led-ready','f50pro-buttons','f50pro-system',
                'dbus','bluetoothd','f50pro-bluetooth')
     if MODEL['id']=='f50pro':
-        selected+=('tailscale-settings','easytier','f50pro-web-phone')
+        selected+=('tailscale-settings','easytier','f50pro-web-phone','maofan-collector')
     for name in ('S09mu300-vendor', 'S15mu300-wifi-client'):
         old=rc/name
         if old.is_symlink() and os.readlink(old)=='../init.d/'+name[3:]:old.unlink()
@@ -669,13 +679,7 @@ def finish():
     if MODEL['id']!='f50pro':
         sys.path.insert(0,str(TOP/'installer'))
         runpy.run_path(str(TOP/'installer/stage-ota.py'))['stage'](ROOT)
-    theme=Path(LAYOUT['theme'])
-    subprocess.run(['docker','run','--rm','--platform','linux/arm64','-v',str(ROOT)+':/target',
-        '-v',str(theme)+':/theme.apk:ro','--entrypoint','/usr/bin/apk',
-        ROOT_IMAGE,'--root','/target','--no-network','add','--allow-untrusted',
-        '--scripts=no','--commit-hooks=no','/theme.apk'],check=True)
-    defaults.write_text(defaults.read_text().replace('exit 0\n',
-        "uci set luci.main.mediaurlbase='/luci-static/aurora'\nuci commit luci\nexit 0\n"))
+    THEME['audit'](ROOT, target)
     target('ucode /target/usr/libexec/unisoc-modem/limit-wifi-widths /target')
     patched=STAGE/'shared-patches.json'
     applied=json.loads(patched.read_text()) if patched.is_file() else {}
@@ -903,6 +907,9 @@ def package():
         installed = installed_packages()
         if not set(PYTHON_RUNTIME) <= installed or set(RETIRED_APKS) & installed:
             raise ValueError('Unexpected F50 Pro Python or storage packages; run sources')
+        if not set(LUCI_PACKAGES) <= installed or THEME['retired_packages'](installed):
+            raise ValueError('Unexpected F50 Pro LuCI package selection; run sources')
+        THEME['audit'](ROOT, target)
         runpy.run_path(str(TOP/'tools/f50pro-web-phone.py'))['audit'](ROOT, WORK)
         runpy.run_path(str(TOP/'tools/f50pro-tailscale.py'))['audit'](ROOT)
         runpy.run_path(str(TOP/'tools/f50pro-easytier.py'))['audit'](ROOT)

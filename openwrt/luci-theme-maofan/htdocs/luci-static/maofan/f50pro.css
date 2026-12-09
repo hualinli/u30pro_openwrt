@@ -1,0 +1,18 @@
+/* Semantic colors consumed by the F50 Pro LuCI views. */
+:root {
+	--surface: var(--mf-card);
+	--surface-sunken: var(--mf-card-subtle);
+	--hairline: var(--mf-border);
+	--text: var(--mf-ink);
+	--text-muted: var(--mf-muted);
+	--text-subtle: var(--mf-muted);
+	--brand: var(--mf-info-fg);
+	--brand-subtle: var(--mf-info-bg);
+	--on-brand: var(--mf-bg);
+	--success: var(--mf-green);
+	--warning: var(--mf-yellow);
+	--danger: var(--mf-danger);
+	--info: var(--mf-info-fg);
+	--hover-faint: var(--mf-card-subtle);
+	--radius-base: .625rem;
+}

@@ -27,7 +27,7 @@ with sync_playwright() as pw:
                 // View SIM2 while SIM1 carries data, then reverse only the data slot.
                 sessionStorage.setItem('modem-view-slot','1');
                 sessionStorage.setItem('mu300-view-choice','1');
-                window.app=new Function('view','uci','M','SimRadio',home)({extend:o=>o},{},M,{});
+                window.app=new Function('baseclass','uci','M','SimRadio',home)({extend:o=>o},{},M,{});
                 const root=document.querySelector('main');root.innerHTML=app.html();app._root=root;
                 document.documentElement.style.cssText=dark?'--surface:#171b24;--text:#eee;--success:#57c98a':'--surface:#fff;--text:#111;--success:#16814b';
                 document.body.style.color=dark?'#eee':'#111';
@@ -37,7 +37,7 @@ with sync_playwright() as pw:
                 window.paint=()=>app.update(JSON.parse(JSON.stringify(snapshot)));
                 paint();
             }''', [(args.resources/'mu300/common.js').read_text(encoding='utf-8'),
-                   (args.resources/'view/mu300/home.js').read_text(encoding='utf-8'), language, dark])
+                   (args.resources/'mu300/home-panel.js').read_text(encoding='utf-8'), language, dark])
             assert page.locator('#mud-imei1').inner_text() == '8661****408'
             assert page.locator('#mud-imei2').inner_text() == '8661****409'
             names={'zh':('内置 SIM','外置 SIM'),'en':('Built-in SIM','External SIM'),'tr':('Dahili SIM','Harici SIM')}[language]

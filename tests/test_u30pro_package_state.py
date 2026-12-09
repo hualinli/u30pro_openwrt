@@ -53,7 +53,7 @@ class RetainedRoot(unittest.TestCase):
         (self.stage/'state.json').write_text(json.dumps(self.state))
 
     def write_packages(self, *names):
-        self.apk_db.write_text(''.join(f'P:{name}\n' for name in (*names, *package.PYTHON_RUNTIME)))
+        self.apk_db.write_text(''.join(f'P:{name}\n' for name in (*names, *package.PYTHON_RUNTIME, *package.LUCI_PACKAGES)))
 
     def test_early_regdb_uses_the_unmodified_wireless_regdb_package_file(self):
         regdb = self.root/package.REGDB
@@ -137,6 +137,25 @@ class RetainedRoot(unittest.TestCase):
         self.assertEqual(run.call_count, 2)
         self.assertEqual(run.call_args.args[0][-4:],
                          ['add', '--scripts=no', '--commit-hooks=no', 'alsa-utils'])
+
+    def test_retained_root_preserves_luci_and_https_before_retiring_themes(self):
+        current = ('dnsmasq-full', 'bluez-daemon', 'alsa-utils', *package.EASYTIER_DEPS)
+        retired = ('luci', 'luci-light', 'luci-ssl', 'luci-theme-aurora', 'luci-theme-bootstrap')
+        self.write_packages(*current, *retired)
+
+        def apk(args, *, check):
+            if 'del' in args:
+                self.write_packages(*current)
+
+        with mock.patch.object(package.subprocess, 'run', side_effect=apk) as run:
+            with self.assertRaises(SourceCopyReached):
+                package.sources(refresh=True)
+        offline = ['--no-network', '--scripts=no', '--commit-hooks=no']
+        prefix = package.apk_command()
+        self.assertEqual([call.args[0] for call in run.call_args_list], [
+            prefix + ['add', *offline, *package.LUCI_PACKAGES],
+            prefix + ['del', *offline, *retired],
+        ])
 
     def test_require_full_rejects_two_dnsmasq_variants(self):
         self.apk_db.write_text('P:dnsmasq-full\nP:dnsmasq-dhcpv6\n')
@@ -238,6 +257,30 @@ class RetainedRoot(unittest.TestCase):
                 mock.patch.object(package.runpy, 'run_path', side_effect=load), \
                 self.assertRaises(SourceCopyReached):
             package.canonical_boot()
+
+
+@unittest.skipUnless(os.name == 'posix', 'firmware staging runs on Linux')
+class ThemeAssembly(unittest.TestCase):
+    def test_dashboard_and_collector_are_installed_and_audited(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            target = mock.Mock(return_value="luci.themes=internal\nluci.themes.Maofan='/luci-static/maofan'\n/luci-static/maofan\n")
+            package.THEME['install'](root, target, package.copy_tree)
+            package.enable_service(root, 'maofan-collector')
+            package.THEME['audit'](root, target)
+
+            menu = root/'usr/share/luci/menu.d/zzz-luci-app-maofan.json'
+            self.assertEqual(json.loads(menu.read_text())['admin/dashboard']['action']['path'], 'maofan/overview')
+            self.assertIn("option collector '1'", (root/'etc/config/maofan').read_text())
+            self.assertIn("option wan 'wan'", (root/'etc/config/maofan').read_text())
+
+            (root/'etc/rc.d/S95maofan-collector').unlink()
+            with self.assertRaisesRegex(ValueError, 'collector link'):
+                package.THEME['audit'](root, target)
+            package.enable_service(root, 'maofan-collector')
+            (root/'www/luci-static/bootstrap').mkdir()
+            with self.assertRaisesRegex(ValueError, 'alternate LuCI theme'):
+                package.THEME['audit'](root, target)
 
 
 if __name__ == '__main__':

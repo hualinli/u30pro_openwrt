@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert'), fs = require('fs'), path = require('path');
-const source = fs.readFileSync(process.argv[2] || path.join(__dirname, '../openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/home.js'), 'utf8');
+const source = fs.readFileSync(process.argv[2] || path.join(__dirname, '../openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/home-panel.js'), 'utf8');
 const tick = async () => { for (let i=0; i<20; i++) await Promise.resolve(); };
 function fixture(on) {
     const buttons = {}, requests = [], dialogs = [];
@@ -15,7 +15,7 @@ function fixture(on) {
         callAct(op,arg) { requests.push([op,arg]); return new Promise(resolve => { complete=resolve; }); },
         busy(btn,on) { btn.busy=on; }, toast(message,options){toasts.push({message,options});}
     };
-    const view = new Function('view','uci','R','M','L','SimRadio',source)(
+    const view = new Function('baseclass','uci','R','M','L','SimRadio',source)(
         {extend:o=>o},{},{},M,{resolveDefault:p=>p.catch(()=>undefined)},
         {wait:(job,active)=>{jobs.push(job);return new Promise((resolve,reject)=>{finishJob=()=>resolve(active()?{ok:1,state:'done'}:null);rejectJob=reject;});}});
     view.refreshLock = () => {};

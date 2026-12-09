@@ -225,7 +225,6 @@ def provision(layout, work):
     manifest = get('native_manifest', Path(layout['input_manifest']))
     public_native(native, manifest, layout)
     get('rootfs', work/'cache/u30pro-root/openwrt-25.12.5-armsr-armv8-rootfs.tar.gz')
-    get('theme', Path(layout['theme']))
     source = Path(layout['kernel_source'])
     if layout.get('kernel_source_kind') == 'prepared':
         if not source.is_dir() or not (Path(layout['kernel_objects'])/'u30pro-build.json').is_file():

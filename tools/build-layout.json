@@ -12,7 +12,6 @@
   "busybox": "{workspace}/artifacts/u30pro-tools/busybox",
   "at_transport": "{workspace}/artifacts/u30pro-tools/mu300-atd-io",
   "maintenance": "{workspace}/package-work/u30pro-release/root",
-  "theme": "{workspace}/cache/u30pro-inputs/theme/luci-theme-aurora-1.4.0-r20260920.apk",
   "installer_artifacts": "{workspace}/artifacts/openwrt-tools/{installer_revision}",
   "installer_artifacts_kind": "published",
   "headers": "{workspace}/artifacts/u30pro-dev/include",

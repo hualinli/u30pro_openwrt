@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 
 TOP=Path(__file__).resolve().parents[1]
 ap=argparse.ArgumentParser(description=__doc__)
-ap.add_argument('--source',type=Path,default=TOP/'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/home.js')
+ap.add_argument('--source',type=Path,default=TOP/'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/home-panel.js')
 ap.add_argument('--common',type=Path,default=TOP/'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/common.js')
 args=ap.parse_args();SOURCE=args.source
 
@@ -33,7 +33,7 @@ with sync_playwright() as pw:
             carrierName:op=>op?.name || '--',PLMN_CN:{},
             neighborRows:c=>{neighborPaints++;return '<tr><td>'+M.esc(c.neigh?.[0]?.pci ?? '--')+'</td></tr>';}
         };
-        window.app=new Function('view','uci','M','SimRadio',source)({extend:o=>o},{},M,{});
+        window.app=new Function('baseclass','uci','M','SimRadio',source)({extend:o=>o},{},M,{});
         const root=document.querySelector('main');root.innerHTML=app.html();app._root=root;
         app.refreshLock=()=>{};
         M.simSelector(root,'hero');

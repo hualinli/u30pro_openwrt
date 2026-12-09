@@ -57,6 +57,23 @@ async function main() {
     await advance(0); attached = false; removedDone({}); await flush();
     assert.equal(removedPaints, 0); assert.equal(timers.size, 0); assert.equal(listeners.size, 0);
 
+    let requested = 0, resolveRequest;
+    const stopRequested = R.poll(() => {
+        requested++;
+        return new Promise(resolve => { resolveRequest = resolve; });
+    }, () => {}, () => 60000);
+    await advance(0);
+    stopRequested.refresh();
+    stopRequested.refresh();
+    assert.equal(requested, 1, 'refresh must wait for the in-flight request');
+    resolveRequest({});
+    await flush();
+    await advance(0);
+    assert.equal(requested, 2, 'queued refresh should run without waiting for the normal interval');
+    stopRequested();
+    resolveRequest({});
+    await flush();
+
     // A slow live signal must not hold the cache-only metadata lane hostage.
     let liveDone, metaDone, liveCalls = 0, metaCalls = 0;
     const painted = [], progress = {};

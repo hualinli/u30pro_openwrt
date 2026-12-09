@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright
 
 TOP=Path(__file__).resolve().parents[1]
 SOURCE=(TOP/'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/common.js').read_text(encoding='utf-8')
-HOME=(TOP/'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/home.js').read_text(encoding='utf-8')
+HOME=(TOP/'openwrt/luci-app-mu300/htdocs/luci-static/resources/mu300/home-panel.js').read_text(encoding='utf-8')
 
 def mount(page,lang='zh-cn',slots=2):
     page.evaluate('''([source,home,lang,slots])=>{
@@ -17,7 +17,7 @@ def mount(page,lang='zh-cn',slots=2):
         }};
         window.M=new Function('rpc','baseclass','L',source)(rpc,{extend:x=>x},L);
         M.injectCss();
-        const v=new Function('view','uci','R','M','SimRadio',home)({extend:x=>x},{},{},M,{});
+        const v=new Function('baseclass','uci','R','M','SimRadio',home)({extend:x=>x},{},{},M,{});
         document.querySelector('.mud').innerHTML=v.html();
         document.querySelector('#mud-host').textContent='U30Pro';document.querySelector('#mud-uptime').textContent='Used 12 min';
         M.simSelector(document.querySelector('.mud'),'hero');
