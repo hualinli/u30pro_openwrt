@@ -13,11 +13,11 @@ PDU='00040481214300006201702143650005E8329BFD06'
 
 class ReceiveStore(unittest.TestCase):
     def test_setup_never_requires_multi_argument_cpms(self):
-        text=DAEMON.read_text();body=text.split('setup_sms() {',1)[1].split('\n# Subscribe',1)[0]
+        text=DAEMON.read_text();body=text.split('setup_sms_mode() {',1)[1].split('\n# Subscribe',1)[0]
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);sms=p/'sms';sms.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$TRACE"\n');sms.chmod(0o755)
             code='''at_ok() { printf '%s\\n' "$1" >> "$TRACE"; case "$1" in *CPMS*) return 1;; esac; }
-setup_sms() {'''+body+'\nsetup_sms\n'
+setup_sms_mode() {'''+body+'\nsms_mode_ready=0\nsetup_sms\n'
             env=dict(os.environ,TRACE=str(p/'trace'),DIRECT_FLAG=str(p/'direct'),SMS=str(sms))
             r=subprocess.run(['sh','-c',code],env=env,capture_output=True,text=True)
             self.assertEqual(r.returncode,0,r.stderr)

@@ -84,7 +84,7 @@ until sim_absent || sms_at 4 'AT+CPIN?' 2>/dev/null | grep -q READY; do
     sleep 10
 done
 at_ok() { sms_at 5 "$1" 2>/dev/null | grep -qx OK; }
-setup_sms() {
+setup_sms_mode() {
     rm -f "$DIRECT_FLAG"
     # Both slots' unsolicited indications arrive on NR0 without a slot tag.
     # Store the PDU first; scoped CMGL/CMGR is the receiving-slot evidence.
@@ -94,15 +94,29 @@ setup_sms() {
     at_ok 'AT+CSMS=1' || echo 'mu300-smsd: SMS service selection refused; checking stored reception' >&2
     # Keep the firmware's incoming store. The scoped archiver queries mem3
     # and reads that exact SM/ME store using the supported one-argument form.
-    at_ok 'AT+CNMI=2,1,0,0,0' || return 1
-    MU300_SMS_IMPORT_SOURCE=sim "$SMS" archive-received || return 1
-    echo "mu300-smsd: slot-scoped stored PDU reception enabled" >&2
+    at_ok 'AT+CNMI=2,1,0,0,0'
+}
+
+setup_sms() {
+    if [ "$sms_mode_ready" = 1 ] || setup_sms_mode; then
+        sms_mode_ready=1
+        if MU300_SMS_IMPORT_SOURCE=sim "$SMS" archive-received; then
+            sim_configured=1
+            echo "mu300-smsd: slot-scoped stored PDU reception enabled" >&2
+            return 0
+        fi
+    fi
+    # CPIN READY does not mean the incoming store is readable yet. Keep the
+    # initial archive pending until the existing wait loop permits a retry.
+    sms_clock || exit 1
+    setup_retry_due=$((SMS_NOW + POLL))
+    return 1
 }
 # Subscribe before changing CNMI/scanning storage, so an arrival between
 # the initial archive and entering the event loop cannot lose its wakeup.
 [ "$SMS_TRANSPORT" != ubus ] || sms_events_start || exit 1
-sim_configured=0
-if ! sim_absent && setup_sms; then sim_configured=1; fi
+sim_configured=0 sms_mode_ready=0 setup_retry_due=0
+sim_absent || setup_sms || :
 
 sync_fallback() {
     # PDU archival keeps CMGF=0 and validates each exact storage index before
@@ -116,24 +130,24 @@ signature() {
 
 last=$(signature)
 sms_clock; sync_due=$((SMS_NOW + SYNC_INTERVAL))
-sms_event= sms_first=1
 echo "mu300-smsd: pooling into $POOL (poll ${POLL}s, full sync every ${SYNC_INTERVAL}s)" >&2
 while :; do
     sms_event=
-    if [ "$sms_first" = 1 ]; then
-        sms_first=0  # perform the initial scoped storage synchronization once
-    elif [ "$SMS_TRANSPORT" = urc-log ]; then
+    if [ "$SMS_TRANSPORT" = urc-log ]; then
         sleep "$POLL"
     else
         sms_clock
         wait_due=$sync_due
         if [ "$sim_configured" = 0 ]; then
-            [ "$wait_due" -le "$((SMS_NOW + POLL))" ] || wait_due=$((SMS_NOW + POLL))
+            wait_due=$((SMS_NOW + POLL))
+            if [ "$setup_retry_due" -gt "$SMS_NOW" ]; then
+                wait_due=$setup_retry_due
+            fi
         fi
         sms_events_wait "$wait_due" || exit 1
     fi
     if sim_absent; then
-        sim_configured=0
+        sim_configured=0 sms_mode_ready=0 setup_retry_due=0
         rm -f "$DIRECT_FLAG"
         # No archive was attempted for an empty slot. Retire its old safety
         # deadline anyway: otherwise an expired deadline makes the ubus wait
@@ -143,14 +157,14 @@ while :; do
     fi
     if [ "$sim_configured" = 0 ]; then
         if ! sim_ready; then
+            sms_mode_ready=0
             sms_clock; sync_due=$((SMS_NOW + SYNC_INTERVAL))
             continue
         fi
-        if ! setup_sms; then
-            sms_clock; sync_due=$((SMS_NOW + POLL))
-            continue
-        fi
-        sim_configured=1
+        sms_clock || exit 1
+        [ "$SMS_NOW" -ge "$setup_retry_due" ] || continue
+        setup_sms || continue
+        sms_clock; sync_due=$((SMS_NOW + SYNC_INTERVAL))
     fi
     # Old unscoped incoming/*.ready files remain intact. Without an explicit
     # receiving-slot proof they must not enter either inbox or trigger CNMA.

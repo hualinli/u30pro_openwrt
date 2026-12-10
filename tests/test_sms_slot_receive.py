@@ -36,7 +36,7 @@ class ScopedStoredReceive(ShellTest):
         # Same sender/PDU/index on either slot: none can be origin evidence.
         pdu='00040481214300006201702143650005E8329BFD06'
         for shell in self.each_shell():
-            for target in (0,1,2):
+            for target, refused_slot in ((0, -1), (1, -1), (2, -1), (2, 0)):
                 import tempfile
                 with tempfile.TemporaryDirectory(dir=self.tmp) as tmp:
                     base=Path(tmp);pool=base/'pool';at=base/'at';at.mkdir();os.mkfifo(at/'cmd')
@@ -46,8 +46,16 @@ class ScopedStoredReceive(ShellTest):
 sms_events_start() { touch "$TEST_BASE/listening-$MU300_SIM_SLOT"; }
 sms_events_stop() { :; }
 WAIT=0
+fixture_time=100
+sms_clock() { SMS_NOW=$fixture_time; }
 sms_events_wait() {
     WAIT=$((WAIT+1))
+    if [ "$MU300_SIM_SLOT" = "$TEST_REFUSED_SLOT" ] && [ "$WAIT" = 2 ]; then
+        [ "$1" = 105 ] || exit 88
+        fixture_time=$1
+        touch "$TEST_BASE/retry-ready-$MU300_SIM_SLOT"
+        return 0
+    fi
     [ "$WAIT" = 1 ] || exit 0
     touch "$TEST_BASE/arrived"
     sms_event_decode '{"mu300.modem.urc":{"channel":"stty_nr0","line":"+CMTI: \\"SM\\",7"}}'
@@ -67,7 +75,15 @@ pdu=os.environ['TEST_PDU']
 if cmd=='+CSMS=1' and int(os.environ['TARGET_SLOT'])==1:
     print('ERROR');raise SystemExit(0)
 elif cmd=='+CPIN?':print('+CPIN: READY')
-elif cmd=='+CPMS?':print('+CPMS: "SM",0,50,"SM",0,50,"SM",0,50')
+elif cmd=='+CPMS?':
+    if slot==int(os.environ['TEST_REFUSED_SLOT']):
+        refused=base/('refused-'+str(slot))
+        if not refused.exists():
+            refused.touch()
+            print('+CME ERROR: SIM busy')
+            raise SystemExit(0)
+        assert (base/('retry-ready-'+str(slot))).exists(), 'storage retried before the deadline'
+    print('+CPMS: "SM",0,50,"SM",0,50,"SM",0,50')
 elif cmd=='+CPMS="SM"':print('+CPMS: %d,50,0,50,0,50'%int(active))
 elif cmd=='+CMGL=4' and active:print('+CMGL: 7,0,,20\\n'+pdu)
 elif cmd=='+CMGR=7' and active:print('+CMGR: 0,,20\\n'+pdu)
@@ -83,15 +99,18 @@ print('OK')
                     # directory. It must survive without being imported/ACKed.
                     legacy=pool/('sim1' if target==0 else '')/'incoming/.cmt.legacy.ready'
                     legacy.parent.mkdir(parents=True);legacy.write_text(pdu+'\n')
+                    registration=base/'registration'
+                    registration.write_text('mu300_sim_is() { [ "$2" = ready ]; }\n')
                     for slot in (0,1):
                         scoped=pool/('sim1' if slot else '')
                         result=self.script(shell,BIN/'mu300-smsd',
-                            PATH=str(base)+':'+str(self.stubs)+':'+os.environ['PATH'],TEST_BASE=base,TARGET_SLOT=target,TEST_PDU=pdu,
+                            PATH=str(base)+':'+str(self.stubs)+':'+os.environ['PATH'],TEST_BASE=base,TARGET_SLOT=target,TEST_PDU=pdu,TEST_REFUSED_SLOT=refused_slot,
                             MU300_SMS_POOL=scoped,MU300_AT_DIR=at,MU300_SIM_SLOT=slot,
                             MU300_SMS_LOCK=base/('receiver-'+str(slot)),MU300_SMS_OP_LOCK=base/('operation-'+str(slot)),
                             MU300_SMS_BIN=BIN/'mu300-sms',MU300_SMS_PDU_AWK=BIN.parent/'lib/sms-pdu.awk',
                             MU300_SMS_DIRECT_FLAG=base/('direct-'+str(slot)),MU300_SMS_EVENTS_LIB=events,
-                            REAL_EVENTS=BIN.parent/'lib/sms-events.sh',MU300_REGISTRATION_LIB=base/'absent',
+                            REAL_EVENTS=BIN.parent/'lib/sms-events.sh',MU300_REGISTRATION_LIB=registration,
+                            MU300_SMS_POLL=5,
                             MU300_SMS_TRANSPORT='ubus')
                         self.assertEqual(result.returncode,0,result.stderr)
                     for slot in (0,1):
@@ -100,7 +119,8 @@ print('OK')
                         self.assertEqual(len(messages),int(receives))
                         self.assertEqual((base/('deleted-'+str(slot))).exists(),receives)
                         if receives:
-                            self.assertIn('source: '+('stored-live' if slot==0 else 'sim'),messages[0].read_text())
+                            live = slot == 0 and slot != refused_slot
+                            self.assertIn('source: '+('stored-live' if live else 'sim'),messages[0].read_text())
                     self.assertTrue(legacy.exists())
                     self.assertTrue((self.tmp/'sync-calls').exists())
                     queries=[json.loads(line) for line in (base/'commands').read_text().splitlines()]
@@ -108,6 +128,10 @@ print('OK')
                         setup=[cmd for owner,cmd in queries if owner==slot]
                         self.assertNotIn('+CPMS="SM","SM","SM"',setup)
                         self.assertIn('+CPMS?',setup)
+                        if slot == refused_slot:
+                            self.assertEqual(setup.count('+CPMS?'),2)
+                            self.assertEqual(setup.count('+CNMI=2,1,0,0,0'),2)
+                            self.assertEqual(setup.count('+CMGD=7'),1)
                         self.assertLess(setup.index('+CPMS?'),setup.index('+CMGL=4') if '+CMGL=4' in setup else len(setup))
                     self.assertTrue(all(slot==target or target==2 for slot,cmd in queries if cmd.startswith(('+CMGR=','+CMGD='))))
                     # The two pools retain identical SMS content independently.
@@ -115,7 +139,7 @@ print('OK')
                     expected=pool/('sim1' if target else '')/'msg'
                     before=len(queries)
                     result=self.script(shell,BIN/'mu300-sms','sync',
-                        PATH=str(base)+':'+str(self.stubs)+':'+os.environ['PATH'],TEST_BASE=base,TARGET_SLOT=target,TEST_PDU=pdu,
+                        PATH=str(base)+':'+str(self.stubs)+':'+os.environ['PATH'],TEST_BASE=base,TARGET_SLOT=target,TEST_PDU=pdu,TEST_REFUSED_SLOT=refused_slot,
                         MU300_SMS_POOL=expected.parent,MU300_AT_DIR=at,MU300_SIM_SLOT=target,
                         MU300_SMS_OP_LOCK=base/'manual-operation',MU300_SMS_DIRECT_FLAG=base/'no-marker')
                     self.assertEqual(result.returncode,0,result.stderr)

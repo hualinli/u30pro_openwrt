@@ -56,5 +56,5 @@ printf '+CPIN: READY\nOK\n'
             self.assertEqual(len(waits),4)
             self.assertTrue(all(due>now for now,due in waits),waits)
             self.assertTrue(all(line.startswith('ready ') for line in (self.tmp/'at-calls').read_text().splitlines()))
-            self.assertIn('archive-sim',(self.tmp/'sms-calls').read_text())
+            self.assertEqual((self.tmp/'sms-calls').read_text().splitlines(),['archive-received'])
             self.assertFalse((self.tmp/'lock').exists())
