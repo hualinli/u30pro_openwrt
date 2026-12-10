@@ -9,6 +9,7 @@ import sys
 import shutil
 import runpy
 import shlex
+import tempfile
 
 TOP=Path(__file__).resolve().parents[1]
 _, WORK, LAYOUT=runpy.run_path(str(TOP/'tools/build-settings.py'))['settings']()
@@ -89,6 +90,40 @@ def kernel_checks():
     actual={path.name for path in module_root.glob('*.ko')}
     assert actual==expected, f'Unexpected prepared kernel modules: {sorted(actual-expected)}'
     print(f'Matched Image/config/source receipt and {len(expected)} installed modules')
+
+
+def tailscale_login_checks():
+    tailscale = runpy.run_path(str(TOP/'tools/f50pro-tailscale.py'))
+    tailscale['audit'](ROOT)
+    with tempfile.TemporaryDirectory(prefix='tailscale-login-', dir=ROOT/'tmp') as directory:
+        fixture = Path(directory)
+        chroot_dir = '/' + fixture.relative_to(ROOT).as_posix()
+        stub = fixture/'tailscale'
+        stub.write_text(r"""#!/bin/sh
+case "$1" in
+    status)
+        if [ "${2:-}" = --json ]; then
+            printf '%s\n' '{"BackendState":"NeedsLogin"}'
+        elif [ -s "$LOGIN_ARGS" ]; then
+            printf '%s\n' 'Log in at: https://login.invalid/fixture'
+        fi
+        ;;
+    login) printf '%s\n' "$@" > "$LOGIN_ARGS" ;;
+    *) exit 2 ;;
+esac
+""")
+        stub.chmod(0o755)
+        script = f"""
+let rpc = loadfile('/{tailscale['RPC']}')();
+let reply = rpc.tailscale.do_login.call({{args:{{form_data:{{loginserver:'', loginserver_authkey:''}}}}}});
+assert(reply.success && reply.url == 'https://login.invalid/fixture', sprintf('%J', reply));
+"""
+        command = f'export PATH={shlex.quote(chroot_dir)}:/usr/sbin:/usr/bin:/sbin:/bin; ' \
+                  f'export LOGIN_ARGS={shlex.quote(chroot_dir + "/args")}; ' \
+                  'ucode -e ' + shlex.quote(script)
+        run('chroot /target /bin/sh -ec ' + shlex.quote(command))
+        assert (fixture/'args').read_text().splitlines() == ['login', '--hostname=' + tailscale['HOSTNAME']]
+    print('Tailscale LuCI first-login RPC passed the configured hostname')
 
 
 def dnsmasq_checks():
@@ -463,7 +498,7 @@ def main():
             'chroot /target /usr/bin/ucode -c -o /dev/null "${file#/target}" || exit; done')
         defaults = (ROOT/'etc/uci-defaults/99-u30pro').read_text()
         assert "uci set 'system.@system[0].zram_comp_algo=zstd'\nuci commit system\n" in defaults
-        runpy.run_path(str(TOP/'tools/f50pro-tailscale.py'))['audit'](ROOT)
+        tailscale_login_checks()
         runpy.run_path(str(TOP/'tools/f50pro-vpn-firewall.py'))['audit'](run)
         easytier = runpy.run_path(str(TOP/'tools/f50pro-easytier.py'))
         easytier['audit'](ROOT)

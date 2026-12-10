@@ -40,6 +40,29 @@ boot、vendor_boot、init_boot，保留 vendor_boot 内的本机 DTB，并同步
 - 此固件关闭 NFC 配网，设备管理和按键动作中没有 NFC 开关。
 - 默认 Wi-Fi 灯绿色表示 2.4 GHz、白色表示 5 GHz；颜色与亮度可在 LED 设置调整。
 
+## 通过 Tailnet 域名访问 LuCI
+
+在 F50 Pro 的 LuCI 登录 Tailscale。首次登录会传入已保存的 Tailscale 主机名，
+默认是 `f50pro-openwrt`。在 Tailnet 管理后台的 DNS 页面开启 MagicDNS
+和 HTTPS Certificates。[Tailscale HTTPS 证书说明](https://tailscale.com/docs/how-to/set-up-https-certificates)
+
+通过 SSH 登录 F50 Pro，在设备上启用 Serve：
+
+```sh
+tailscale serve --bg --https=443 http://127.0.0.1:80
+tailscale serve status
+```
+
+在同一 Tailnet 内有访问权限的设备上打开命令返回的完整 `https://…ts.net/` 地址。
+Serve 使用域名证书处理 HTTPS，并把请求转给 F50 Pro 本机的 LuCI。
+客户端开启「使用 Tailscale DNS」后可用 MagicDNS 解析完整域名。如果关闭了这个选项，
+可手动把域名映射到节点的 Tailnet IP，浏览器仍使用完整域名访问。
+[Tailscale MagicDNS 说明](https://tailscale.com/docs/features/magicdns)
+
+`--bg` 将 Serve 设置保存在 Tailscale 的设备状态中，服务或设备重启后会自动恢复。
+关闭此 HTTPS 入口可执行 `tailscale serve --https=443 off`。
+[Tailscale Serve 命令说明](https://tailscale.com/docs/reference/tailscale-cli/serve)
+
 ## 自定义短信转发脚本
 
 通过 SSH 创建 `/etc/sms-forward.d/` 目录并设为 `0755`。把脚本放进去，

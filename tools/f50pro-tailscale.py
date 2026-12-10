@@ -9,11 +9,23 @@ import tempfile
 TOP = Path(__file__).resolve().parents[1]
 PACKAGES = ('tailscale', 'luci-app-tailscale-community', 'luci-i18n-tailscale-community-zh-cn')
 HOSTNAME = 'f50pro-openwrt'
+RPC = 'usr/share/rpcd/ucode/tailscale.uc'
+LOGIN = (
+    "\t\t// Run the command in the background using /bin/sh -c to handle the '&' correctly\n"
+    "\t\tlet login_cmd = 'tailscale login '+join(' ', loginargs);\n"
+)
+LOGIN_WITH_HOSTNAME = (
+    "\t\tuci.load('tailscale');\n"
+    "\t\tconst hostname = trim(uci.get('tailscale', 'settings', 'hostname') || '');\n"
+    "\t\tif (hostname != '')\n"
+    "\t\t\tpush(loginargs, shell_quote('--hostname=' + hostname));\n\n"
+    + LOGIN
+)
 MENU = 'usr/share/luci/menu.d/luci-app-tailscale-community.json'
 FILES = (
     'usr/sbin/tailscaled', 'etc/init.d/tailscale', 'etc/config/tailscale',
     'etc/init.d/tailscale-settings', 'usr/libexec/tailscale-setup-firewall',
-    'usr/share/rpcd/ucode/tailscale.uc', 'usr/share/rpcd/acl.d/luci-app-tailscale-community.json',
+    RPC, 'usr/share/rpcd/acl.d/luci-app-tailscale-community.json',
     'usr/lib/lua/luci/i18n/community.zh-cn.lmo', MENU, 'www/luci-static/resources/view/tailscale.js',
 )
 RECEIPT = 'usr/share/f50pro/tailscale-build.json'
@@ -31,7 +43,18 @@ def root_files(root):
     return {name: hashlib.sha256((root/name).read_bytes()).hexdigest() for name in FILES}
 
 
+def patch_login(root):
+    path = root/RPC
+    text = path.read_text()
+    if text.count(LOGIN) != 1:
+        raise ValueError('Tailscale LuCI login command differs from the pinned APK')
+    if LOGIN_WITH_HOSTNAME not in text:
+        path.write_text(text.replace(LOGIN, LOGIN_WITH_HOSTNAME, 1))
+
+
 def audit(root):
+    if (root/RPC).read_text().count(LOGIN_WITH_HOSTNAME) != 1:
+        raise ValueError('Tailscale LuCI login does not apply the configured hostname; run finish')
     recorded = json.loads((root/RECEIPT).read_text())
     if recorded != {'apks': inputs(), 'hostname': HOSTNAME, 'files': root_files(root)}:
         raise ValueError('Prepared Tailscale payload differs from its receipt; run finish')
@@ -64,6 +87,7 @@ def install(root, work, kernel, image, target):
                         '--entrypoint', '/usr/bin/apk', image, '--root', '/target', '--no-network', 'add',
                         '--allow-untrusted', '--scripts=no', '--commit-hooks=no', '/local/'+provider,
                         *('/downloads/'+path.name for path in apks)], check=True)
+    patch_login(root)
     target('uci -c /target/etc/config set tailscale.settings.service_enabled=0; '
            'uci -c /target/etc/config set tailscale.settings.dns_mode=disabled; '
            f'uci -c /target/etc/config set tailscale.settings.hostname={HOSTNAME}; '
