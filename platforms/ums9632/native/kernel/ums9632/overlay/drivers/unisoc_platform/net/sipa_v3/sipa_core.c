@@ -412,7 +412,7 @@ static int sipa_resume_work(struct device *dev)
 
 	sipa_rm_notify_completion(SIPA_RM_EVT_GRANTED,
 				  SIPA_RM_RES_PROD_IPA);
-	dev_info(dev, "sipa notify ipa granted\n");
+	dev_dbg(dev, "sipa notify ipa granted\n");
 
 	ipa->suspend_stage = 0;
 
@@ -566,7 +566,7 @@ static void sipa_single_little_core(enum sipa_user_type type)
 		sipa_hal_config_irq_affinity(0, ipa->cpu_num);
 		ipa->set_rps = 1;
 		wake_up(&ipa->set_rps_waitq);
-		dev_info(ipa->dev, "core %d suspend, change\n", ipa->cpu_num);
+		dev_dbg(ipa->dev, "core %d suspend, change\n", ipa->cpu_num);
 		break;
 	case SIPA_USER_RECOVERY:
 		if ((ipa->sipa_cpu_type == 1 && ipa->cpu_num < core4) ||
@@ -646,7 +646,7 @@ static int sipa_prepare_suspend(struct device *dev)
 		sipa_single_little_core(SIPA_CORE_SUSPEND);
 		sipa_set_enabled(false);
 		ipa->suspend_stage |= SIPA_EB_SUSPEND;
-		dev_info(dev, "sipa ready to suspend and change to single\n");
+		dev_dbg(dev, "sipa ready to suspend and change to single\n");
 	}
 
 	if (!(ipa->suspend_stage & SIPA_FORCE_SUSPEND)) {
@@ -659,7 +659,7 @@ static int sipa_prepare_suspend(struct device *dev)
 
 	ipa->suspend_stage |= SIPA_ACTION_SUSPEND;
 
-	dev_info(dev, "sipa prepare suspend finished\n");
+	dev_dbg(dev, "sipa prepare suspend finished\n");
 
 	return 0;
 }
@@ -929,7 +929,7 @@ int sipa_set_enabled(bool enable)
 
 	spin_unlock_irqrestore(&ipa->enable_lock, flags);
 
-	dev_info(ipa->dev, "enable_cnt = %d, enable = %d\n",
+	dev_dbg(ipa->dev, "enable_cnt = %d, enable = %d\n",
 		 ipa->enable_cnt, enable);
 
 	return ret;
@@ -1456,7 +1456,7 @@ static void sipa_prepare_suspend_work(struct device *dev)
 		/* 200ms can ensure that the skb data has been recycled */
 		queue_delayed_work(ipa->power_wq, &ipa->power_work,
 				   msecs_to_jiffies(200));
-		dev_info(dev, "schedule suspend delayed work\n");
+		dev_dbg(dev, "schedule suspend delayed work\n");
 	}
 }
 
@@ -1468,7 +1468,7 @@ static void sipa_prepare_resume_work(struct device *dev)
 		/* 200ms can ensure that the skb data has been recycled */
 		queue_delayed_work(ipa->power_wq, &ipa->power_work,
 				   msecs_to_jiffies(200));
-		dev_info(dev, "schedule_resume delayed_work\n");
+		dev_dbg(dev, "schedule_resume delayed_work\n");
 	}
 }
 
@@ -1785,7 +1785,7 @@ static enum hrtimer_restart sipa_daemon_timer_handler(struct hrtimer *timer)
 	sipa_get_idle_perc(ipa->cpu_num);
 
 	if (res[SIPA_RM_RES_PROD_IPA]->state != 2) {
-		dev_info(ipa->dev, "sipa daemon res not ready\n");
+		dev_dbg(ipa->dev, "sipa daemon res not ready\n");
 		goto restart;
 	}
 

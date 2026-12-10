@@ -186,13 +186,13 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_nic.c": {
     "source_sha256": "4800a5aafc668858d402c15714819eebab78d787cc2b019160c3152ac037ecff",
-    "sha256": "84c6e923accb92bbcb204f0f82faab3e6b9a8db6b3dcab33eeb1ec82b1ca025d",
-    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge"
+    "sha256": "e925bab78ff3f02b4178e85b67d8c129c012e6f338e924a330ab1be44b08f4af",
+    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge. Log routine SIPA queue, resource and power state transitions at debug level. Preserve startup and failure diagnostics."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_eth.c": {
     "source_sha256": "7649c43991af5944d499bd70513e67147e9b2297d25a3908d23e5ee8c9aafe45",
-    "sha256": "f62dddbff09c1b2a58a8a3c7ce2e9a83d1f76e8375637ecfe2668ce56a7b8189",
-    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge Backport 3ec8289. adapt the skb ownership/headroom fixes from 33333s/U30pro-openwrt 2d4c266deebd5e34e3c7ee772ec8c40bc2ab1b29. Track dummy-header push explicitly, COW writable headroom, retain skb only for resource BUSY, consume permanent failures; preserve existing flow-control serialization. Classify routine CP wake-up requests as debug events while preserving the wake callback and TX path."
+    "sha256": "36faa0382100fd4386f00677e316294c19bb31ca675bdb1d8c6e6b31432f9f16",
+    "reason": "Serialize per-NIC flow snapshots and netdev callbacks; revalidate live RM/FIFO causes after reordered hints, preserve grants completed before request_resource returns, gate close, and keep IRQ save flags local. Fix observed stopped TX queue with released resources; no polling, radio reset or forced power-on.; F50-only source ownership, no display or battery fuel gauge Backport 3ec8289. adapt the skb ownership/headroom fixes from 33333s/U30pro-openwrt 2d4c266deebd5e34e3c7ee772ec8c40bc2ab1b29. Track dummy-header push explicitly, COW writable headroom, retain skb only for resource BUSY, consume permanent failures; preserve existing flow-control serialization. Classify routine CP wake-up requests as debug events while preserving the wake callback and TX path. Log routine SIPA queue, resource and power state transitions at debug level. Preserve startup and failure diagnostics."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_usb.c": {
     "source_sha256": "68c00c89e9e323b351aa3d4d53caa29e04e3f57b3645f087ad68643f208115f5",
@@ -231,8 +231,8 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_dummy.c": {
     "source_sha256": "83c80370117d33dd3340bfbdaa7f5aaf5aa1ce8442b09aebf772f69651b6e6f2",
-    "sha256": "3a0ce08a742f892da244c8c15d68483ee4df0c4920e669c99c22847cc6002f69",
-    "reason": "Backport 3ec8289. adapt 33333s/U30pro-openwrt 2d4c266deebd5e34e3c7ee772ec8c40bc2ab1b29 USB bypass isolation. Only the enabled legacy SIPA USB path may change IPA mode for exact usb0; native configfs NCM must not acquire that power reference."
+    "sha256": "262eb7c678c021e567ea1539df37ffa11abe818074e093f0c505cb82e8cf44d7",
+    "reason": "Backport 3ec8289. adapt 33333s/U30pro-openwrt 2d4c266deebd5e34e3c7ee772ec8c40bc2ab1b29 USB bypass isolation. Only the enabled legacy SIPA USB path may change IPA mode for exact usb0; native configfs NCM must not acquire that power reference. Use debug severity for successful receive packet steering updates and warn on failed writes."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/rwnx_cmds.c": {
     "source_sha256": "65b763a1784d5da6dd9271fd789912f0937cb6a830467ca45129022c0e517f36",
@@ -256,8 +256,8 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_core.c": {
     "source_sha256": "1fc0c09d19a799344d8ed6aaab49640ceab72185c5f3fd2a4531671bba9b832a",
-    "sha256": "06fe16cbbb04d4e0b135ae22485185ace48d065980b7ded02c3134e4feb5aa85",
-    "reason": "Unblock the sender if RX defers a SIPA suspend; keep the bounded retry and wake request."
+    "sha256": "376a361432177dc912c3aff6a15dc90569788f12fe17d32d61a2495233715bec",
+    "reason": "Unblock the sender if RX defers a SIPA suspend; keep the bounded retry and wake request. Log routine SIPA queue, resource and power state transitions at debug level. Preserve startup and failure diagnostics. Classify the routine suspend-time CPU affinity update as debug."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/usb/phy/usb-phy-sprd-hs.c": {
     "source_sha256": "c86940e7798ab70e4d67384c6f9f13c7ab6b1e119df8a8bbe3fa42db8225176e",
@@ -276,8 +276,8 @@
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_delegate/sipa_dele_cmn.c": {
     "source_sha256": "ce399da6d6c85e43c9835bb1abe57766afda2bb5006392bceaca58f82986ec94",
-    "sha256": "78cfb93407082145dccc3acf96ad2ab4544f8b350831e2ab455daf27331538ca",
-    "reason": "Stop storing the unused remote MMIO and FIFO configuration in the SIPC CP delegate."
+    "sha256": "c69ddf45367de4deaa9c6ff4baf3d5062ecadb75cceb6cafa59af9bc982c4651",
+    "reason": "Stop storing the unused remote MMIO and FIFO configuration in the SIPC CP delegate. Log routine SIPA queue, resource and power state transitions at debug level. Preserve startup and failure diagnostics. Classify the routine resource release state trace as debug."
   },
   "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_delegate/sipa_dele_priv.h": {
     "source_sha256": "42000981bf9cf9ea837fa63c1097914279f3f2ebf52ca3b64122733d853dfe09",
@@ -338,5 +338,20 @@
     "source_sha256": "d1627dded9bad9ac35a69489c628d1c978aaad1d8151ac2d7d213cc6f0780b24",
     "sha256": "2982feeaa9a56f003ca63b0cc229b532cdf955c68a58b05e3a3eca8a11af7e63",
     "reason": "Synchronize the SDIO power-control timer before powering off at probe completion or when closing the last interface. Serialize probe shutdown with requests under RTNL, defer channel configuration only during intentional radio HOLD, and replay the current cfg80211 channel limits and country before starting the first interface."
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_delegate/sipa_dele_cp_in_ap.c": {
+    "source_sha256": "84dc48ee384224eaaebf3c3f8e61f9f65872a25d96e49179bfd6e11790665559",
+    "sha256": "8ce679221027bcb495246323f237207a9978d89fdb0d6ac0099cd03dda207134",
+    "reason": "Log routine SIPA queue, resource and power state transitions at debug level. Preserve startup and failure diagnostics."
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/net/sipa_v3/sipa_rm_res.c": {
+    "source_sha256": "525086b7cb940e2b647c30e061f867807ef785d8fe92a96aa25232ec21b65704",
+    "sha256": "dfacf47009f09cfa2113469bc89cc23a976d04588837b5b1b30e21d1f3beb849",
+    "reason": "Log routine SIPA queue, resource and power state transitions at debug level. Preserve startup and failure diagnostics."
+  },
+  "kernel/ums9632/overlay/drivers/unisoc_platform/aic8800/aic8800_fdrv/rwnx_tx.c": {
+    "source_sha256": "1897852a935f8a7adff598746be7775fe18a5059e696ef0409274ffb00741bb7",
+    "sha256": "9ba0715f3c6e510468f5758c3d9f5894e82230e9d6ac64ffedc927af5645c3f1",
+    "reason": "Use debug severity for ordinary DHCP/EAPOL high-priority transmit classification."
   }
 }

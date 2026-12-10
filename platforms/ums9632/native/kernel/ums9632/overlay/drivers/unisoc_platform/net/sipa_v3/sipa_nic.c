@@ -231,14 +231,14 @@ static void sipa_nic_rm_notify_cb(void *user_data, enum sipa_rm_event event,
 	switch (event) {
 	case SIPA_RM_EVT_GRANTED:
 		if (sipa_nic_rm_res_granted(nic)) {
-			pr_info("sipa nic leave flwctl %d\n", event);
+			pr_debug("sipa nic leave flwctl %d\n", event);
 			sipa_nic_handle_evt(nic, NIC_LEAVE_RM_FLWCTL,
 					    -1, -1, NULL);
 		}
 		break;
 	case SIPA_RM_EVT_RELEASED:
 		if (sipa_nic_rm_res_reinit(nic)) {
-			pr_info("sipa nic leave flwctl %d\n", event);
+			pr_debug("sipa nic leave flwctl %d\n", event);
 			sipa_nic_handle_evt(nic, NIC_LEAVE_RM_FLWCTL,
 					    -1, -1, NULL);
 		}
@@ -303,7 +303,7 @@ static enum alarmtimer_restart sipa_nic_alarm_to_release(struct alarm *alarm,
 		return ALARMTIMER_RESTART;
 	}
 
-	pr_info("calling release_resource on resource %d!\n",
+	pr_debug("calling release_resource on resource %d!\n",
 		 res->cons);
 	release_flag = true;
 	res->need_request = true;
@@ -316,7 +316,7 @@ static enum alarmtimer_restart sipa_nic_alarm_to_release(struct alarm *alarm,
 		sipa_rm_release_resource(res->cons);
 		if (!ipa->dev->pm_domain) {
 			pm_relax(ipa->dev);
-			pr_info("ul nic to pm relax\n");
+			pr_debug("ul nic to pm relax\n");
 		}
 	}
 
@@ -377,7 +377,7 @@ static int sipa_nic_rm_res_request(struct sipa_nic *nic)
 	if (need_flag) {
 		if (!ipa->dev->pm_domain) {
 			pm_stay_awake(ipa->dev);
-			pr_info("ul nic to pm stay awake\n");
+			pr_debug("ul nic to pm stay awake\n");
 		}
 		ret = sipa_rm_request_resource(nic->rm_res.cons);
 		spin_lock_irqsave(&res->lock, flags);
@@ -474,7 +474,7 @@ static void sipa_nic_requeue_skb(struct sipa_nic *nic,
 	}
 
 	skb_queue_tail(&nic->rq_skb_list, skb);
-	dev_info(ipa->dev, "requeue skb, qlen is %d\n",
+	dev_dbg(ipa->dev, "requeue skb, qlen is %d\n",
 		nic->rq_skb_list.qlen);
 }
 
@@ -579,7 +579,7 @@ static void sipa_nic_tx_rqskb(struct work_struct *work)
 		}
 	}
 
-	dev_info(ipa->dev, "resend %d skb, current qlen is %d\n",
+	dev_dbg(ipa->dev, "resend %d skb, current qlen is %d\n",
 		 len, nic->rq_skb_list.qlen);
 
 	return;
@@ -758,7 +758,7 @@ void sipa_nic_close(enum sipa_nic_id nic_id)
 	if (ret)
 		dev_err(ipa->dev, "some skb still wait for resend\n");
 	else
-		dev_info(ipa->dev, "nothing to be resend\n");
+		dev_dbg(ipa->dev, "nothing to be resend\n");
 
 	/* clean return skb */
 	len = nic->rq_skb_list.qlen;

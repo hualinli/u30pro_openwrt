@@ -37,14 +37,14 @@ static void cp_dele_on_commad(void *priv, u16 flag, u32 data)
 	struct sipa_delegator *delegator = priv;
 	int ret = 0;
 
-	pr_info("prod_id:%d, on_cmd, flag = %d\n", delegator->prod_id, flag);
+	pr_debug("prod_id:%d, on_cmd, flag = %d\n", delegator->prod_id, flag);
 
 	switch (flag) {
 	case SMSG_FLG_DELE_ENABLE:
 
 		if (!delegator->pdev->pm_domain) {
 			pm_stay_awake(delegator->pdev);
-			pr_info("sipa_dele pm stay awake\n");
+			pr_debug("sipa_dele pm stay awake\n");
 		}
 		delegator->pd_eb_flag = true;
 
@@ -64,7 +64,7 @@ sipa_eb:
 			sipa_dele_start_done_work(delegator,
 						  SMSG_FLG_DELE_ENABLE,
 						  SMSG_VAL_DELE_REQ_SUCCESS);
-			pr_info("sipa_dele get pd success ret = %d\n", ret);
+			pr_debug("sipa_dele get pd success ret = %d\n", ret);
 		}
 		break;
 	case SMSG_FLG_DELE_DISABLE:
@@ -76,14 +76,14 @@ sipa_eb:
 
 		if (!delegator->pdev->pm_domain) {
 			pm_relax(delegator->pdev);
-			pr_info("sipa_dele pm relax\n");
+			pr_debug("sipa_dele pm relax\n");
 		}
 		break;
 	default:
 		break;
 	}
 
-	pr_info("sipa pd_eb_flag = %d, pd_get_flag = %d\n",
+	pr_debug("sipa pd_eb_flag = %d, pd_get_flag = %d\n",
 		delegator->pd_eb_flag, delegator->pd_get_flag);
 
 	/* do default operations */
@@ -94,7 +94,7 @@ static void cp_dele_on_event(void *priv, u16 flag, u32 data)
 {
 	struct sipa_delegator *delegator = priv;
 
-	pr_info("prod_id:%d, on_evt, flag = %d\n", delegator->prod_id, flag);
+	pr_debug("prod_id:%d, on_evt, flag = %d\n", delegator->prod_id, flag);
 
 	switch (flag) {
 	case SMSG_FLG_DELE_ENTER_FLOWCTRL:

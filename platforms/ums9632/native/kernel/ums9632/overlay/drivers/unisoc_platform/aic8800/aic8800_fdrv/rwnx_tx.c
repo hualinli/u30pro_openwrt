@@ -1436,7 +1436,7 @@ netdev_tx_t rwnx_start_xmit(struct sk_buff *skb, struct net_device *dev)
 				 dhcph = (struct DHCPInfo *)((u8 *)udph + sizeof(struct udphdr));
 				 if(dhcph->cookie == __constant_htonl(DHCP_MAGIC) ){ //&& dhcph->op == 2
 					dhcp_flags = 1;
-					printk("dhcph->op %d\n",dhcph->op);
+					pr_debug("dhcph->op %d\n",dhcph->op);
 				 }
 			 }
 		 }
@@ -1450,7 +1450,7 @@ netdev_tx_t rwnx_start_xmit(struct sk_buff *skb, struct net_device *dev)
 
 	if(eth_tmp.h_proto == 0x888e || eth_tmp.h_proto == 0x8e88 || dhcp_flags){
 		skb->priority = 7;
-		printk("eapol/dhcp %p hiq \n",skb);
+		pr_debug("eapol/dhcp %p hiq \n",skb);
 	}
 
 #ifdef CONFIG_ONE_TXQ

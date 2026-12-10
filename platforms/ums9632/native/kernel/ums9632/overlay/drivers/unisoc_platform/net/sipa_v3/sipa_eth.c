@@ -65,10 +65,10 @@ static void sipa_eth_flowctrl_handler(void *priv, int flowctrl)
 
 	if (flowctrl) {
 		netif_stop_queue(dev);
-		pr_info("stop queue on dev %s\n", dev->name);
+		pr_debug("stop queue on dev %s\n", dev->name);
 	} else if (netif_queue_stopped(dev)) {
 		netif_wake_queue(dev);
-		pr_info("wakeup queue on dev %s\n", dev->name);
+		pr_debug("wakeup queue on dev %s\n", dev->name);
 	}
 
 	spin_unlock_irqrestore(&queue_lock, flags);

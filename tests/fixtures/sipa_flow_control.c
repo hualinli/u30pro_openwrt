@@ -24,6 +24,7 @@ typedef pthread_mutex_t spinlock_t;
 #define atomic_read(p) atomic_load(p)
 #define atomic_set(p,v) atomic_store(p,v)
 #define pr_info(...) ((void)0)
+#define pr_debug(...) ((void)0)
 struct work_struct { atomic_int queued; };
 static void schedule_work(struct work_struct *w) { atomic_fetch_add(&w->queued,1); }
 struct sipa_nic_cons_res {

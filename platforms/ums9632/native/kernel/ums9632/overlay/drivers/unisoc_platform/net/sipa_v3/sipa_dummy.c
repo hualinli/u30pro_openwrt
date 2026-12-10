@@ -412,7 +412,7 @@ bool sipa_dummy_set_rps_mode(int rps_mode)
 	size_t len = sizeof(buf);
 	struct sipa_plat_drv_cfg *ipa = sipa_get_ctrl_pointer();
 
-	pr_info("start to set rps, rps_mode %d\n", rps_mode);
+	pr_debug("start to set rps, rps_mode %d\n", rps_mode);
 
 	switch (rps_mode) {
 	case SIPA_RPS_MODE_MULTI_LITTLE:
@@ -464,7 +464,10 @@ bool sipa_dummy_set_rps_mode(int rps_mode)
 	 */
 	rc = kobj->ktype->sysfs_ops->store(kobj, attr[0], buf, len);
 
-	pr_info("finish to set rps to %s, rc %d\n", buf, rc);
+	if (rc < 0)
+		pr_warn("failed to set rps mode %d: %d\n", rps_mode, rc);
+	else
+		pr_debug("finish to set rps to %s, rc %d\n", buf, rc);
 	return true;
 }
 EXPORT_SYMBOL(sipa_dummy_set_rps_mode);
@@ -479,7 +482,7 @@ bool sipa_dummy_set_rps_cpus(u8 rps_cpus)
 	char buf[10] = {};
 	size_t len = sizeof(buf);
 
-	pr_info("start to set rps, rps_cpus 0x%x\n", rps_cpus);
+	pr_debug("start to set rps, rps_cpus 0x%x\n", rps_cpus);
 
 	snprintf(buf, len, "%x", rps_cpus);
 
@@ -512,7 +515,10 @@ bool sipa_dummy_set_rps_cpus(u8 rps_cpus)
 	 */
 	rc = kobj->ktype->sysfs_ops->store(kobj, attr[0], buf, len);
 
-	pr_info("finish to set rps cpus to %s, rc %d\n", buf, rc);
+	if (rc < 0)
+		pr_warn("failed to set rps cpus 0x%x: %d\n", rps_cpus, rc);
+	else
+		pr_debug("finish to set rps cpus to %s, rc %d\n", buf, rc);
 	return true;
 }
 EXPORT_SYMBOL(sipa_dummy_set_rps_cpus);
