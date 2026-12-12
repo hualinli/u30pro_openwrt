@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -19,6 +20,32 @@ if os.name == 'posix':
 
 class SourceCopyReached(Exception):
     pass
+
+
+@unittest.skipUnless(os.name == 'posix', 'firmware staging runs on Linux')
+class ModemLogAssembly(unittest.TestCase):
+    def test_f50pro_modem_log_readers(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        name = 'mu300-modem-log'
+        for overlay in (TOP/'openwrt/overlay', package.F50PRO_OVERLAY):
+            package.copy_tree(overlay/'etc/init.d', root/'etc/init.d')
+        package.enable_service(root, name)
+        service = root/'etc/init.d'/name
+        for prefix in ('S92', 'K08'):
+            self.assertEqual((root/'etc/rc.d'/(prefix+name)).resolve(), service)
+        commands = subprocess.check_output(['sh', '-ec', """
+            procd_open_instance() { echo "$1"; }
+            procd_set_param() { echo "$*"; }
+            procd_close_instance() { echo closed; }
+            . "$1"
+            start_service
+        """, 'sh', str(service)], text=True)
+        self.assertEqual(commands.splitlines(), [
+            line for channel in ('slog_nr', 'slog_phy') for line in (
+                channel, f'command /bin/dd if=/dev/{channel} of=/dev/null bs=4096',
+                'respawn 3600 2 0', 'closed')])
 
 
 @unittest.skipUnless(os.name == 'posix', 'firmware staging runs on Linux')

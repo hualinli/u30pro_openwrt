@@ -4,6 +4,21 @@
 `f50pro-6.12`。原始 MU300 和 U30 Pro 仓库只是审查来源；不建立另一套
 生产根、不引入相邻仓库依赖，也不把上游多产品分支整树覆盖进来。
 
+## 2026-12-12 双路基带日志排空
+
+从 [kanoqwq/u30pro_openwrt 的 626f1aa9](https://github.com/kanoqwq/u30pro_openwrt/commit/626f1aa97e32b7ea183d0680c9dee2633c54d4dd)
+移植原生日志服务和打包启用项。F50 Pro 产品层覆盖通用 MU300 脚本，使用已有设备节点，
+由 procd 管理两个阻塞读取进程，分别将 NR 和 PHY 日志丢弃到 `/dev/null`。
+不创建节点，不访问 AT 端口。打包生成 S92 启动和 K08 停止链接。
+
+改动前，实机运行约 50 小时，`/dev/sipc_sblock` 显示 `slog_nr`（5-5）有 450/1000 个未读块，
+`slog_phy`（7-5）有 9/500 个未读块。连续 60 秒内读写指针不变，没有进程打开两路日志设备。
+本次未观察到队列满或由此导致的基带故障。打包回归测试验证了产品脚本覆盖、启停链接及两个进程的参数。
+
+实机在线部署后，procd 的两个实例分别打开对应日志设备，输出均指向 `/dev/null`。
+NR 和 PHY 的读写指针分别相等（`0x1c2` 和 `0x9`），两路未读块均归零。
+已核对 S92 和 K08 链接，未重启验证。
+
 ## 2026-12-05 MaoFan 主题
 
 导入 Apache-2.0 的 [MaoFan 源码提交 `fdb4a231`](https://github.com/huladabang/luci-theme-maofan/commit/fdb4a231da7fc8f1bf989ec2ff5b2da5ed925ec1) 中的主题模板、菜单和样式，保留 LICENSE、NOTICE 及已有署名。
