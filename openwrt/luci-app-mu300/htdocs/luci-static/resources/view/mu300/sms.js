@@ -87,13 +87,18 @@ return view.extend({
 		if (key === this._simKey) return;
 		this._simKey = key;
 		var select = this.Q('sms-send-slot'), previous = select.value;
-		this.Q('sms-send-card').hidden = this.slots.length === 1;
+		// A background refresh must not turn an explicit SIM2 choice into Auto.
+		var unavailable = previous === '1' && this.slots.length === 1;
+		this.Q('sms-send-card').hidden = this.slots.length === 1 && !unavailable;
 		select.replaceChildren(E('option', { value: 'auto' },
 			M.translate('默认发送卡') + ' · ' + labels[Number(defaultSlot)]));
 		this.slots.forEach(function(slot) {
 			select.appendChild(E('option', { value: slot }, labels[Number(slot)]));
 		});
-		select.value = this.slots.includes(previous) ? previous : 'auto';
+		if (unavailable)
+			select.appendChild(E('option', { value: previous, disabled: true },
+				M.slotName(previous, info) + ' · ' + M.translate('SIM 卡槽不可用')));
+		select.value = unavailable || this.slots.includes(previous) ? previous : 'auto';
 	},
 
 	wire: function(root) {
@@ -229,9 +234,8 @@ return view.extend({
 		M.callSimGet().then(function(info) {
 			if (!info || (info.slots !== 1 && info.slots !== 2)) throw new Error('SIM status unavailable');
 			var allowed = info.slots === 2 ? ['0', '1'] : ['0'];
-			slot = selection === 'auto' ? dataSlot(info) : selection;
-			if (allowed.length === 1) slot = '0';
-			if (!allowed.includes(slot)) throw new Error('Invalid send slot');
+			slot = selection === 'auto' ? (info.slots === 1 ? '0' : dataSlot(info)) : selection;
+			if (!allowed.includes(slot)) return { ok: 0, error: 'SIM 卡槽不可用' };
 			return M.callSmsSend(num, text, slot);
 		}).then(function(r) {
 			self._sending = false;
