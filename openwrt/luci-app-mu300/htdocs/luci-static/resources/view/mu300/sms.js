@@ -30,8 +30,8 @@ return view.extend({
 
 	render: function(info) {
 		M.injectCss();
-		M.watchSms();
 		var root = document.createElement('div');
+		M.watchSms(root);
 		root.className = 'mud mud-sms';
 		root.innerHTML = `
 <div class="mud-sec" style="margin-top:0">
@@ -70,6 +70,7 @@ return view.extend({
 		this.sel = null;          /* 当前会话的 peer */
 		this.convs = Object.create(null);
 		this.cache = Object.create(null);
+		this.inbox = Object.create(null);
 		this._simKey = this._sig = null;
 		this.updateSIMs(info || {});
 		this.wire(root);
@@ -108,7 +109,7 @@ return view.extend({
 		/* 每 5 s 自动刷新（纯本地池读）；打开中的会话随 build() 重渲染，滚动位置保持 */
 		function update() {
 			if (!root.isConnected) { poll.remove(update); return; }
-			return self.reload();
+			return self.reload(true);
 		}
 		poll.add(update, 5);
 		this.Q('sms-sync').onclick = function() {
@@ -246,30 +247,50 @@ return view.extend({
 		}, function() { self._sending = false; M.busy(btn, false); self.note('调用失败', 'error'); });
 	},
 
-	/* 两个本地池的记录分别分页。短信 ID 只在其所属池内唯一。 */
-	reload: function() {
+	/* Automatic polls reuse each native pool independently. Manual refresh and
+	 * local writes bypass the cache, including same-second directory changes. */
+	reload: function(polling) {
+		if (!polling) this.inbox = Object.create(null);
 		if (this._loading) return this._loading;
-		var self = this;
-		function readSlot(slot) {
-			var messages = [], first;
-			function readPage(page) {
-				return M.callSmsList(String(page), slot).then(function(r) {
+		var self = this, inbox = this.inbox;
+		async function readSlot(slot) {
+			try {
+				var head = await M.callInboxHead(slot);
+				if (!head || head.error || (!head.adapter && head.count == null))
+					throw new Error('Unable to read SMS state');
+				var signature = JSON.stringify([head.source, head.next_id, head.count, head.mtime]);
+				if (!head.adapter && inbox[slot]?.signature === signature) {
+					// CPMS timestamps refresh independently of the message pool.
+					Object.assign(inbox[slot].stat, head.storage);
+					return inbox[slot];
+				}
+
+				var result = { slot: slot, messages: [], signature: signature };
+				// External adapters own their pagination and have no native signature.
+				for (var page = 1; page <= MAX_PAGES; page++) {
+					var r = head.adapter ? await M.callSmsList(String(page), slot) :
+						await M.callInboxList('1', '50', slot);
 					if (!r || r.error || !Array.isArray(r.msgs)) throw new Error('Unable to read SMS');
-					if (page === 1) first = r;
-					r.msgs.forEach(function(m) { messages.push(Object.assign({}, m, { slot: slot })); });
-					if (page < r.pages && page < MAX_PAGES) return readPage(page + 1);
-					return { slot: slot, stat: first, messages: messages };
-				});
+					if (page === 1) result.stat = r;
+					r.msgs.forEach(function(m) { result.messages.push(Object.assign({}, m, { slot: slot })); });
+					if (!head.adapter || !(page < r.pages)) break;
+				}
+				if (!head.adapter) inbox[slot] = result;
+				return result;
+			} catch (e) {
+				delete inbox[slot];
+				return { slot: slot, messages: [], error: true };
 			}
-			return readPage(1).catch(function() {
-				return { slot: slot, stat: first, messages: messages, error: true };
-			});
 		}
 		this._loading = L.resolveDefault(M.callSimGet(), this.info).then(function(info) {
 			self.updateSIMs(info);
+			if (self.slots.length === 1) delete inbox['1'];
 			return Promise.all(self.slots.map(readSlot));
 		}).then(function(results) {
 			self.stats = results;
+			results.forEach(function(r) {
+				if (!r.error) M.observeSms(Number(r.slot), { msgs: r.messages });
+			});
 			self.build(results.reduce(function(messages, result) {
 				return messages.concat(result.messages);
 			}, []).sort(newerFirst));
@@ -375,6 +396,7 @@ return view.extend({
 				L.resolveDefault(M.callSmsShow(m.id, m.slot)).then(function(r) {
 					r = r || {};
 					if (!r.ok) return;
+					if (m.status === 'unread') delete self.inbox[m.slot];
 					/* show 的输出是头部 + "---" + 正文（单换行，无空行）：
 					 * 按 \n\n 切分会取到空串——气泡被清空的根源 */
 					var body = (r.text || '').split('\n---\n').slice(1).join('\n---\n').trim();

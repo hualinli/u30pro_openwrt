@@ -31,6 +31,7 @@ def unified_inbox(browser, common, sms, css):
             switch (spec.method) {
             case 'sim_get': return Promise.resolve({slots:2, actual_sim:dataSIM,
                 physical:{model:'f50pro',supported:true,logical_cards:[3,4]}});
+            case 'sms_head': return Promise.resolve({count:rows[slot].length});
             case 'sms_list': return Promise.resolve({msgs:rows[slot],pages:1,total:rows[slot].length,unread:rows[slot].length});
             case 'sms_show': return Promise.resolve({ok:1,text:'id: 000001\n---\nbody slot '+slot});
             case 'sms_delete': rows[slot] = []; return Promise.resolve({ok:1});

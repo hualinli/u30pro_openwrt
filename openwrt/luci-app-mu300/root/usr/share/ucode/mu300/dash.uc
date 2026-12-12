@@ -327,5 +327,10 @@ export function sms_head(slot) {
         return {error:'Invalid SMS pool'};
     if(slot=='1')pool+='/sim1';
     let s=fs.stat(ROOT+pool+'/msg');
-    return {source:pool,next_id:num(rd(pool+'/next_id')),count:length(filter(fs.lsdir(ROOT+pool+'/msg') || [],f=>!!whole(f,/^[0-9]+$/))),mtime:s?.mtime ?? null};
+    let storage=split(rd(pool+'/storage'),' ');
+    return {
+        source:pool, next_id:num(rd(pool+'/next_id')), mtime:s?.mtime ?? null,
+        count:length(filter(fs.lsdir(ROOT+pool+'/msg') || [],f=>!!whole(f,/^[0-9]+$/))),
+        storage:{sim_used:num(storage[1]) ?? -1, sim_total:num(storage[2]) ?? 0, sim_seen:num(storage[3]) ?? 0}
+    };
 };

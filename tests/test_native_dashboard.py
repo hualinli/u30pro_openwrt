@@ -233,8 +233,10 @@ class NativeSnapshot(unittest.TestCase):
     def test_sms_signature_is_scoped_without_reading_message_content(self):
         s=self.snap;s.write('etc/mu300/sms/next_id','2\n');s.write('etc/mu300/sms/msg/2','SECRET MESSAGE')
         s.write('etc/mu300/sms/sim1/next_id','1\n');s.write('etc/mu300/sms/sim1/msg/1','OTHER SECRET')
+        s.write('etc/mu300/sms/storage','SM 5 30 1234\n')
         for slot,count in [('0',2),('1',1)]:
             r=s.run('sms_head',slot);self.assertEqual(r['next_id'],count);self.assertEqual(r['count'],1)
+            self.assertEqual(r['storage']['sim_total'],30 if slot=='0' else 0)
             self.assertNotIn('SECRET',json.dumps(r))
 
     def test_custom_pool_and_explicit_external_adapter(self):

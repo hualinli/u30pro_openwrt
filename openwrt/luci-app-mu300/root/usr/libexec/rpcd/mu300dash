@@ -192,7 +192,12 @@ esc_ml() {  # multi-line text -> one JSON string
 m_sms_list() {
     local page out sms_store sms_used sms_total sms_seen
     page=$(inp '@.page'); case "$page" in ''|*[!0-9]*) page=1 ;; esac
-    out=$("$SMS" list "$page" 2>/dev/null) || out=''
+    # The native inbox requests one bounded window. Keep normal list pagination.
+    if [ "$(inp '@.limit')" = 50 ]; then
+        out=$(MU300_SMS_PAGE=50 "$SMS" list "$page" 2>/dev/null) || out=''
+    else
+        out=$("$SMS" list "$page" 2>/dev/null) || out=''
+    fi
     [ -n "$out" ] || { printf '{"error":"mu300-sms 不可用（短信服务没装或没起来）"}\n'; return; }
     if [ -r "$MU300_SMS_POOL/storage" ]; then
         read -r sms_store sms_used sms_total sms_seen < "$MU300_SMS_POOL/storage"
@@ -414,7 +419,7 @@ do_list() {
 	"lock_get": { "fresh": "String", "slot": "String" },
 	"lock_set": { "kind": "String", "val": "String", "slot": "String" },
 	"lock_status": { "id": "String", "slot": "String" },
-	"sms_list": { "page": "String", "slot": "String" },
+	"sms_list": { "page": "String", "limit": "String", "slot": "String" },
 	"sms_show": { "id": "String", "slot": "String" },
 	"sms_send": { "num": "String", "text": "String", "slot": "String" },
 	"sms_job": { "slot": "String" },

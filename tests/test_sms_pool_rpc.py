@@ -27,8 +27,8 @@ esac''')
                         MU300_DASH_DIR=self.tmp/'dash',MU300_SMS_OP_LOCK=self.tmp/'operation.lock',
                         MU300_SMS_PDU_AWK=BIN.parent/'lib/sms-pdu.awk',MU300_SMS_POOL='',MU300_SIM_SLOT='')
 
-    def call(self,shell,slot=0):
-        r=self.script(shell,RPC,'call','sms_list',stdin=json.dumps(dict(page='1',slot=str(slot))),**self.extra)
+    def call(self,shell,slot=0,**args):
+        r=self.script(shell,RPC,'call','sms_list',stdin=json.dumps(dict(page='1',slot=str(slot),**args)),**self.extra)
         self.assertEqual(r.returncode,0,r.stderr+r.stdout)
         return json.loads(r.stdout)
 
@@ -63,6 +63,20 @@ esac''')
             self.assertEqual(self.saved.read_text(),'old sent message, keep me')
             import shutil
             shutil.rmtree(self.current);(self.current/'msg').mkdir(parents=True)
+
+    def test_inbox_window_keeps_default_paging_and_counts_older_unread(self):
+        for i in range(1, 53):
+            status = 'unread' if i <= 3 else 'read'
+            (self.current / 'msg' / f'{i:06d}').write_text(
+                f'dir: mt\nstatus: {status}\nfrom: 10001\nscts: ?\n\n' + '测' * 16 + '\nstatus: unread\n')
+        for shell in self.shells:
+            regular = self.call(shell)
+            self.assertEqual((regular['pages'], len(regular['msgs'])), (6, 10))
+            batch = self.call(shell, limit='50')
+            self.assertEqual((batch['pages'], batch['total'], batch['unread']), (2, 52, 3))
+            self.assertEqual([int(m['id']) for m in batch['msgs']], list(range(52, 2, -1)))
+            self.assertEqual(batch['msgs'][0]['preview'], '测' * 14)
+            self.assertEqual(len(self.call(shell, limit='5000')['msgs']), 10)
 
     def test_time_widths_quotes_tabs_utf8_and_long_sender_do_not_shift_preview(self):
         for shell in self.shells:

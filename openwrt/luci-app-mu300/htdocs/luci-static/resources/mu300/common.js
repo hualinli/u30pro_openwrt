@@ -194,6 +194,8 @@ function waitLockJob(started, active, home) {
 	});
 }
 var callSmsHead = scopedRpc({ object: 'mu300status', method: 'sms_head', nobatch: true, expect: { '': {} } });
+var callInboxHead = rpc.declare({ object: 'mu300status', method: 'sms_head', params: [ 'slot' ], expect: { '': {} } });
+var callInboxList = rpc.declare({ object: 'mu300dash', method: 'sms_list', params: [ 'page', 'limit', 'slot' ], expect: { '': {} } });
 var callSmsList = rpc.declare({ object: 'mu300dash', method: 'sms_list', params: [ 'page', 'slot' ], expect: { '': {} } });
 var callSmsShow = rpc.declare({ object: 'mu300dash', method: 'sms_show', params: [ 'id', 'slot' ], expect: { '': {} } });
 var callSmsSend = rpc.declare({ object: 'mu300dash', method: 'sms_send', params: [ 'num', 'text', 'slot' ], expect: { '': {} } });
@@ -2031,37 +2033,45 @@ function notify(title, message, opts) {
  * 之后出现更大的消息 id 且为收件（mt）时，按手机通知样式弹出
  * 「发件人 + 预览」。池子被清空（id 回落）时静默重建基线。 */
 var smsWatch = null;
-function watchSms() {
-	if (smsWatch) return;
-	smsWatch = { seen: [null,null], heads: [null,null], inflight: false };
+function observeSms(slot, r) {
+	if (!smsWatch || document.hidden || Number(selectedSlot()) !== slot) return;
+	var msgs = r.msgs || [], max = 0;
+	msgs.forEach(function(m) {
+		var id = parseInt(m.id, 10) || 0;
+		if (id > max) max = id;
+	});
+	if (!max) return;
+	if (smsWatch.seen[slot] == null || max < smsWatch.seen[slot]) { smsWatch.seen[slot] = max; return; }
+	if (max > smsWatch.seen[slot]) {
+		msgs.forEach(function(m) {
+			var id = parseInt(m.id, 10) || 0;
+			if (id > smsWatch.seen[slot] && m.dir === 'mt')
+				notify('SIM '+(slot+1)+' · 新短信 · ' + (m.peer || '未知号码'), m.preview || '', { type: 'success' });
+		});
+		smsWatch.seen[slot] = max;
+	}
+}
+
+function watchSms(inboxRoot) {
+	if (smsWatch) {
+		if (inboxRoot) smsWatch.inboxRoot = inboxRoot;
+		return;
+	}
+	smsWatch = { seen: [null,null], heads: [null,null], inflight: false, inboxRoot: inboxRoot };
 	window.setInterval(function() {
-		if(document.hidden || smsWatch.inflight)return;
+		// The merged inbox already polls both slots and feeds observeSms directly.
+		if (document.hidden || smsWatch.inflight || smsWatch.inboxRoot?.isConnected) return;
+		smsWatch.inboxRoot = null;
 		var slot=Number(selectedSlot()); smsWatch.inflight=true;
 		Promise.resolve(callSmsHead()).then(function(head) {
 			if (!head || head.error) throw new Error(head && head.error || 'Unable to read SMS state');
 			if (Number(selectedSlot()) !== slot) return null;
 			if (head.adapter === true) return callSmsList('1', String(slot));
-			var signature = JSON.stringify(head);
+			var signature = JSON.stringify([head.source, head.next_id, head.count, head.mtime]);
 			if (smsWatch.heads[slot] === signature) return null;
 			return callSmsList('1', String(slot)).then(function(list) { smsWatch.heads[slot] = signature; return list; });
 		}).then(function(r) {
-			if (!r) return;
-			r = r || {};
-			var msgs = r.msgs || [], max = 0;
-			msgs.forEach(function(m) {
-				var id = parseInt(m.id, 10) || 0;
-				if (id > max) max = id;
-			});
-			if (!max) return;
-			if (smsWatch.seen[slot] == null || max < smsWatch.seen[slot]) { smsWatch.seen[slot] = max; return; }
-			if (max > smsWatch.seen[slot]) {
-				msgs.forEach(function(m) {
-					var id = parseInt(m.id, 10) || 0;
-					if (id > smsWatch.seen[slot] && m.dir === 'mt')
-						notify('SIM '+(slot+1)+' · 新短信 · ' + (m.peer || '未知号码'), m.preview || '', { type: 'success' });
-				});
-				smsWatch.seen[slot] = max;
-			}
+			if (r) observeSms(slot, r);
 		}).catch(function() { /* Keep the baseline: retry the same read on the next tick. */ }).finally(function(){smsWatch.inflight=false;});
 	}, 5000);
 }
@@ -2125,6 +2135,7 @@ return baseclass.extend({
 	callRates: callRates, callCells: callCells, mergeCell: mergeCell, callStatus: callStatus, callHomeStatus: callHomeStatus, callSignal: callSignal, callSysinfo: callSysinfo, callAct: callAct, callDataAct: callDataAct, callAt: callAt, callAtHist: callAtHist,
 	callLockGet: callLockGet, callLockFresh: callLockFresh, callLockSet: callLockSet,
 	callLockStatus: callLockStatus, waitLockJob: waitLockJob,
+	callInboxHead: callInboxHead, callInboxList: callInboxList,
 	callSmsList: callSmsList, callSmsShow: callSmsShow, callSmsSend: callSmsSend, callSmsJob: callSmsJob,
 	callSmsDel: callSmsDel, callSmsSync: callSmsSync,
 	callForwardGet: callForwardGet, callForwardStatus: callForwardStatus,
@@ -2139,5 +2150,5 @@ return baseclass.extend({
 	uiLanguage: uiLanguage, translate: translate, localize: localize, localizeMenu: localizeMenu,
 	injectCss: injectCss, v: v, set: set, spark: spark, neighborRows: neighborRows,
 	toast: toast, busy: busy, confirmBox: confirmBox, alertBox: alertBox, choiceBox: choiceBox,
-	notify: notify, watchSms: watchSms
+	notify: notify, watchSms: watchSms, observeSms: observeSms
 });

@@ -159,7 +159,10 @@ hdr() {  # hdr FILE field (headers only: the body may legitimately repeat any "f
 }
 
 set_hdr() {  # set_hdr FILE field value
-    sed -i "1,/^$/s/^$2: .*/$2: $3/" "$1"
+    local part=$MSGDIR/.header.$$
+    sed "1,/^$/s/^$2: .*/$2: $3/" "$1" > "$part" && mv "$part" "$1" && return 0
+    rm -f "$part"
+    return 1
 }
 
 body_of() { sed -n '1,/^$/!p' "$1" 2>/dev/null; }
@@ -768,51 +771,49 @@ archive_store() {
 
 cmd_list() {
     pool_init
-    local page=${1:-1} total pages skip n=0 shown=0 id f dir status peer scts text unread=0
+    local page=${1:-1}
     case $page in ''|*[!0-9]*) page=1 ;; esac
     [ "$page" -ge 1 ] || page=1
-    total=$(ids_newest_first | wc -l | tr -d ' ')
-    for f in "$MSGDIR"/[0-9]*; do
-        [ -f "$f" ] || continue
-        [ "$(hdr "$f" status)" = unread ] && unread=$((unread + 1))
-    done
-    pages=$(( (total + PAGE - 1) / PAGE ))
-    [ "$pages" -ge 1 ] || pages=1
-    echo "pool: $total message(s), $unread unread - page $page/$pages ($PAGE per page)"
-    [ "$total" -eq 0 ] && return 0
-    skip=$(( (page - 1) * PAGE ))
-    for id in $(ids_newest_first); do
-        n=$((n + 1))
-        [ "$n" -le "$skip" ] && continue
-        [ "$shown" -ge "$PAGE" ] && break
-        shown=$((shown + 1))
-        f=$MSGDIR/$id
-        dir=$(hdr "$f" dir); status=$(hdr "$f" status)
-        peer=$(hdr "$f" from); [ -n "$peer" ] || peer=$(hdr "$f" to)
-        scts=$(hdr "$f" scts)
-        # preview: first line, at most 44 BYTES, backed off to a UTF-8 character
-        # boundary (cut -c1-44 chopped multi-byte characters in half and the
-        # replacement square ended up in the UI). The backoff runs ONLY after a
-        # real cut: an all-multibyte line that is already short must not be
-        # nibbled to nothing from its tail.
-        text=$(body_of "$f" | head -1 | LC_ALL=C awk '
-            BEGIN { for (i = 0; i < 256; i++) o[sprintf("%c", i)] = i }
-            {
-                s = $0
-                if (length(s) > 44) {
-                    s = substr(s, 1, 44)
-                    while (length(s) > 0) {
-                        b = o[substr(s, length(s), 1)]
-                        if (b < 128) break                    # ASCII tail: complete char
-                        if (b >= 192) { s = substr(s, 1, length(s) - 1); break }  # lead byte: drop once, done
-                        s = substr(s, 1, length(s) - 1)       # continuation: keep backing up
-                    }
-                }
-                print s
-            }')
-        printf '%-7s %-7s %-3s %-18.18s %-21s %s\n' \
-            "$id" "$status" "$dir" "${peer:-?}" "${scts:-?}" "$text"
-    done
+    # One header scan for the unread count and the requested previews. Only
+    # keep visible rows, and stop at the header separator for other messages.
+    ids_newest_first | LC_ALL=C awk -v page="$page" -v size="$PAGE" '
+        BEGIN {
+            skip = (page - 1) * size
+            for (i = 0; i < 256; i++) byte[sprintf("%c", i)] = i
+        }
+        function preview(s, n) {
+            if (length(s) <= 44) return s
+            # Byte 45 starts the omitted suffix. Back up to a UTF-8 boundary.
+            n = 44
+            while (n > 0 && byte[substr(s,n+1,1)] >= 128 && byte[substr(s,n+1,1)] < 192) n--
+            return substr(s,1,n)
+        }
+        {
+            id = $0
+            file = ENVIRON["MU300_SMS_POOL"] "/msg/" id
+            status = dir = peer = stamp = text = ""
+            while ((rc = getline line < file) > 0 && line != "") {
+                if (line ~ /^status: /) status = substr(line,9)
+                else if (line ~ /^dir: /) dir = substr(line,6)
+                else if (line ~ /^from: /) peer = substr(line,7)
+                else if (line ~ /^to: /) peer = substr(line,5)
+                else if (line ~ /^scts: /) stamp = substr(line,7)
+            }
+            if (rc < 0) { close(file); next }
+            total++
+            if (status == "unread") unread++
+            if (total > skip && total <= skip + size) {
+                if (rc > 0) getline text < file
+                rows[++shown] = sprintf("%-7s %-7s %-3s %-18.18s %-21s %s", id, status, dir,
+                    (peer == "" ? "?" : peer), (stamp == "" ? "?" : stamp), preview(text))
+            }
+            close(file)
+        }
+        END {
+            pages = int((total + size - 1) / size)
+            printf "pool: %d message(s), %d unread - page %d/%d (%d per page)\n", total, unread, page, (pages ? pages : 1), size
+            for (i = 1; i <= shown; i++) print rows[i]
+        }'
 }
 
 cmd_show() {

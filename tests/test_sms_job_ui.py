@@ -6,6 +6,63 @@ from helpers import TOP
 
 
 class SmsJobUI(unittest.TestCase):
+    def test_inbox_polls_only_changed_slots_and_retries_failures(self):
+        res = TOP / 'openwrt/luci-app-mu300/htdocs/luci-static/resources'
+        code = r'''
+const fs = require('fs'), assert = require('assert');
+const base = { extend: x => x }, L = { resolveDefault: (p, d) => p.catch(() => d) };
+const heads = [{ count: 52, mtime: 1 }, { count: 52, mtime: 1 }];
+let lists = [], fail = false, rows;
+const rpc = { declare: spec => async (...args) => {
+    const slot = args.at(-1);
+    switch (spec.method) {
+    case 'sim_get': return { slots: 2 };
+    case 'sms_head': return heads[slot];
+    case 'sms_list':
+        lists.push(args);
+        if (fail) throw Error('temporary failure');
+        return { pages: 2, msgs: [{ id: '000001', received: Number(slot) }] };
+    default: throw Error(spec.method);
+    }
+}};
+const M = new Function('rpc','baseclass','L',fs.readFileSync(process.argv[1], 'utf8'))(rpc,base,L);
+const view = new Function('view','M','L',fs.readFileSync(process.argv[2], 'utf8'))(base,M,L);
+view.updateSIMs = () => { view.slots = ['0', '1']; };
+view.build = messages => { rows = messages; };
+(async () => {
+    await view.reload();
+    assert.deepStrictEqual(lists, [['1','50','0'], ['1','50','1']]);
+    assert.deepStrictEqual(rows.map(m => m.slot), ['1','0']);
+    lists = [];
+    heads[0].storage = { sim_used: 12, sim_total: 20, sim_seen: 1234 };
+    await view.reload(true);
+    assert.strictEqual(view.stats[0].stat.sim_used, 12);
+    assert.deepStrictEqual(lists, []);
+    heads[1].mtime++;
+    await view.reload(true);
+    assert.deepStrictEqual(lists, [['1','50','1']]);
+    lists = [];
+    heads[0].count--;
+    fail = true;
+    await view.reload(true);
+    assert(view.stats[0].error);
+    fail = false;
+    await view.reload(true);
+    assert.deepStrictEqual(lists, [['1','50','0'], ['1','50','0']]);
+    lists = [];
+    await view.reload();
+    assert.strictEqual(lists.length, 2);
+    lists = [];
+    heads[1] = { adapter: true };
+    await view.reload(true);
+    await view.reload(true);
+    assert.deepStrictEqual(lists, [['1','1'],['2','1'],['1','1'],['2','1']]);
+})().catch(e => { console.error(e); process.exitCode = 1; });
+'''
+        result = subprocess.run(['node', '-e', code, res / 'mu300/common.js', res / 'view/mu300/sms.js'],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_job_polling_and_duplicate_protection(self):
         source = TOP / 'openwrt/luci-app-mu300/htdocs/luci-static/resources/view/mu300/sms.js'
         code = r'''
