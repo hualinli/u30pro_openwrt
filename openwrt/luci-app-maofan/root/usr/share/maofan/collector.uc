@@ -1,4 +1,7 @@
 'use strict';
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import * as fs from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
@@ -382,7 +385,7 @@ function poll_known_clients(now_ts) {
 		let addr = m[1];
 		let mac = lc(m[3]);
 		let state = m[4];
-		let is_v4 = match(addr, /^\d+\.\d+\.\d+\.\d+$/) != null;
+		let is_v4 = whole(addr, /^\d+\.\d+\.\d+\.\d+$/) != null;
 		let is_active = (state == 'REACHABLE' || state == 'DELAY' || state == 'PROBE' || state == 'PERMANENT');
 		let is_router = index(line, ' router ') >= 0;
 		let cur = neigh_map[mac] ?? { ip: null, ipv6: null, v4_active: false, v4_stale: false, v6_active: false };
@@ -655,7 +658,7 @@ while (running) {
 	let seen_dev = {};
 	for (let w in wan_info.wans) {
 		let dev = w.device;
-		if (!w.up || type(dev) != 'string' || !match(dev, /^[A-Za-z0-9_.:-]{1,32}$/) || seen_dev[dev])
+		if (!w.up || type(dev) != 'string' || !whole(dev, /^[A-Za-z0-9_.:-]{1,32}$/) || seen_dev[dev])
 			continue;
 		seen_dev[dev] = true;
 		let rx = read_num('/sys/class/net/' + dev + '/statistics/rx_bytes');

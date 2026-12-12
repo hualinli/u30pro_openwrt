@@ -1,11 +1,14 @@
 'use strict';
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import * as fs from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 import { discover_wans } from './wan.uc';
 
 function public_ipv4(value) {
-	if (!match(value ?? '', /^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$/))
+	if (!whole(value ?? '', /^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$/))
 		return false;
 	let parts = map(split(value, '.'), n => +n);
 	if (length(filter(parts, n => n > 255)))
@@ -28,8 +31,8 @@ function selected() {
 
 let wan = selected();
 let result = { name: wan?.name, device: wan?.device, wan_ip: wan?.ip, public_ip: null };
-if (wan?.up && match(wan.ip ?? '', /^\d{1,3}(\.\d{1,3}){3}$/) &&
-	match(wan.device ?? '', /^[A-Za-z0-9_.:-]{1,32}$/)) {
+if (wan?.up && whole(wan.ip ?? '', /^\d{1,3}(\.\d{1,3}){3}$/) &&
+	whole(wan.device ?? '', /^[A-Za-z0-9_.:-]{1,32}$/)) {
 	// Verify TLS and bind to both the selected device and its source address.
 	let cmd = "/usr/bin/curl --ipv4 --noproxy '*' --interface 'ifhost!" + wan.device + "!" + wan.ip +
 		"' --silent --fail --connect-timeout 3 --max-time 6 --max-filesize 128 https://ip.3322.net/ 2>/dev/null";

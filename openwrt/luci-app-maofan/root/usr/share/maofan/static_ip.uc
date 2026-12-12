@@ -1,4 +1,7 @@
 'use strict';
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import * as fs from 'fs';
 import { cursor } from 'uci';
 
@@ -16,7 +19,7 @@ function valid_ipv4(ip) {
 	if (type(ip) != 'string')
 		return false;
 	let s = trim(ip);
-	let m = match(s, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/);
+	let m = whole(s, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/);
 	if (!m)
 		return false;
 	for (let i = 1; i <= 4; i++) {
@@ -28,7 +31,7 @@ function valid_ipv4(ip) {
 }
 
 function valid_mac(mac) {
-	return type(mac) == 'string' && !!match(lc(trim(mac)), /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/);
+	return type(mac) == 'string' && !!whole(lc(trim(mac)), /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/);
 }
 
 function clean_name(val) {

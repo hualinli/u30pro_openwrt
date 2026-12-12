@@ -1,4 +1,7 @@
 'use strict';
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import * as fs from 'fs';
 
 function run_cmd(cmd) {
@@ -41,7 +44,7 @@ function parse_wan_config(raw_val) {
 	for (let tok in tokens) {
 		if (lc(tok) == 'auto')
 			return { mode: 'auto', names: [] };
-		if (!match(tok, /^[A-Za-z0-9_]{1,32}$/))
+		if (!whole(tok, /^[A-Za-z0-9_]{1,32}$/))
 			continue;
 		if (!seen[tok]) {
 			seen[tok] = true;
@@ -66,7 +69,7 @@ function extract_gateway(st) {
 			return r.nexthop;
 	}
 	let ptp = st?.['ipv4-address']?.[0]?.ptpaddress;
-	if (type(ptp) == 'string' && match(ptp, /^\d+\.\d+\.\d+\.\d+$/))
+	if (type(ptp) == 'string' && whole(ptp, /^\d+\.\d+\.\d+\.\d+$/))
 		return ptp;
 	return null;
 }
@@ -271,8 +274,8 @@ function is_aux_wan_member(st, active_uplinks) {
 }
 
 function compare_natural(a, b) {
-	let ma = match(a, /^([^0-9]*)([0-9]+)$/);
-	let mb = match(b, /^([^0-9]*)([0-9]+)$/);
+	let ma = whole(a, /^([^0-9]*)([0-9]+)$/);
+	let mb = whole(b, /^([^0-9]*)([0-9]+)$/);
 	if (ma && mb && ma[1] == mb[1])
 		return (+ma[2]) - (+mb[2]);
 	return a < b ? -1 : (a > b ? 1 : 0);
@@ -336,7 +339,7 @@ function resolve_wans(cfg_wan, dump_list, fw_zones, opts) {
 		if (zname == 'lan') {
 			for (let n in nets)
 				lan_nets[n] = true;
-		} else if (match(zname, /^wan([0-9_-].*)?$/)) {
+		} else if (whole(zname, /^wan([0-9_-].*)?$/)) {
 			for (let n in nets) {
 				if (n != 'lan' && n != 'loopback' && !wan_zone_seen[n]) {
 					wan_zone_seen[n] = true;
@@ -480,7 +483,7 @@ function resolve_wans(cfg_wan, dump_list, fw_zones, opts) {
 		if (is_up)
 			online_count++;
 		let dev = type(st.l3_device) == 'string' && length(st.l3_device) ? st.l3_device : null;
-		if (is_up && dev && match(dev, /^[A-Za-z0-9_.:-]{1,32}$/) && !up_dev_seen[dev]) {
+		if (is_up && dev && whole(dev, /^[A-Za-z0-9_.:-]{1,32}$/) && !up_dev_seen[dev]) {
 			up_dev_seen[dev] = true;
 			push(up_devices, dev);
 		}
@@ -554,7 +557,7 @@ function discover_wans(cfg, ubus_call_fn) {
 	let need_sys_gw = (res.role == 'lan' && !res.primary?.gateway);
 	let missing_v6_devs = [];
 	for (let w in res.wans) {
-		if (w.up && !w.ipv6_addr && type(w.device) == 'string' && match(w.device, /^[A-Za-z0-9_.:-]{1,32}$/))
+		if (w.up && !w.ipv6_addr && type(w.device) == 'string' && whole(w.device, /^[A-Za-z0-9_.:-]{1,32}$/))
 			push(missing_v6_devs, w.device);
 	}
 	if (!need_sys_gw && !length(missing_v6_devs))

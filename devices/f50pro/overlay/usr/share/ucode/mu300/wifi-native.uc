@@ -1,5 +1,8 @@
 // F50 Pro STA integration. netifd/wpad own interfaces, DHCP, DNS and routing.
 // No direct wpa_supplicant process, SC2355 workaround or second setting store.
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import { error as bus_error } from 'ubus';
 function interfaces(c) {
     let rows=[];
@@ -26,7 +29,7 @@ export function status(c,bus) {
     for(let i in radio?.interfaces || [])if(i.section==s['.name'])result.device=i.ifname;
     let network=s.network;
     if(type(network)=='array')network=network[0];
-    if(type(network)=='string' && match(network,/^[A-Za-z0-9_]+$/)) {
+    if(type(network)=='string' && whole(network,/^[A-Za-z0-9_]+$/)) {
         let link=bus.call('network.interface.'+network,'status',{}) || {};
         if(link.up && length(link['ipv4-address'] || [])) {
             result.state=2;result.ssid=s.ssid;result.address=link['ipv4-address'][0].address;
@@ -60,7 +63,7 @@ export function dispatch(c,bus,action,args) {
         if(type(ssid)!='string' || length(ssid)<1 || length(ssid)>32 || index(ssid,'\x00')>=0 || match(ssid,/[\r\n]/))
             die('Invalid SSID / 热点名称无效');
         if(type(password)!='string' || (password!='' &&
-            !((length(password)>=8 && length(password)<=63 && index(password,'\x00')<0 && !match(password,/[\r\n]/)) || match(password,/^[0-9A-Fa-f]{64}$/))))
+            !((length(password)>=8 && length(password)<=63 && index(password,'\x00')<0 && !match(password,/[\r\n]/)) || whole(password,/^[0-9A-Fa-f]{64}$/))))
             die('Invalid Wi-Fi key / Wi-Fi 密码无效');
         let radio=c.get('unisoc_modem','main','wifi_radio') || 'radio0';
         if(c.get('wireless',radio)!='wifi-device')die('Wireless radio unavailable / 无线电不存在');
@@ -75,7 +78,7 @@ export function dispatch(c,bus,action,args) {
             s=c.get_all('wireless','wwan');
         }
         c.set('wireless',s['.name'],'ssid',ssid);
-        c.set('wireless',s['.name'],'encryption',password==''?'none':match(password,/^[0-9A-Fa-f]{64}$/)?'psk2':'sae-mixed');
+        c.set('wireless',s['.name'],'encryption',password==''?'none':whole(password,/^[0-9A-Fa-f]{64}$/)?'psk2':'sae-mixed');
         if(password=='')c.delete('wireless',s['.name'],'key');
         else c.set('wireless',s['.name'],'key',password);
         c.set('wireless',s['.name'],'disabled','0');

@@ -1,4 +1,7 @@
 'use strict';
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import * as fs from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
@@ -78,7 +81,7 @@ let seen_cdev = {};
 let sum_rx = 0, sum_tx = 0, have_counters = false;
 for (let w in wan_info.wans) {
 	let wdev = w.device;
-	if (w.up && type(wdev) == 'string' && match(wdev, /^[A-Za-z0-9_.:-]{1,32}$/)) {
+	if (w.up && type(wdev) == 'string' && whole(wdev, /^[A-Za-z0-9_.:-]{1,32}$/)) {
 		let rx = num('/sys/class/net/' + wdev + '/statistics/rx_bytes');
 		let tx = num('/sys/class/net/' + wdev + '/statistics/tx_bytes');
 		if (rx != null && tx != null) {
@@ -140,7 +143,7 @@ const STATE_RANK = {
 };
 
 function is_ipv4(addr) {
-	return match(addr, /^\d+\.\d+\.\d+\.\d+$/) != null;
+	return whole(addr, /^\d+\.\d+\.\d+\.\d+$/) != null;
 }
 
 function is_link_local6(addr) {
@@ -342,7 +345,7 @@ if (!length(wifi_temps) && length(radios)) {
 	if (iwpriv) {
 		let seen_bands = {};
 		for (let r in radios) {
-			if (!match(r.device, /^[A-Za-z0-9_.-]{1,24}$/) || seen_bands[r.band])
+			if (!whole(r.device, /^[A-Za-z0-9_.-]{1,24}$/) || seen_bands[r.band])
 				continue;
 			let out = command(iwpriv + ' ' + r.device + ' stat 2>/dev/null');
 			let m = match(out, /CurrentTemperature\s*=\s*(-?\d+)/);
@@ -519,7 +522,7 @@ function read_str(path) {
 function parse_hex(s) {
 	if (type(s) != 'string')
 		return 0;
-	let m = match(lc(trim(s)), /^0x([0-9a-f]+)$/);
+	let m = whole(lc(trim(s)), /^0x([0-9a-f]+)$/);
 	if (!m)
 		return +s || 0;
 	let val = 0;
@@ -551,7 +554,7 @@ function read_netdev_port(dev, label, role, media) {
 
 function read_switch_links(swname) {
 	let links = {};
-	if (!match(swname, /^[A-Za-z0-9_.-]{1,32}$/))
+	if (!whole(swname, /^[A-Za-z0-9_.-]{1,32}$/))
 		return links;
 	let out = command('/sbin/swconfig dev ' + swname + ' show 2>/dev/null');
 	if (!out)
@@ -580,7 +583,7 @@ function read_switch_links(swname) {
 function is_physical_wired_dev(name, switch_cpu_devs) {
 	if (type(name) != 'string' || !length(name) || switch_cpu_devs[name])
 		return false;
-	if (index(name, '.') >= 0 || index(name, ':') >= 0 || !match(name, /^[A-Za-z0-9_-]{1,32}$/))
+	if (index(name, '.') >= 0 || index(name, ':') >= 0 || !whole(name, /^[A-Za-z0-9_-]{1,32}$/))
 		return false;
 	if (match(lc(name), /^(lo|br-|veth|docker|tun|tap|wg|tailscale|utun|sit|gre|ip6tnl|pppoe|ifb|dummy|mihomo|clash|sing)/))
 		return false;
@@ -681,7 +684,7 @@ function collect_ports(wans, lan_status, uplink_role) {
 	};
 
 	let lan_dev = lan_status?.l3_device ?? lan_status?.device ?? 'br-lan';
-	if (type(lan_dev) == 'string' && match(lan_dev, /^[A-Za-z0-9_-]{1,32}$/)) {
+	if (type(lan_dev) == 'string' && whole(lan_dev, /^[A-Za-z0-9_-]{1,32}$/)) {
 		if (fs.access('/sys/class/net/' + lan_dev + '/brif')) {
 			for (let p in (fs.glob('/sys/class/net/' + lan_dev + '/brif/*') ?? []))
 				add_lan_port(split(p, '/')[6]);
@@ -699,7 +702,7 @@ function collect_ports(wans, lan_status, uplink_role) {
 
 	for (let path in fs.glob('/sys/class/net/*/carrier') ?? []) {
 		let name = split(path, '/')[4];
-		if (match(name, /^lan[0-9]+$/))
+		if (whole(name, /^lan[0-9]+$/))
 			add_lan_port(name);
 	}
 
@@ -709,14 +712,14 @@ function collect_ports(wans, lan_status, uplink_role) {
 	}
 
 	sort(dsa_lans, (a, b) => {
-		let na = match(a, /^lan(\d+)$/), nb = match(b, /^lan(\d+)$/);
+		let na = whole(a, /^lan(\d+)$/), nb = whole(b, /^lan(\d+)$/);
 		if (na && nb)
 			return +na[1] - +nb[1];
 		if (na && !nb)
 			return -1;
 		if (!na && nb)
 			return 1;
-		let ea = match(a, /^eth(\d+)$/), eb = match(b, /^eth(\d+)$/);
+		let ea = whole(a, /^eth(\d+)$/), eb = whole(b, /^eth(\d+)$/);
 		if (ea && eb)
 			return +ea[1] - +eb[1];
 		return a < b ? -1 : (a > b ? 1 : 0);
@@ -724,7 +727,7 @@ function collect_ports(wans, lan_status, uplink_role) {
 
 	let max_lan_num = 0;
 	for (let devname in dsa_lans) {
-		let m = match(devname, /^lan(\d+)$/);
+		let m = whole(devname, /^lan(\d+)$/);
 		let label = m ? ('LAN' + m[1]) : ('LAN (' + devname + ')');
 		if (m && +m[1] > max_lan_num)
 			max_lan_num = +m[1];
@@ -778,10 +781,10 @@ function collect_usb_ports() {
 		if (!cls)
 			continue;
 		let spd = num(p + '/speed');
-		if (match(name, /^usb\d+$/)) {
+		if (whole(name, /^usb\d+$/)) {
 			let mc = num(p + '/maxchild') ?? 1;
 			push(hubs, { name, bus: +substr(name, 3), speed: spd ?? 480, maxchild: mc > 0 ? mc : 1 });
-		} else if (match(name, /^\d+-\d+(\.\d+)*$/)) {
+		} else if (whole(name, /^\d+-\d+(\.\d+)*$/)) {
 			// Skip intermediate hubs when reporting attached peripherals
 			if (cls == '09')
 				continue;
@@ -851,7 +854,7 @@ let usb_ports = collect_usb_ports();
 let nlbw_period = '本期';
 cfg.foreach('nlbwmon', 'nlbwmon', (s) => {
 	let iv = trim('' + (s.database_interval ?? ''));
-	if (iv == '1' || match(iv, /^(\d+-\d+-\d+\/1m|\d+)$/))
+	if (iv == '1' || whole(iv, /^(\d+-\d+-\d+\/1m|\d+)$/))
 		nlbw_period = '本月';
 	else if (iv == '1d')
 		nlbw_period = '今日';
@@ -929,7 +932,7 @@ let current_hour = localtime(now).hour ?? 0;
 let self_macs = {};
 for (let p in (fs.glob('/sys/class/net/*/address') ?? [])) {
 	let a = lc(trim(fs.readfile(p) ?? ''));
-	if (match(a, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) && a != '00:00:00:00:00:00')
+	if (whole(a, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) && a != '00:00:00:00:00:00')
 		self_macs[a] = true;
 }
 let lan_self_ip = lan['ipv4-address']?.[0]?.address ?? null;
@@ -961,7 +964,7 @@ for (let mac, series in daily_by_mac) {
 
 let offline_list = [];
 for (let mac in keys(offline_candidates)) {
-	if (!match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) || online_macs[mac] || self_macs[mac])
+	if (!whole(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) || online_macs[mac] || self_macs[mac])
 		continue;
 	let known = known_map[mac] ?? {};
 	let cust = custom_devices[mac];

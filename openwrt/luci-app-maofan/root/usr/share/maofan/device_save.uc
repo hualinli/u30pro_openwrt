@@ -1,4 +1,7 @@
 'use strict';
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import * as fs from 'fs';
 import { cursor } from 'uci';
 
@@ -32,7 +35,7 @@ if (type(req) != 'object' || type(req.mac) != 'string') {
 }
 
 let mac = lc(trim(req.mac));
-if (!match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/)) {
+if (!whole(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/)) {
 	print({ ok: false, error: 'MAC 地址格式不正确' }, '\n');
 	exit(0);
 }
