@@ -633,7 +633,6 @@ function createTrafficChart(container) {
 function mount(root, api) {
 	var resolveDeviceRates = core.createDeviceRateTracker();
 	var last = null;
-	var lastWanDevice = null;
 	var uplinkPending = null;
 	var publicLookup = null;
 	var samples = [];
@@ -1550,27 +1549,31 @@ function mount(root, api) {
 			deviceDrawer.sync(allDeviceList);
 	}
 
+	function counterKey(s) {
+		var links = s.wans?.length ? s.wans : [s.wan];
+		return links.map(function(w) { return [w.name, w.device, w.up].join(':'); }).join(',');
+	}
+
 	function ingestSamples(s) {
-		var wanKey = (Array.isArray(s.wans) && s.wans.length > 1)
-			? s.wans.map(function(w) { return w.name; }).join(',')
-			: (s.wan && s.wan.device);
-		if (lastWanDevice != null && wanKey != null && wanKey !== lastWanDevice)
+		// A counter delta is meaningful only for the same set of uplinks.
+		var prev = s._previous;
+		var changed = prev && counterKey(prev) !== counterKey(s);
+		if (changed) {
 			samples = [];
-		if (wanKey != null)
-			lastWanDevice = wanKey;
+			prev = null;
+		}
 
 		if (s.history && Array.isArray(s.history.wan)) {
 			samples = core.mergeHistory(samples, s.history.wan, s.time, 900);
 			needHistory = false;
 		}
 
-		var prev = s._previous || null;
 		var dt = prev ? s.uptime - prev.uptime : 0;
 		var rx = core.delta(s.counters && s.counters.rx, prev && prev.counters && prev.counters.rx, dt);
 		var tx = core.delta(s.counters && s.counters.tx, prev && prev.counters && prev.counters.tx, dt);
 
 		var pointTime = s.time;
-		if (rx == null && s.latest_rate && s.latest_rate.rx != null) {
+		if (!changed && rx == null && s.latest_rate && s.latest_rate.rx != null) {
 			rx = s.latest_rate.rx;
 			tx = s.latest_rate.tx;
 			if (s.latest_rate.time)

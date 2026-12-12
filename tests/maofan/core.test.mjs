@@ -181,3 +181,27 @@ assert.equal(core.pickActiveWan(dualPartial.list, null, null).name, 'wan2');
 assert.equal(core.pickActiveWan(null, null, { name: 'wan', up: true }).name, 'wan');
 
 console.log('Passed public-address, freshness, WAN isolation, uplink role labels, counter reset, CPU, rateParts, version, multi-WAN and history merge checks');
+
+test('switching uplinks starts a new RX and TX baseline without a chart spike', () => {
+	const js = readFileSync(new URL('../../openwrt/luci-app-maofan/htdocs/luci-static/resources/maofan/dashboard.js', import.meta.url), 'utf8');
+	const ingest = new Function('core', `
+		var samples = [], needHistory = true;
+		${js.slice(js.indexOf('function counterKey('), js.indexOf('function updateView(s)'))}
+		return s => ({ rates: ingestSamples(s), samples });
+	`)(core);
+	let last = null;
+	function tick(name, device, rx, tx) {
+		const time = (last?.time || 100) + 3;
+		const wan = { name, device, up: true };
+		last = { time, uptime: time, wan, wans: [wan], counters: { rx, tx }, _previous: last };
+		return ingest(last);
+	}
+	tick('wan', 'sipa_eth8', 12e9, 100);
+	const relay = tick('wwan', 'wlan1', 1e8, 5e9);
+	assert.deepEqual(relay.rates, { rx: null, tx: null });
+	const cell = tick('wan', 'sipa_eth8', 12e9 + 3e6, 200);
+	assert.deepEqual(cell.rates, { rx: null, tx: null });
+	assert.ok(cell.samples.every(p => !p.rx && !p.tx));
+	assert.deepEqual(tick('wan', 'sipa_eth8', 12e9 + 6e6, 3200).rates, { rx: 1e6, tx: 1000 });
+	assert.deepEqual(tick('wan', 'sipa_eth9', 20e9, 10e9).rates, { rx: null, tx: null });
+});
