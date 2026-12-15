@@ -20,6 +20,10 @@ class F50ProCards(fixtures.PhysicalCardsFixture):
         (self.hw/'psim_select').write_text('1\n')
         self.extra.update(TEST_MODEL='u30pro',MU300_F50PRO_CARD_LIB=LIB,
                           MU300_U30PRO_RUN=self.run,MU300_U30PRO_MUX=self.hw)
+        if not Path('/proc/uptime').exists():
+            uptime = self.tmp/'uptime'
+            uptime.write_text('120.50 90.00\n')
+            self.controller.write_text(self.controller.read_text().replace('/proc/uptime', str(uptime)))
         self.stub('mu300-u30pro-sim',f'exec /bin/sh "{self.controller}" "$@"')
 
     def preinit(self,shell):
@@ -133,7 +137,7 @@ class F50ProCards(fixtures.PhysicalCardsFixture):
             (self.tmp/'commands').unlink(missing_ok=True)
             r=self.call(shell,'apply','4')
             self.assertEqual(r.returncode,0,r.stderr)
-            self.assertEqual((self.hw/'chip_select').read_text().strip(),'0')
+            self.assertEqual((self.hw/'chip_select').read_bytes(),b'0')
             self.assertEqual(json.loads(self.state.read_text())['f50pro_card'],4)
             calls=(self.tmp/'commands').read_text()
             expected=['AT+SPACTCARD=1;+SFUN=5','AT+SPACTCARD=1;+SFUN=3',
