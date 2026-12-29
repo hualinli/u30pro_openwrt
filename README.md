@@ -127,6 +127,9 @@ OpenWrt 使用独立的 `mu300root` 分区，保留 Android 系统。
 
 ## 源码构建
 
+可在 fork 的 **Actions → Build firmware ZIP** 自助构建 U30 Pro 或 F50 Pro，
+步骤见 [Actions 出包指南](docs/BUILD.zh-CN.md#用-github-actions-出包)。
+
 支持 Linux x86_64，Windows 可使用 WSL2。安装[构建依赖](docs/BUILD.zh-CN.md)后执行：
 
 ```sh

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -16,6 +17,9 @@ class Ttl(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        self.engine = self.root/'ttl-engine'
+        shutil.copyfile(ENGINE, self.engine)
+        self.engine.chmod(0o755)
         self.bin = self.root/'bin'; self.bin.mkdir()
         self.store = self.root/'firewall.json'
         self.store.write_text(json.dumps({'flow_offloading':'1','flow_offloading_hw':'1'}))
@@ -206,7 +210,7 @@ if a[0]=='-f':
     def test_json_adapter_exposes_hooks_software_and_hardware_separately(self):
         self.stub('ucode', 'import sys,json; print(json.dumps(sys.stdin.read()))')
         self.call('set','65')
-        env=dict(self.env,MU300_TTL_CMD=str(ENGINE))
+        env=dict(self.env,MU300_TTL_CMD=str(self.engine))
         r=subprocess.run(['sh',str(ENGINE.parent/'ttl'),'get'],env=env,text=True,capture_output=True,check=True)
         state=json.loads(r.stdout)
         self.assertEqual(state,{'ok':1,'enabled':1,'value':65,'backend':'nft','mode':'egress',
@@ -218,7 +222,7 @@ if a[0]=='-f':
 
     def test_hotplug_only_handles_cellular_devices(self):
         hook=APP/'root/etc/hotplug.d/net/92-unisoc-ttl'
-        script=hook.read_text().replace('/usr/libexec/unisoc-modem/ttl-engine',str(ENGINE))
+        script=hook.read_text().replace('/usr/libexec/unisoc-modem/ttl-engine',str(self.engine))
         self.call('set','65');(self.root/'rules').unlink()
         subprocess.run(['sh','-c',script],env=dict(self.env,ACTION='add',INTERFACE='wlan0'),check=True)
         self.assertFalse((self.root/'rules').exists())

@@ -8,6 +8,18 @@
 不能跳过校验或用旧二进制冒充新版。
 缓存位于 `{workspace}/artifacts/openwrt-tools/<提交前7位>/`，与 E5 使用相同目录规则。
 
+## 用 GitHub Actions 出包
+
+Fork 后在 **Actions** 启用工作流，进入 **Build firmware ZIP → Run workflow**。
+可选 `u30pro-6.12`、`f50pro-6.12` 或 `all`。选 `all` 时两款分别构建，
+一个机型失败不会取消另一个机型。可以直接使用 GitHub 托管的 Ubuntu x86_64
+runner，无需设置额外令牌或上传设备文件。
+
+Actions 使用下面同一个 `tools/build-release.py build` 入口，从锁定的公开输入
+编译和验证。每款机型成功后从该次运行的 **Artifacts** 下载 ZIP 和 SHA-256，
+下载后可执行 `sha256sum -c *.zip.sha256` 复核。失败日志同样在 Artifacts。
+原有 **F50 Pro public-source build** 入口使用同一流程。
+
 ## 准备主机
 
 Ubuntu 22.04 / 24.04 安装依赖：

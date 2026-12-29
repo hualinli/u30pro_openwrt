@@ -1,33 +1,98 @@
-name: U30 Pro public-source build
+name: Build firmware ZIP
+run-name: Pro firmware ZIP · ${{ inputs.profile }} · ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Firmware profile or all
+        type: choice
+        default: all
+        options:
+          - all
+          - u30pro-6.12
+          - f50pro-6.12
+  workflow_call:
+    inputs:
+      profile:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  firmware:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(inputs.profile == 'all' && '["u30pro-6.12","f50pro-6.12"]' || format('[{0}]', toJSON(inputs.profile))) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
-      - name: Build dependencies
+          persist-credentials: false
+
+      - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang llvm lld cmake ninja-build pkg-config bc bison flex libelf-dev libssl-dev libncurses-dev rsync cpio xz-utils zstd lz4 patch curl ca-certificates openssl file kmod qemu-user-static binfmt-support
+          sudo apt-get install -y build-essential clang llvm lld cmake ninja-build \
+            pkg-config bc bison flex libelf-dev libssl-dev libncurses-dev rsync cpio dwarves \
+            xz-utils zstd lz4 patch curl ca-certificates openssl file kmod device-tree-compiler \
+            qemu-user-static binfmt-support g++-aarch64-linux-gnu binutils-aarch64-linux-gnu
           sudo update-binfmts --enable qemu-aarch64
-      - name: Build from pinned public inputs
-        run: sudo python3 tools/build-release.py build --workspace "$RUNNER_TEMP/u30pro-build" --jobs 4 --label public-ci
-      - uses: actions/upload-artifact@v4
+
+      - name: Build and verify from pinned public inputs
+        id: package
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          case "$PROFILE" in
+            u30pro-6.12|f50pro-6.12) ;;
+            *) echo '::error::Unknown Pro firmware profile'; exit 1 ;;
+          esac
+          # A short path also keeps compiler and package staging paths compact.
+          sudo python3 tools/build-release.py build --workspace /tmp/u30b \
+            --jobs 4 --profiles "$PROFILE" --label "actions-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          shopt -s nullglob
+          model=${PROFILE%-6.12}
+          archives=(release/"$model"-openwrt-*.zip)
+          if (( ${#archives[@]} != 1 )); then
+            echo '::error::Expected exactly one verified firmware ZIP for this profile.'
+            exit 1
+          fi
+          archive=${archives[0]#release/}
+          (cd release && sha256sum --check --strict "$archive.sha256")
+          printf 'archive=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+
+      - name: Upload verified firmware
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: u30pro-openwrt
-          path: release/*
+          name: pro-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            release/${{ steps.package.outputs.archive }}
+            release/${{ steps.package.outputs.archive }}.sha256
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+          compression-level: 0
+
+      - name: Show build log on failure
         if: failure()
+        run: |
+          shopt -s nullglob
+          for log in out/build-logs/*/command.log; do
+            echo "::group::$log"
+            tail -n 100 "$log"
+            echo "::endgroup::"
+          done
+          df -h . /tmp
+
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: u30pro-build-logs
+          name: pro-${{ matrix.profile }}-logs-${{ github.run_id }}-${{ github.run_attempt }}
           path: out/build-logs/
+          if-no-files-found: ignore
