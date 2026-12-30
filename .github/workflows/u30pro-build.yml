@@ -41,8 +41,10 @@ jobs:
           sudo apt-get install -y build-essential clang llvm lld cmake ninja-build \
             pkg-config bc bison flex libelf-dev libssl-dev libncurses-dev rsync cpio dwarves \
             xz-utils zstd lz4 patch curl ca-certificates openssl file kmod device-tree-compiler \
-            qemu-user-static binfmt-support g++-aarch64-linux-gnu binutils-aarch64-linux-gnu python3-pil
+            qemu-user-static binfmt-support g++-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            python3-pil python3-lz4
           sudo update-binfmts --enable qemu-aarch64
+          sudo python3 -c 'import lz4.block; from PIL import Image'
 
       - name: Build and verify from pinned public inputs
         id: package
