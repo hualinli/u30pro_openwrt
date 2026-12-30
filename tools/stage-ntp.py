@@ -11,13 +11,16 @@ def stage(root, overlay=None):
     overlay = Path(overlay) if overlay else TOP / 'openwrt/overlay'
     path = root / 'etc/init.d/sysntpd'
     text = path.read_text()
+    # An incremental root may still contain the old stock-applet mount.
+    text = text.replace('procd_add_jail_mount /usr/sbin/ntpd /opt/mu300/bin/busybox',
+                        'procd_add_jail_mount /opt/mu300/bin/ntpd /opt/mu300/bin/busybox')
     edits = {
         'PROG=/usr/sbin/ntpd': 'PROG=/opt/mu300/bin/mu300-ntpd',
         '\tfor peer in $server; do\n\t\tprocd_append_param command -p $peer\n\tdone':
             '\tprocd_set_param env "MU300_NTP_SERVERS=$server"',
         '\t\tprocd_add_jail ntpd ubus':
             '\t\tprocd_add_jail ntpd ubus\n'
-            '\t\tprocd_add_jail_mount /usr/sbin/ntpd /opt/mu300/bin/busybox',
+            '\t\tprocd_add_jail_mount /opt/mu300/bin/ntpd /opt/mu300/bin/busybox',
     }
     for old, new in edits.items():
         if text.count(new) == 1:
@@ -29,6 +32,9 @@ def stage(root, overlay=None):
     source = (overlay / wrapper).read_bytes().replace(b'\r\n', b'\n')
     if not (root / 'opt/mu300/bin/busybox').is_file():
         raise ValueError('Missing NTP startup dependency: opt/mu300/bin/busybox')
+    daemon = root / 'opt/mu300/bin/ntpd'
+    if not daemon.is_file() or not daemon.stat().st_mode & 0o111:
+        raise ValueError('Missing standalone daemon: opt/mu300/bin/ntpd')
     (root / wrapper).write_bytes(source)
     (root / wrapper).chmod(0o755)
     for name in ('usr/libexec/unisoc-modem/ntp-defaults','etc/uci-defaults/96-unisoc-ntp'):

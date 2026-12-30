@@ -627,6 +627,8 @@ def finish():
     shutil.copyfile(LAYOUT['busybox'], bb); bb.chmod(0o755)
     applets = target('/target/opt/mu300/bin/busybox --list').splitlines()
     busybox_aliases(ROOT, applets)
+    ntpd = runpy.run_path(str(TOP/'tools/f50pro-ntpd.py'))
+    shutil.copy(ntpd['build'](LAYOUT, WORK), bb.with_name('ntpd'))
     runpy.run_path(str(TOP/'tools/stage-ntp.py'))['stage'](ROOT)
     etc = ROOT / 'etc/mu300'; etc.mkdir(exist_ok=True)
     if (etc/'model').read_text().strip()!=MODEL['id']:
@@ -903,6 +905,7 @@ def package():
     require_audio(report)
     require_dnsmasq_full()
     require_wifi()
+    runpy.run_path(str(TOP/'tools/f50pro-ntpd.py'))['audit'](ROOT, WORK, LAYOUT)
     if MODEL['id']=='f50pro':
         installed = installed_packages()
         if not set(PYTHON_RUNTIME) <= installed or set(RETIRED_APKS) & installed:

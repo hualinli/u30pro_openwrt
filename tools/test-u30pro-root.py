@@ -62,6 +62,8 @@ def stage_unittest(fixture):
 
 def kernel_checks():
     """A refreshed root must contain the exact reviewed kernel's modules."""
+    runpy.run_path(str(TOP/'tools/f50pro-ntpd.py'))['audit'](ROOT, WORK, LAYOUT)
+    run('/target/opt/mu300/bin/ntpd --help 2>&1 | grep -q "NTP client/server"')
     runpy.run_path(str(TOP/'openwrt/stage-lpac.py'))['audit'](ROOT)
     package=runpy.run_path(str(TOP/'tools/u30pro-package.py'))
     report=package['verified_kernel']()

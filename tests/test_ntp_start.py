@@ -34,7 +34,7 @@ for arg in "$@"; do
 done
 ''')
         self.wrapper = self.tmp / 'wrapper'
-        self.wrapper.write_text(WRAPPER.read_text().replace('/usr/sbin/ntpd', str(self.stubs / 'ntpd'))
+        self.wrapper.write_text(WRAPPER.read_text().replace('/opt/mu300/bin/ntpd', str(self.stubs / 'ntpd'))
                                 .replace('/opt/mu300/bin/busybox', busybox))
 
     def start(self, shell, peers=STOCK, result=0, hang=0):
@@ -138,6 +138,9 @@ class StockIntegration(unittest.TestCase):
             binary = root / 'opt/mu300/bin/busybox'
             binary.parent.mkdir(parents=True)
             binary.touch()
+            with self.assertRaisesRegex(ValueError, 'bin/ntpd'):
+                stage(root)
+            binary.with_name('ntpd').touch(mode=0o755)
             wrapper = binary.with_name('mu300-ntpd')
             wrapper.write_text(WRAPPER.read_text())
             config = root / 'etc/config/system'
@@ -147,7 +150,7 @@ class StockIntegration(unittest.TestCase):
             patched = service.read_text()
             for required in (
                 'procd_set_param env "MU300_NTP_SERVERS=$server"',
-                'procd_add_jail_mount /usr/sbin/ntpd /opt/mu300/bin/busybox',
+                'procd_add_jail_mount /opt/mu300/bin/ntpd /opt/mu300/bin/busybox',
                 '[ $enabled = 0 ] && return', 'get_dhcp_ntp_servers "$dhcp_interface"',
                 'procd_set_param capabilities /etc/capabilities/ntpd.json',
                 'procd_set_param user ntp',
@@ -158,6 +161,9 @@ class StockIntegration(unittest.TestCase):
             for name in ('usr/libexec/unisoc-modem/ntp-defaults','etc/uci-defaults/96-unisoc-ntp'):
                 self.assertTrue((root/name).stat().st_mode & 0o111)
             subprocess.run(['sh', '-n', str(service)], check=True)
+            stage(root)
+            self.assertEqual(service.read_text(), patched)
+            service.write_text(patched.replace('/opt/mu300/bin/ntpd ', '/usr/sbin/ntpd '))
             stage(root)
             self.assertEqual(service.read_text(), patched)
             corrupted = patched.replace('PROG=/opt/mu300/bin/mu300-ntpd', 'PROG=/other/service')

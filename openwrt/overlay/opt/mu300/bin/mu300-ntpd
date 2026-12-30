@@ -9,11 +9,11 @@ fi
 if [ "$peers" = "$defaults" ] || [ "$peers" = 'ntp.aliyun.com ntp.tencent.com cn.pool.ntp.org 203.107.6.88' ]; then
     # First try a literal IP; neither fake-IP nor DNS is needed for this step.
     # The supervised main instance always retains both IP and domain peers.
-    /opt/mu300/bin/busybox timeout -s TERM 20 /usr/sbin/ntpd -n -q -N -p 203.107.6.88 &
+    /opt/mu300/bin/busybox timeout -s TERM 20 /opt/mu300/bin/ntpd -n -q -N -p 203.107.6.88 &
     probe=$!
     trap 'kill -TERM "$probe" 2>/dev/null; wait "$probe" 2>/dev/null; exit 0' TERM INT
     wait "$probe" || :
     trap - TERM INT
 fi
 for peer in $peers; do set -- "$@" -p "$peer"; done
-exec /usr/sbin/ntpd "$@"
+exec /opt/mu300/bin/ntpd "$@"
