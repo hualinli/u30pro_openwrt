@@ -48,7 +48,7 @@ unset MU300_DEPLOY_ROOT
     support = ('installer.py', 'binary_io.py', 'boot_control.py', 'boot_image.py',
                'android-image.sh', 'android-write-part.sh', 'android-write-free.sh',
                'android-loop.sh', 'configure.sh', 'PORT-SOURCES.json')
-    for n in support + (('f50pro-seed.sh',) if clean else ('local-update.sh',)):
+    for n in support + (('f50pro-seed.sh', 'f50pro_kernel.py', 'f50pro-kernel.sh') if clean else ('local-update.sh',)):
         shared={'binary_io.py':'binary_io.py','boot_control.py':'boot_image.py'}
         shutil.copyfile(TOP/'installer/backend'/shared[n] if n in shared else TOP/'desktop'/n, dest/n)
     if (TOP/'platforms/ums9632/profile.json').is_file():
@@ -153,6 +153,7 @@ unset MU300_DEPLOY_ROOT
         manifest['platform']='u30pro'
     if clean:
         manifest['install_policy']='clean-only'
+        manifest['kernel_upgrade']='f50pro-root-v1'
     (dest/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     return manifest
 

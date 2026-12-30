@@ -546,6 +546,12 @@ def check_boot(root):
 
 def install(args,root,manifest):
     clean = manifest.get('install_policy') == 'clean-only'
+    kernel_upgrade = getattr(args, 'upgrade_kernel', False) is True
+    if kernel_upgrade and (GUI or not clean or manifest.get('product') != 'f50pro' or
+                           manifest.get('platform') != 'u30pro' or args.format_userdata or
+                           manifest.get('kernel_upgrade') != 'f50pro-root-v1' or
+                           not {'desktop/f50pro_kernel.py', 'desktop/f50pro-kernel.sh'} <= manifest['desktop'].keys()):
+        raise ValueError('Kernel upgrade requires a complete F50 Pro desktop package')
     if clean:
         if args.tf or args.data:
             raise ValueError(CLEAN_INSTALL_MESSAGE)
@@ -570,6 +576,10 @@ def install(args,root,manifest):
         # Validate this device's three stock containers before any filesystem
         # formatting/shrink/root replacement, not after installing the root.
         native.flash(a,payload_file(root,'boot-linux.img').read_bytes(),b'',root,GUI,dry_run=True)
+    if kernel_upgrade:
+        spec=importlib.util.spec_from_file_location('f50pro_kernel',root/'desktop/f50pro_kernel.py')
+        helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
+        return helper.upgrade(globals(),root,manifest,a,s,m,native)
     if args.tf:
         sd=a.shell('if [ -b /dev/block/mmcblk1p1 ]; then echo /dev/block/mmcblk1p1; elif [ -b /dev/block/mmcblk1 ]; then echo /dev/block/mmcblk1; fi').strip()
         if not sd:raise ValueError('No TF card found; choose an internal-storage method instead')
@@ -823,6 +833,8 @@ def main(argv=None):
     for n in options + (() if clean else ('tf','data','update')):
         help_text = 'EXPERIMENTAL userdata image: may damage Android F2FS; unencrypted data only' if n=='data' else None
         actions.add_argument('--'+n,action='store_true',help=help_text)
+    actions.add_argument('--upgrade-kernel', action='store_true',
+                         help='F50 Pro 同版本内核升级，保留现有数据层')
     pause=p.add_mutually_exclusive_group()
     pause.add_argument('--pause',action='store_true',help='wait for Enter after the result, including redirected input')
     pause.add_argument('--no-pause',action='store_true',help='exit immediately after the result (automation)')
@@ -861,7 +873,7 @@ def main(argv=None):
                           'dtb_bytes':len(dt),'dtb_sha256':hashlib.sha256(dt).hexdigest(),
                           'device_writes':False},ensure_ascii=False,indent=2))
         return Outcome('checked','Read-only device preflight passed / 设备只读预检通过。')
-    if not any(getattr(args,n) for n in ('tf','data','part','reinstall_part','resume','update','boot_openwrt')):
+    if not any(getattr(args,n) for n in ('tf','data','part','reinstall_part','resume','update','boot_openwrt','upgrade_kernel')):
         part = ('part', 'Independent internal partition / 独立内置分区')
         reinstall = ('reinstall_part', 'Clean reinstall / 干净重装并清除原 OpenWrt 数据')
         resume = ('resume', 'Resume interrupted initial installation / 继续中断的首次安装')
@@ -872,6 +884,8 @@ def main(argv=None):
             ('data', 'Userdata image [EXPERIMENTAL] / userdata 镜像【实验性：可能损坏 Android F2FS】'),
             part, reinstall, resume, ('update', 'Update OpenWrt / 更新'), boot_once,
         ]
+        if clean and manifest.get('kernel_upgrade') == 'f50pro-root-v1':
+            actions.append(('upgrade_kernel', 'Upgrade kernel and ROM, keep data / 保留数据升级内核和只读系统'))
         choices = {}
         for number, (action, label) in enumerate(actions, 1):
             print(f'{number} {label}')

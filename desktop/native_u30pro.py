@@ -29,7 +29,7 @@ def images(root, canonical, templates):
 
 
 def flash(android, canonical, bc, root, gui, *, dry_run=False, before_write='', before_misc='',
-          preserve_bcb=False, disk_images=False):
+          preserve_bcb=False, disk_images=False, on_failure=''):
     root = Path(root)
     if android.slot not in ('a', 'b') or android.linux == android.slot:
         raise ValueError('Unconfirmed Android/Linux slot relation')
@@ -171,6 +171,7 @@ restore_on_exit() {
     trap - EXIT INT TERM
     if [ "$committed" != 1 ]; then
         set +e
+''' + on_failure + '''
         restore_native || echo 'BOOT RESTORE FAILED; do not switch slots'
 ''' + ('        dd if="$T/bcb-before.bin" of=/dev/block/by-name/misc bs=2048 count=1 conv=notrunc,fsync\n'
        '        dd if=/dev/block/by-name/misc of="$T/bcb-check.bin" bs=2048 count=1\n'
