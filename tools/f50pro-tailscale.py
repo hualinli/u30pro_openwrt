@@ -36,7 +36,7 @@ RECEIPT = 'usr/share/f50pro/tailscale-build.json'
 HTTPS_LOOKUP = '\tconfig_get https "$cfg" listen_https\n'
 HTTPS_TRIGGER = '\tprocd_add_reload_trigger "uhttpd"\n'
 LAN_TRIGGER = '\tprocd_add_interface_trigger "interface.*" lan /etc/init.d/uhttpd reload\n'
-LAN_HTTPS = r"""# Keep wildcard LuCI HTTPS off the Tailnet addresses used by Serve.
+LAN_HTTPS_V1 = r"""# Keep wildcard LuCI HTTPS off the Tailnet addresses used by Serve.
 f50pro_lan_https() {
 	local listen addr v4 v6
 	. /lib/functions/network.sh
@@ -54,6 +54,21 @@ f50pro_lan_https() {
 }
 
 """
+V6_LISTEN = '\t\t\t\tfor addr in $v6; do echo "[$addr]:443"; done ;;'
+WAIT_FOR_LAN = r"""				# netifd can publish a LAN prefix while IPv6 DAD is still running.
+				local dev ready tries=0
+				if [ -n "$v6" ] && network_get_device dev lan; then
+					for addr in $v6; do
+						while [ "$tries" -lt 6 ]; do
+							ready=$(ip -o -6 addr show dev "$dev" -tentative 2>/dev/null)
+							case "$ready" in *" inet6 $addr/"*) break ;; esac
+							tries=$((tries + 1))
+							sleep 1
+						done
+					done
+				fi
+"""
+LAN_HTTPS = LAN_HTTPS_V1.replace(V6_LISTEN, WAIT_FOR_LAN + V6_LISTEN)
 LAN_LOOKUP = HTTPS_LOOKUP + '\t[ "$cfg" != main ] || https="$(f50pro_lan_https $https)"\n'
 
 
@@ -64,6 +79,8 @@ def lan_https_script(text):
     lookup = HTTPS_LOOKUP + '\tconfig_get UHTTPD_KEY '
     if text.count(start) != 1 or text.count(HTTPS_TRIGGER) != 1:
         raise ValueError('Unexpected uhttpd startup or procd trigger layout')
+    if text.count(LAN_HTTPS_V1 + start) == 1:
+        text = text.replace(LAN_HTTPS_V1 + start, LAN_HTTPS + start)
     if 'f50pro_lan_https' in text:
         if (text.count(LAN_HTTPS + start) != 1 or text.count(HTTPS_TRIGGER + LAN_TRIGGER) != 1 or
                 text.count(LAN_LOOKUP + '\tconfig_get UHTTPD_KEY ') != 1):
