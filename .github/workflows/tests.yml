@@ -1,8 +1,7 @@
 name: Tests
 
-# tests/: the device scripts under every shell they run with (dash and bash on Ubuntu, busybox ash on OpenWrt), the
-# boot image builder, the installers' translations and rules, and install.ps1's functions under Windows PowerShell
-# 5.1 and PowerShell 7. Run them locally with: python3 -m unittest discover -s tests
+# Host-side installer and build checks. The firmware workflow provisions the
+# Linux/ARM64 target environment and runs the native and target-root suites.
 on:
   push:
     branches: [main]
@@ -16,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -24,13 +23,23 @@ jobs:
           submodules: recursive
       - name: shells and lz4
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y -qq dash busybox lz4 >/dev/null; fi
-          python3 -m pip install -q lz4 || python3 -m pip install -q --break-system-packages lz4
-      - name: tests
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update
+            sudo apt-get install -y -qq dash busybox lz4 python3-venv
+          fi
+          python3 -m venv "$RUNNER_TEMP/pro-tests"
+          "$RUNNER_TEMP/pro-tests/bin/python" -m pip install -q lz4
+      - name: Portable installer and public build inputs
+        working-directory: tests
         run: |
-          cd tests
-          python3 -c 'import helpers; print("shells:", helpers.shells())'
-          python3 -m unittest discover -s . -v
+          "$RUNNER_TEMP/pro-tests/bin/python" -m unittest -v \
+            test_boot_image test_installer test_u30pro_product_identity test_u30pro_public_build
+      - name: Linux staging and native boot transactions
+        if: runner.os == 'Linux'
+        working-directory: tests
+        run: |
+          "$RUNNER_TEMP/pro-tests/bin/python" -m unittest -v \
+            test_u30pro_package_state u30pro_boot_adapter
 
   windows:
     runs-on: windows-latest

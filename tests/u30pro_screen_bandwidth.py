@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 TOP=Path(__file__).resolve().parents[1]
-ROOT=Path('/home/kano/openwrt-build/package-work/u30pro-release/root')
+ROOT=Path(os.environ.get('U30PRO_WORKSPACE', Path.home()/'openwrt-build'))/'package-work/u30pro-release/root'
+IMAGE=os.environ.get('U30PRO_ROOTFS_IMAGE', 'u30pro-rootfs:25.12.5')
 NATIVE=TOP/'devices/u30pro/native/tools'
 
 
@@ -83,7 +84,10 @@ print('PASS 8 bandwidth payloads: fractional LTE, CA, NR, NSA, unknown and RAT c
 '''.replace('BODY',body)
         with tempfile.TemporaryDirectory(prefix='screen-bw-',dir=ROOT/'tmp') as directory:
             base=Path(directory);(base/'test.uc').write_text(program)
-            result=subprocess.run(['docker','run','--rm','--platform','linux/arm64','-v',str(ROOT)+':/target','--entrypoint','/bin/sh','mu300-openwrt-base:25.12.5','-ec','chroot /target /usr/bin/ucode /tmp/'+base.name+'/test.uc'],text=True,capture_output=True,timeout=30)
+            result=subprocess.run(['docker','run','--rm','--platform','linux/arm64',
+                '-v',str(ROOT)+':/target','--entrypoint','/bin/sh',IMAGE,
+                '-ec','chroot /target /usr/bin/ucode /tmp/'+base.name+'/test.uc'],
+                text=True,capture_output=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertIn('PASS 8 bandwidth',result.stdout)
 
