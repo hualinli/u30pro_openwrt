@@ -75,7 +75,7 @@ PY''')
                             active=target==3
                             self.assertIn('sim_rollback_failed' if active else 'sim_switch_failed_restored',result.stderr)
                             self.assertEqual(marker.exists(),active)
-                            self.assertEqual(json.loads(f.call(shell,'status').stdout)['ready'],not active)
+                            self.assertTrue(json.loads(f.call(shell,'status').stdout)['ready'])  # manual retry allowed
                             if not active:self.assertEqual(state['cfun'][0],1)
                             self.assertEqual(state.get(model+'_card'),f.initial[model+'_card'])
                             # Original budget: eight SIM checks on the target,

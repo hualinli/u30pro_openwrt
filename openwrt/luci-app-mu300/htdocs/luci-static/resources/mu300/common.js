@@ -129,8 +129,16 @@ function simSelector(root, layout) {
         }
         update(info);simSelectorUpdate=update;
         var body=document.createElement('div');body.className='mud-sim-options';
-        var note=document.createElement('p');note.className='mud-note';
-        note.textContent=translate('仅切换查看与控制对象，不切换上网卡。');
+        var note=document.createElement(anchor?'div':'p');note.className=anchor?'mud-note mud-sim-hint':'mud-note';
+        if (anchor) {
+            var hint=document.createElement('span'), settings=document.createElement('a');
+            hint.textContent=translate('此选项不会切卡');
+            settings.textContent=translate('点我去切卡');
+            settings.href=L.url('admin/modem/sim');
+            note.append(hint,settings);
+        } else {
+            note.textContent=translate('仅切换查看与控制对象，不切换上网卡。');
+        }
         body.append(label,note);panel.append(summary,body);
         if(anchor)anchor.appendChild(panel);else root.prepend(panel);
         select.onchange=function() {if(selectViewedSlot(select.value))location.reload();else select.value=viewChoice();};
@@ -207,9 +215,15 @@ var callForwardStatus = rpc.declare({ object: 'mu300dash', method: 'forward_stat
 var callForwardSet = rpc.declare({ object: 'mu300dash', method: 'forward_set', params: [ 'payload' ], expect: { '': {} } });
 var callForwardClear = rpc.declare({ object: 'mu300dash', method: 'forward_log_clear', expect: { '': {} } });
 var callForwardTest = rpc.declare({ object: 'mu300dash', method: 'forward_test', params: [ 'profile' ], expect: { '': {} } });
-var callTrafficGet = scopedRpc({ object: 'mu300dash', method: 'traffic_get', expect: { '': {} } });
-var callTrafficSet = scopedRpc({ object: 'mu300dash', method: 'traffic_set', params: [ 'payload' ], expect: { '': {} } });
-var callTrafficClear = scopedRpc({ object: 'mu300dash', method: 'traffic_clear', nobatch: true, params: [ 'confirm' ], expect: { '': {} } });
+// Bind mutations to the ledger which supplied the form, including a dialog
+// that remains open while the viewed slot changes.
+var trafficGetRpc = rpc.declare({object:'mu300dash',method:'traffic_get',params:['slot'],expect:{'':{}},nobatch:true});
+var trafficSetRpc = rpc.declare({object:'mu300dash',method:'traffic_set',params:['payload','slot'],expect:{'':{}},nobatch:true});
+var trafficClearRpc = rpc.declare({object:'mu300dash',method:'traffic_clear',params:['confirm','slot'],expect:{'':{}},nobatch:true});
+
+function callTrafficGet(slot) { return trafficGetRpc(slot == null ? selectedSlot() : String(slot)); }
+function callTrafficSet(payload, slot) { return trafficSetRpc(payload, slot == null ? selectedSlot() : String(slot)); }
+function callTrafficClear(confirm, slot) { return trafficClearRpc(confirm, slot == null ? selectedSlot() : String(slot)); }
 var callTtlGet = rpc.declare({ object: 'mu300dash', method: 'ttl_get', expect: { '': {} } });
 var callTtlSet = rpc.declare({ object: 'mu300dash', method: 'ttl_set', params: [ 'value' ], expect: { '': {} }, nobatch: true });
 var callUsbGet = rpc.declare({ object: 'mu300dash', method: 'usb_get', expect: { '': {} } });
@@ -668,6 +682,8 @@ var DASH_I18N = {
 	"温控配置回读不一致": ["Thermal settings did not match readback", "Sıcaklık ayarları geri okumayla eşleşmedi"],
 	"无法读取 CPU 启动基线": ["Could not read CPU boot baseline", "CPU başlangıç ayarları okunamadı"],
 	"无法保存 CPU 启动基线": ["Could not save CPU boot baseline", "CPU başlangıç ayarları kaydedilemedi"],
+	'此选项不会切卡': ['This option keeps your data SIM', 'Bu seçenek veri SIM kartını değiştirmez'],
+	'点我去切卡': ['Switch data SIM', 'Veri SIM kartını değiştir'],
 	'SIM 卡管理': ['SIM management', 'SIM yönetimi'],
 	'切换上网卡后，看板、锁定和 AT 的查看卡槽会同步；仍可手动查看另一张卡。': ['Switching the data SIM also updates the SIM viewed by the dashboard, network locks and AT terminal. You can still view the other SIM manually.', 'Veri SIM kartı değiştirildiğinde panel, ağ kilitleri ve AT terminalinde görüntülenen SIM de güncellenir. Diğer SIM kartını yine elle görüntüleyebilirsiniz.'],
 	'切换上网卡': ['Switch data SIM', 'Veri SIM kartını değiştir'],
@@ -1223,6 +1239,18 @@ var DASH_I18N = {
 	'清空本地短信池': ['Clear local SMS pool', 'Yerel SMS havuzunu temizle'],
 	'只删本地文件，SIM 上的不动': ['Only local files will be deleted; messages on the SIM remain.', 'Yalnızca yerel dosyalar silinir; SIM’deki mesajlar korunur.'],
 	'清空': ['Clear', 'Temizle'],
+	"两张卡": ["Both SIMs", "Her iki SIM"],
+	"删除会话": ["Delete conversation", "Konuşmayı sil"],
+	"删除整个会话": ["Delete entire conversation", "Konuşmanın tamamını sil"],
+	"将删除": ["Messages to delete:", "Silinecek ileti sayısı:"],
+	"条短信，删除后不可恢复。": ["messages. This cannot be undone.", "ileti. Bu işlem geri alınamaz."],
+	"会话已无可删除的短信。": ["There are no messages left to delete in this conversation.", "Bu konuşmada silinecek ileti kalmadı."],
+	"短信列表读取失败": ["Failed to read messages", "İletiler okunamadı"],
+	"短信编号无效": ["Invalid message ID", "Geçersiz ileti kimliği"],
+	"正在删除会话…": ["Deleting conversation…", "Konuşma siliniyor…"],
+	"会话删除完成": ["Conversation deleted", "Konuşma silindi"],
+	"会话删除未完成": ["Conversation deletion incomplete", "Konuşma silme tamamlanamadı"],
+	"请选择会话": ["Select a conversation", "Bir konuşma seçin"],
 	'删除这条短信': ['Delete this SMS', 'Bu SMS’i sil'],
 	'删除后不可恢复': ['Deletion cannot be undone', 'Silme işlemi geri alınamaz'],
 	'仅删本地': ['Local only', 'Yalnızca yerel'],
@@ -1587,6 +1615,8 @@ html.mud-bootstrap-theme{--surface:var(--background-color-high);--surface-sunken
 .mud-sim-select-label{display:flex;flex-direction:column;gap:8px;font-weight:600}
 .mud-sim-select-label select{width:100%;min-height:36px}
 .mud-sim-options>.mud-note{margin:12px 0 0;font-size:.78rem}
+.mud-sim-hint{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;width:100%;color:var(--text-muted,#787d85);font-size:.75rem}
+.mud-sim-hint a{margin-inline-start:auto;white-space:nowrap;color:var(--brand,var(--primary,#2f7bf6));text-decoration:underline;text-underline-offset:.15em}
 .mud-hero{position:relative}
 .mud-hero-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
 .mud-sim-hero{position:relative;display:inline-block;margin-left:7px;font-size:.74rem;line-height:1.3;z-index:10}

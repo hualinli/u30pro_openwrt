@@ -20,7 +20,7 @@ case $(f50pro_card_map "$board" "$first") in '0 '*) ;; *) fail physical_card_una
 case $(f50pro_card_map "$board" "$second") in '1 '*) ;; *) fail physical_card_unavailable;; esac
 "$CONTROL" validate "$first" && "$CONTROL" validate "$second" || fail physical_mux_unavailable
 case ${1:-} in validate) exit 0;; apply) ;; *) exit 2;; esac
-[ -e "$R/mu300-dual-radio-ready" ] && [ ! -e "$R/mu300/f50pro-switch-incomplete" ] || fail dual_boot_required
+[ -e "$R/mu300-dual-radio-ready" ] || fail dual_boot_required
 gate=${MU300_SIM_MUTEX:-$R/unisoc-data-sim-switch}
 native=${MU300_SIM_CONTROL_LOCK:-$R/mu300/sim-control.lock}
 mkdir -p "$(dirname "$native")"
@@ -40,8 +40,8 @@ wan=$(cfg data_interface); wan=${wan:-wan}
 case $wan in ''|*[!A-Za-z0-9_]*) exit 2;; esac
 disrupted=0; autostart=false
 resume_wan() { [ "$autostart" != true ] || ifup "$wan" || :; }
-if { [ "$actual" = 0 ] && [ "$first" != "$old_first" ]; } ||
-   { [ "$actual" = 1 ] && [ "$second" != "$old_second" ]; }; then
+if { [ "$actual" = 0 ] && { [ "$first" != "$old_first" ] || [ -e "$R/mu300/f50pro-route-pending-0" ]; }; } ||
+   { [ "$actual" = 1 ] && { [ "$second" != "$old_second" ] || [ -e "$R/mu300/f50pro-route-pending-1" ]; }; }; then
     status=$(ubus -t 3 call "network.interface.$wan" status) || fail sim_read_failed
     autostart=$(printf '%s' "$status" | jsonfilter -e '@.autostart')
     case $autostart in true|false) ;; *) fail sim_read_failed;; esac

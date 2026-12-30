@@ -398,6 +398,47 @@ class F50ProCards(fixtures.PhysicalCardsFixture):
             self.assertNotIn('f50pro_route0',json.loads(self.state.read_text()))
             self.assertTrue((self.run/'mu300/f50pro-switch-incomplete').exists())
 
+    def test_retry_interrupted_single_card_when_mux_already_matches(self):
+        for shell in self.each_shell():
+            self.state.write_text(json.dumps(self.initial))
+            (self.hw/'psim_select').write_text('0\n')
+            marker=self.run/'mu300/f50pro-switch-incomplete'
+            pending=self.run/'mu300/f50pro-route-pending-0'
+            marker.touch()
+            pending.touch()
+            result=self.call(shell,'apply','3')
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertFalse(marker.exists())
+            self.assertFalse(pending.exists())
+            self.assertIn('+SFUN=2', (self.tmp/'commands').read_text())
+
+    def test_retry_interrupted_pair_even_when_mux_already_matches(self):
+        for shell in self.each_shell():
+            self.state.write_text(json.dumps(self.initial))
+            (self.run/'mu300-data-sim-actual').write_text('0\n')
+            (self.hw/'psim_select').write_text('0\n')
+            (self.hw/'chip_select').write_text('0\n')
+            marker=self.run/'mu300/f50pro-switch-incomplete'
+            pending=self.run/'mu300/f50pro-route-pending-0'
+            marker.touch()
+            pending.touch()
+            self.assertTrue(json.loads(self.call(shell,'status').stdout)['ready'])
+            result=self.pair(shell,3,4)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertFalse(marker.exists())
+            self.assertFalse(pending.exists())
+            self.assertIn('ifdown', (self.tmp/'commands').read_text())
+
+    def test_live_transaction_still_blocks_selection(self):
+        import os
+        gate=self.run/'unisoc-data-sim-switch'
+        gate.mkdir()
+        (gate/'pid').write_text(str(os.getpid()))
+        for shell in self.each_shell():
+            self.assertFalse(json.loads(self.call(shell,'status').stdout)['ready'])
+            self.assertIn('modem_busy',self.call(shell,'apply','3').stderr)
+            self.assertIn('modem_busy',self.pair(shell,3,4).stderr)
+
     def test_pair_same_sources_do_not_initialize_or_interrupt_the_current_data_card(self):
         for shell in self.each_shell():
             state=dict(self.initial,data_sim=1,radio=[1,1])
