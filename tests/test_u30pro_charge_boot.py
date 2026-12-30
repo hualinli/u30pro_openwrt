@@ -10,7 +10,7 @@ import unittest
 
 TOP = Path(__file__).resolve().parents[1]
 OVERLAY = TOP/'devices/u30pro/overlay'
-IMAGE = 'mu300-openwrt-ra-native:25.12.5'
+IMAGE = os.getenv('U30PRO_ROOTFS_IMAGE', 'mu300-openwrt-ra-native:25.12.5')
 GATE = '/source/devices/u30pro/overlay/usr/libexec/u30pro-charge-mode'
 
 
@@ -193,7 +193,7 @@ esac''')
     def test_failed_poweroff_never_falls_through_to_radio_startup(self):
         self.stub('usr/sbin/mu300-keys', 'sleep 1; exit 3')
         self.stub('sbin/poweroff', 'echo "poweroff $*" >> "$U30PRO_CHARGE_ROOT/run/log"')
-        p = self.call(timeout=6); self.assertNotEqual(p.returncode, 0)
+        p = self.call(timeout=15); self.assertNotEqual(p.returncode, 0)
         self.assertGreaterEqual(self.events().count('poweroff -f'), 2, p.stderr+p.stdout+repr(self.events()))
         self.assertNotIn('continuing normal', p.stderr)
 

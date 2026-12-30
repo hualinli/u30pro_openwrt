@@ -99,6 +99,7 @@ def main():
     call(sys.executable, TOP/'tools/u30pro-runtime.py')
     package['sources']()
     package['finish']()
+    os.environ['U30PRO_ROOTFS_IMAGE'] = layout['rootfs_image']
     call('sh', TOP/'tools/test-u30pro-native.sh')
     call(sys.executable, TOP/'tools/test-u30pro-root.py')
     call(sys.executable, TOP/'tests/u30pro_boot_adapter.py')

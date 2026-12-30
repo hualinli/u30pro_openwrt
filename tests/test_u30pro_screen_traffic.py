@@ -14,6 +14,7 @@ NATIVE = TOP / 'devices/u30pro/native/tools'
 OVERLAY = TOP / 'devices/u30pro/overlay'
 PROJECT = OVERLAY / 'usr/share/ucode/u30pro/traffic-screen.uc'
 LIB = TOP / 'openwrt/luci-app-mu300/root/usr/libexec/unisoc-modem'
+IMAGE = os.getenv('U30PRO_ROOTFS_IMAGE', 'mu300-openwrt-ra-native:25.12.5')
 
 
 @unittest.skipUnless(os.name == 'posix', 'native screen fixtures require POSIX')
@@ -244,7 +245,7 @@ int main(int argc,char **argv) {
         start=feed.index('function screen_sim_locks(view) {')
         code=feed[start:feed.index('function screen_sms(',start)]
         code+='\nfunction check(v,k,l){if(v.sim_pin_known!=k||v.sim_pin_locked!=l)die("wrong SIM projection");}\ncheck(screen_sim_locks({modem:{sims:[{slot:0,state:\'ready\'},{slot:1,state:\'locked\'}]}}),3,2);\ncheck(screen_sim_locks({modem:{sims:[{slot:0,state:\'unknown\'},{slot:1,state:\'absent\'}]}}),2,0);\ncheck(screen_sim_locks({modem:{sims:[{slot:2,state:\'locked\'}]}}),0,0);\ncheck(screen_sim_locks({}),0,0);\nprint(\'PASS cached SIM masks; unknown/owner loss withdrawn; no AT transaction\\n\');\n'
-        r=subprocess.run(['docker','run','--rm','--network','none','--entrypoint','ucode','mu300-openwrt-ra-native:25.12.5','-e',code],capture_output=True,text=True,timeout=20)
+        r=subprocess.run(['docker','run','--rm','--network','none','--entrypoint','ucode',IMAGE,'-e',code],capture_output=True,text=True,timeout=20)
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)
 
     def test_sim_pin_notice_layout_ack_state_and_priority(self):
@@ -357,7 +358,7 @@ panel.screen_on=true;
     def test_actual_ubusd_accounting_and_feeder_lifecycle(self):
         result = subprocess.run(['docker','run','--rm','--network','none','--cpus=1','--memory=128m',
             '--mount',f'type=bind,src={TOP},dst=/src,readonly', '--entrypoint','/bin/sh',
-            'mu300-openwrt-ra-native:25.12.5','/src/tests/u30pro_screen_traffic_rpc.sh'],
+            IMAGE,'/src/tests/u30pro_screen_traffic_rpc.sh'],
             capture_output=True,text=True,timeout=40)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
