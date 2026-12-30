@@ -32,6 +32,11 @@ class Recovery(unittest.TestCase):
             result=subprocess.run([str(out)],capture_output=True,text=True,timeout=15)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
+    def test_d80x2_wake_requires_firmware_ack(self):
+        wake = function((AIC/'aicwf_sdio.c').read_text(), 'aicwf_sdio_wakeup')
+        fixture = (TOP/'tests/fixtures/aic_sdio_wakeup.c').read_text()
+        self.compile_run(fixture.replace('/* PRODUCTION_WAKEUP */', wake))
+
     def test_actual_tuning_complete_scan_rollback_temperature_and_lifecycle(self):
         source=HOST.read_text()
         state=source[source.index('#define SDIO_T_NONE'):source.index('struct sdhci_sprd_host {')]

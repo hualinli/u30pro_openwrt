@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -66,16 +67,18 @@ static void mod_timer(struct timer_list *timer, unsigned expires)
     timer->pending = true;
 }
 
-static void aicwf_sdio_wakeup(struct aic_sdio_dev *dev)
+static int aicwf_sdio_wakeup(struct aic_sdio_dev *dev)
 {
     assert(dev->pwrctl_wakeup_sema);
     ++power_io;
+    return -EIO;
 }
 
-static void aicwf_sdio_sleep_allow(struct aic_sdio_dev *dev)
+static int aicwf_sdio_sleep_allow(struct aic_sdio_dev *dev)
 {
     assert(dev->pwrctl_wakeup_sema);
     ++power_io;
+    return -EIO;
 }
 
 /* PRODUCTION_ROUTINES */
@@ -110,5 +113,10 @@ int main(void)
     /* An unexpected failure can still stop the bus ahead of the callback. */
     aicwf_sdio_bus_pwrctl(&dev.timer);
     assert(errors == 1 && dev.pwrctrl_trgg == 1);
+    bus.state = BUS_UP_ST;
+    assert(aicwf_sdio_pwr_stctl(&dev, SDIO_SLEEP_ST) == -EIO);
+    dev.state = SDIO_SLEEP_ST;
+    assert(aicwf_sdio_pwr_stctl(&dev, SDIO_ACTIVE_ST) == -EIO);
+    assert(power_io == 2 && !dev.pwrctl_wakeup_sema);
     return 0;
 }
