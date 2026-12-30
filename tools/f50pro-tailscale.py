@@ -22,13 +22,58 @@ LOGIN_WITH_HOSTNAME = (
     + LOGIN
 )
 MENU = 'usr/share/luci/menu.d/luci-app-tailscale-community.json'
+UHTTPD = 'etc/init.d/uhttpd'
 FILES = (
+    UHTTPD,
     'usr/sbin/tailscaled', 'etc/init.d/tailscale', 'etc/config/tailscale',
     'etc/init.d/tailscale-settings', 'usr/libexec/tailscale-setup-firewall',
     RPC, 'usr/share/rpcd/acl.d/luci-app-tailscale-community.json',
     'usr/lib/lua/luci/i18n/community.zh-cn.lmo', MENU, 'www/luci-static/resources/view/tailscale.js',
 )
 RECEIPT = 'usr/share/f50pro/tailscale-build.json'
+
+
+HTTPS_LOOKUP = '\tconfig_get https "$cfg" listen_https\n'
+HTTPS_TRIGGER = '\tprocd_add_reload_trigger "uhttpd"\n'
+LAN_TRIGGER = '\tprocd_add_interface_trigger "interface.*" lan /etc/init.d/uhttpd reload\n'
+LAN_HTTPS = r"""# Keep wildcard LuCI HTTPS off the Tailnet addresses used by Serve.
+f50pro_lan_https() {
+	local listen addr v4 v6
+	. /lib/functions/network.sh
+	network_get_ipaddrs v4 lan
+	network_get_ipaddrs6 v6 lan
+	for listen in "$@"; do
+		case "$listen" in
+			0.0.0.0:443)
+				for addr in $v4; do echo "$addr:443"; done ;;
+			'[::]:443')
+				for addr in $v6; do echo "[$addr]:443"; done ;;
+			*) echo "$listen" ;;
+		esac
+	done
+}
+
+"""
+LAN_LOOKUP = HTTPS_LOOKUP + '\t[ "$cfg" != main ] || https="$(f50pro_lan_https $https)"\n'
+
+
+def lan_https_script(text):
+    start = 'start_instance()\n{\n'
+    # Only replace the lookup used to construct the command. uhttpd_interfaces
+    # still needs the unmodified UCI values to track explicitly bound listeners.
+    lookup = HTTPS_LOOKUP + '\tconfig_get UHTTPD_KEY '
+    if text.count(start) != 1 or text.count(HTTPS_TRIGGER) != 1:
+        raise ValueError('Unexpected uhttpd startup or procd trigger layout')
+    if 'f50pro_lan_https' in text:
+        if (text.count(LAN_HTTPS + start) != 1 or text.count(HTTPS_TRIGGER + LAN_TRIGGER) != 1 or
+                text.count(LAN_LOOKUP + '\tconfig_get UHTTPD_KEY ') != 1):
+            raise ValueError('Stale F50 Pro uhttpd LAN binding')
+        return text
+    if text.count(lookup) != 1:
+        raise ValueError('Unexpected uhttpd HTTPS lookup')
+    return (text.replace(start, LAN_HTTPS + start)
+            .replace(lookup, LAN_LOOKUP + '\tconfig_get UHTTPD_KEY ')
+            .replace(HTTPS_TRIGGER, HTTPS_TRIGGER + LAN_TRIGGER))
 
 
 def inputs():
@@ -53,6 +98,9 @@ def patch_login(root):
 
 
 def audit(root):
+    script = (root/UHTTPD).read_text()
+    if lan_https_script(script) != script:
+        raise ValueError('Missing F50 Pro LAN HTTPS binding; run finish')
     if (root/RPC).read_text().count(LOGIN_WITH_HOSTNAME) != 1:
         raise ValueError('Tailscale LuCI login does not apply the configured hostname; run finish')
     recorded = json.loads((root/RECEIPT).read_text())
@@ -88,6 +136,8 @@ def install(root, work, kernel, image, target):
                         '--allow-untrusted', '--scripts=no', '--commit-hooks=no', '/local/'+provider,
                         *('/downloads/'+path.name for path in apks)], check=True)
     patch_login(root)
+    init = root/UHTTPD
+    init.write_text(lan_https_script(init.read_text()))
     target('uci -c /target/etc/config set tailscale.settings.service_enabled=0; '
            'uci -c /target/etc/config set tailscale.settings.dns_mode=disabled; '
            f'uci -c /target/etc/config set tailscale.settings.hostname={HOSTNAME}; '

@@ -976,3 +976,21 @@ USB offload 两种配置、ALSA 字节级兼容、DAPM 节点缺省及同名场�
 OpenWrt 分区、文件系统几何和四个启动镜像回读通过。重启后版本及只读底包
 与整包一致，LuCI、SSH 和 Wi-Fi 恢复，Linux 默认启动已确认。语音网关保持
 新装的默认关闭状态，旧 FastAGI 密钥已清空。本轮未复测外拨。
+
+## 2026-12-30 LuCI 与 Tailscale Serve 共用 443
+
+MU3356，OpenWrt 25.12.5，Tailscale 1.104.7。uhttpd 默认占用 IPv4 和 IPv6
+的通配 443，导致 tailscaled 的 localListener 反复绑定失败。本机通过 Tailnet
+地址访问 Serve 时收到 LuCI 自签名证书。
+
+F50 Pro 构建时在 uhttpd 主实例启动逻辑中，将默认的两个 HTTPS 通配监听
+分别展开为 LAN 当前的 IPv4 和 IPv6 地址。procd 监听 lan 接口事件并重载。
+LAN 尚未就绪时暂不绑定对应的 443。显式地址、其他端口、其他实例及 HTTP
+配置保持原样。UCI 仍显示原通配值，实际监听以 netstat 或 procd 参数为准。
+从 Wi-Fi 中继上游等非 LAN 地址访问管理页时，不再提供默认的 LuCI HTTPS。
+
+USB 热部署后，Mac 经 LAN 双栈访问 HTTPS 均得到 LuCI 登录页。设备本机以
+Serve 域名分别连接 Tailnet 的 IPv4 和 IPv6，证书链和域名校验通过，首页返回
+200，未认证的登录页面返回 403 并带有登录表单，与本机 HTTP 行为一致。
+重复重载保持监听，未产生新的端口冲突。未切换 LAN 地址或重启实机，地址变化
+由离线测试覆盖。未从第二个 Tailnet 节点验证。
