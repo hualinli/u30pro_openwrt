@@ -21,6 +21,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 TOP = Path(__file__).resolve().parents[1]
 NATIVE = TOP / 'devices/u30pro/native'
@@ -154,8 +155,18 @@ def dependencies():
     # Build base dependencies from this image's distribution feeds. A retained
     # app feed can publish same-named kmods for another native ABI; it must not
     # replace dependencies selected here. Preserve all runtime feed settings.
-    subprocess.run(command + ['update'], check=True)
-    subprocess.run(command + ['add', '--scripts=no', '--commit-hooks=no', *PACKAGES], check=True)
+    # Finish downloading the whole transaction before modifying the target.
+    # Keep accepted downloads across retries without shipping the build cache.
+    with tempfile.TemporaryDirectory(prefix='build-apk-', dir=ROOT/'tmp') as directory:
+        cache = '/tmp/' + Path(directory).name
+        apk = command + ['--cache-dir', cache, '--cache-predownload=yes']
+        for arguments in (['update'], ['add', '--scripts=no', '--commit-hooks=no', *PACKAGES]):
+            for attempt in range(1, 4):
+                result = subprocess.run(apk + arguments, check=attempt == 3)
+                if result.returncode == 0:
+                    break
+                print(f'Retrying APK {arguments[0]} (attempt {attempt + 1}/3)', file=sys.stderr, flush=True)
+                time.sleep(3)
     upgrade_uhttpd()
     packages = (ROOT/'lib/apk/db/installed').read_text()
     if not re.search(r'^P:dnsmasq-full$', packages, re.M) or re.search(r'^P:dnsmasq$', packages, re.M):
